@@ -40,4 +40,4 @@ ListView／TreeView の行を選び、矢印で移動します。ComboBox の選
 
 [チュートリアル](../index.md)
 
-言語: [en-US](../../en-US/toolchain/24-gui-collections.md) · [fr-FR](../../fr-FR/toolchain/24-gui-collections.md) · [ja-JP](24-gui-collections.md) · [ko-KR](../../ko-KR/toolchain/24-gui-collections.md) · [zh-CN](../../zh-CN/toolchain/24-gui-collections.md) · [zh-TW](../../zh-TW/toolchain/24-gui-collections.md)
+言語: [en-US](../../en-US/toolchain/24-gui-collections.md) · [de-DE](../../de-DE/toolchain/24-gui-collections.md) · [es-ES](../../es-ES/toolchain/24-gui-collections.md) · [fr-FR](../../fr-FR/toolchain/24-gui-collections.md) · [it-IT](../../it-IT/toolchain/24-gui-collections.md) · [ja-JP](24-gui-collections.md) · [ko-KR](../../ko-KR/toolchain/24-gui-collections.md) · [pt-BR](../../pt-BR/toolchain/24-gui-collections.md) · [ru-RU](../../ru-RU/toolchain/24-gui-collections.md) · [zh-CN](../../zh-CN/toolchain/24-gui-collections.md) · [zh-TW](../../zh-TW/toolchain/24-gui-collections.md)

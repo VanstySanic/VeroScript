@@ -1,0 +1,13 @@
+{
+  "diag.numeric_type_mismatch": "Ein unterstützter numerischer Wert oder Quelltyp wurde erwartet",
+  "diag.numeric_invalid_argument": "Ungültiges numerisches Argument: {0}",
+  "diag.numeric_invalid_text": "Ungültiger numerischer Text: {0} (Byte {1})",
+  "diag.numeric_division_by_zero": "Numerische Division durch null",
+  "diag.numeric_out_of_range": "Numerischer Wert liegt außerhalb des Zielbereichs",
+  "diag.numeric_inexact_conversion": "Numerische Konvertierung würde Genauigkeit verlieren",
+  "diag.numeric_limit": "Numerische Operation überschreitet ihr Ressourcenlimit: {0}",
+  "diag.numeric_out_of_memory": "Numerische Speicherzuweisung fehlgeschlagen",
+  "diag.numeric_interrupted": "Numerische Operation unterbrochen",
+  "diag.numeric_internal": "Numerische Operation fehlgeschlagen",
+  "diag.numeric_busy": "Numerische Limits können während der Ausführung nicht geändert werden"
+}

@@ -50,15 +50,16 @@
 					    (Token.Location.Line == Location.Line && Token.Location.Column < Location.Column);
 				});
 			}
-			// A trailing where-clause may itself contain function types such as
-			// Guard<fn()->int>. Its ')' belongs to the bound, not this callable.
+			// A trailing where-clause or requires-clause may itself contain parentheses
+			// such as `Guard<fn()->int>` or `requires (N > 0)`. Those ')' tokens belong
+			// to the constraint, not this callable's parameter list.
 			for (auto Probe = ParameterEnd; Probe != Tokens.begin();)
 			{
 				--Probe;
-				if (Probe->Kind == ETokenKind::Keyword && Probe->Lexeme == "where")
+				if ((Probe->Kind == ETokenKind::Keyword && Probe->Lexeme == "where")
+					|| (Probe->Kind == ETokenKind::Identifier && Probe->Lexeme == "requires"))
 				{
 					ParameterEnd = Probe;
-					break;
 				}
 				if (Probe->Kind == ETokenKind::Symbol && (Probe->Lexeme == ";" || Probe->Lexeme == "{" || Probe->Lexeme == "}"))
 				{

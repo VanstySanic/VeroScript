@@ -173,4 +173,4 @@ for (auto& [key, value] : scores)
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/language-basics/value-utility-types.md) · [fr-FR](../../fr-FR/language-basics/value-utility-types.md) · [ja-JP](../../ja-JP/language-basics/value-utility-types.md) · [ko-KR](../../ko-KR/language-basics/value-utility-types.md) · [zh-CN](value-utility-types.md) · [zh-TW](../../zh-TW/language-basics/value-utility-types.md)
+语言: [en-US](../../en-US/language-basics/value-utility-types.md) · [de-DE](../../de-DE/language-basics/value-utility-types.md) · [es-ES](../../es-ES/language-basics/value-utility-types.md) · [fr-FR](../../fr-FR/language-basics/value-utility-types.md) · [it-IT](../../it-IT/language-basics/value-utility-types.md) · [ja-JP](../../ja-JP/language-basics/value-utility-types.md) · [ko-KR](../../ko-KR/language-basics/value-utility-types.md) · [pt-BR](../../pt-BR/language-basics/value-utility-types.md) · [ru-RU](../../ru-RU/language-basics/value-utility-types.md) · [zh-CN](value-utility-types.md) · [zh-TW](../../zh-TW/language-basics/value-utility-types.md)

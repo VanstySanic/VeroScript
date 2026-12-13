@@ -1,0 +1,19 @@
+{
+  "extension.description": "Edición de VSWML/VSWCSS y comprobación, compilación y previsualización nativa de GUI de VeroScript.",
+  "command.check": "Comprobar GUI",
+  "command.build": "Compilar aplicación GUI",
+  "command.preview": "Previsualizar GUI",
+  "command.selectEntry": "Seleccionar entrada GUI",
+  "command.showOutput": "Mostrar salida GUI",
+  "setting.entry": "Entrada GUI (.vs o .vswml; .vsapp para comprobar/previsualizar). Vacío usa la entrada seleccionada; un archivo de estilos usa un .vswml hermano.",
+  "setting.environmentPath": "Entorno explícito de paquetes de CLI pasado con --path. La selección de backends precede a la carga del entorno.",
+  "setting.schemaFiles": "Archivos JSON de sugerencias del editor que amplían los metadatos de widgets integrados. No registran enlaces de tiempo de ejecución ni procesadores del compilador GUI.",
+  "setting.assets": "Archivos incrustados mediante la compilación GUI. Las rutas usan el directorio del espacio de trabajo o de origen propietario.",
+  "setting.packageName": "Nombre del paquete para aplicaciones GUI compiladas.",
+  "setting.previewFrames": "Límite de fotogramas solo para previsualizaciones .vswml. Cero deja el bucle generado sin límite; las entradas VS gestionan su propio bucle.",
+  "setting.backends": "Selección de backends de plataforma/gráficos/GUI/imagen/fuentes/maquetación de texto. Los valores vacíos u omitidos heredan el entorno nativo; auto selecciona un candidato nativo y none desactiva el servicio.",
+  "task.action": "Acción de tarea GUI nativa.",
+  "task.input": "Ruta de entrada GUI, resuelta en el host de extensiones del espacio de trabajo. Admite las variables workspaceFolder, file, fileDirname y env.",
+  "task.output": "Salida de compilación terminada en .vsapp.",
+  "task.args": "Argumentos del script de previsualización. Los arrays reemplazan los veroscript.run.args heredados."
+}

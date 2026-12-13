@@ -33,8 +33,11 @@ class ProjectInitTests(unittest.TestCase):
 		self.assertEqual(project["format"], "veroscript-project")
 		self.assertEqual(project["formatVersion"], "0.1.1")
 		self.assertEqual(project["version"], "0.1.1")
-		self.assertRegex(project["name"], r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+		self.assertRegex(project["name"], r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 		self.assertTrue(2 <= len(project["name"]) <= 64)
+		self.assertNotIn(project["name"], {"con", "prn", "aux", "nul",
+			*(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))})
+		self.assertEqual(build["targets"]["application"]["packageName"], project["name"])
 		self.assertEqual(project["dependencies"], {})
 		self.assertEqual(build["format"], "veroscript-build")
 		self.assertEqual(build["formatVersion"], "0.1.1")
@@ -190,6 +193,42 @@ class ProjectInitTests(unittest.TestCase):
 				if existing_source:
 					self.assertEqual(entry.read_bytes(), b"int main(){return 23;}\n")
 
+	def test_generated_names_satisfy_build_package_and_runtime_workflows(self):
+		cases = [
+			("12", "project-12"),
+			("2026-Demo", "project-2026-demo"),
+			("试验3-abc", "project-3-abc"),
+			("9" + "x" * 63, "project-9" + "x" * 55),
+			("9" + "x" * 54 + "-a", "project-9" + "x" * 54),
+			("纯中文", "my-project"),
+			("_CON", "project-con"),
+			("AUX_", "project-aux"),
+			("_COM1", "project-com1"),
+			("LPT1_", "project-lpt1"),
+			("_COM0", "com0"),
+			("_CON-Demo", "con-demo"),
+			("demo2026", "demo2026"),
+		]
+		for folder, expected_name in cases:
+			with self.subTest(folder=folder):
+				selected = self.root / folder
+				self.run_cli("project", "init", "--path", selected)
+				project, _ = self.verify_project(selected)
+				self.assertEqual(project["name"], expected_name)
+				before = {p.name: p.read_bytes() for p in selected.iterdir()}
+				repeat = self.run_cli("project", "init", "--path", selected)
+				self.assertIn("Kept ", repeat.stdout)
+				self.assertEqual(before, {p.name: p.read_bytes() for p in selected.iterdir()})
+				if self.build:
+					self.build_list_and_run(selected)
+
+		edited = self.root / "2026-Demo"
+		for name in ("veroscript-project.json", "veroscript-build.json", "main.vs"):
+			(edited / name).write_bytes(("edited " + name + "\n").encode())
+		saved = {name: (edited / name).read_bytes() for name in ("veroscript-project.json", "veroscript-build.json", "main.vs")}
+		self.run_cli("project", "init", "--path", edited)
+		self.assertEqual(saved, {name: (edited / name).read_bytes() for name in ("veroscript-project.json", "veroscript-build.json", "main.vs")})
+
 	def test_generated_configuration_builds_and_runs(self):
 		if not self.build:
 			self.skipTest("Build integration requires the full CLI with build services")
@@ -206,15 +245,21 @@ class ProjectInitTests(unittest.TestCase):
 		self.verify_project(self.root)
 		self.build_and_run()
 
-	def build_and_run(self):
-		plan = json.loads(self.run_cli("build", "--plan", "--json").stdout)
+	def build_list_and_run(self, root):
+		plan = json.loads(self.run_cli("build", "--path", root, "--plan", "--json").stdout)
 		self.assertEqual(plan["format"], "veroscript-build-plan")
-		self.assertFalse((self.root / "dist").exists())
-		result = json.loads(self.run_cli("build", "--json").stdout)
+		self.assertFalse((root / "dist").exists())
+		result = json.loads(self.run_cli("build", "--path", root, "--json").stdout)
 		application = next(item["path"] for target in result["targets"]
 			for item in target["artifacts"] if item["kind"] == "application")
 		self.assertTrue(Path(application).is_file())
-		self.run_cli(application)
+		listed = json.loads(self.run_cli("list", "--path", root, "--json").stdout)
+		self.assertIsInstance(listed, (dict, list))
+		self.run_cli("--bc-cache=off", "--backend=vm", root / "main.vs")
+		self.run_cli("--bc-cache=off", "--backend=vm", application)
+
+	def build_and_run(self):
+		self.build_list_and_run(self.root)
 
 
 if __name__ == "__main__":

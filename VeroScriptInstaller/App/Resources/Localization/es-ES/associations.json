@@ -1,0 +1,19 @@
+{
+  "Associations.Title": "Asociaciones de archivos",
+  "Associations.Subtitle": "Opciones opcionales para el usuario actual de Windows.",
+  "Associations.Source": "Registrar .vs para ejecutarse con este Runtime (con icono de archivo)",
+  "Associations.Application": "Registrar .vsapp para ejecutarse con este Runtime (con icono de archivo)",
+  "Associations.PackageIcon": "Registrar el icono de .vspkg si aún no hay ninguno registrado",
+  "Associations.ChooseDefaults": "Elegir las aplicaciones predeterminadas en Configuración de Windows tras la instalación",
+  "Associations.Description": "Al abrir .vs o .vsapp se ejecuta el archivo. La opción .vspkg solo añade un icono. Las asociaciones predeterminadas existentes siguen bajo tu control; Windows puede usar el icono de la aplicación seleccionada.",
+  "Associations.OpenDefaults": "Abrir configuración de aplicaciones predeterminadas",
+  "Associations.Review": "Manejadores de ejecución: {0}. Icono de paquete: {1}. Las opciones desactivadas solo eliminan los ajustes propios de esta instalación.",
+  "Associations.DefaultReview": "Elegir las aplicaciones predeterminadas para .vs y .vsapp en Configuración de Windows tras la instalación.",
+  "Associations.Remove": "Eliminar solo los manejadores y referencias de icono propios de esta instalación; conservar otras aplicaciones y cambios posteriores del usuario.",
+  "Associations.None": "desactivado",
+  "Associations.Enabled": "activado",
+  "Associations.Preserved": "Algunos valores de registro pertenecen a otra instalación o fueron modificados. Se han conservado.",
+  "Associations.DefaultRequested": "Se ha solicitado la configuración de aplicaciones predeterminadas. Selecciona este Runtime para .vs o .vsapp en Windows para confirmar tu elección.",
+  "Associations.DefaultFailed": "La instalación se completó correctamente, pero no se pudo abrir Configuración de Windows. Usa Configuración > Aplicaciones > Aplicaciones predeterminadas o prueba el botón inferior.",
+  "Associations.DefaultUnavailable": "La instalación se completó correctamente. No se pudo registrar un manejador de ejecución completo sin reemplazar cambios existentes; no se abrió la configuración de aplicaciones predeterminadas."
+}

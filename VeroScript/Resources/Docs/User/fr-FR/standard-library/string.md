@@ -106,4 +106,4 @@ Les conversions prises en charge sont :
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/standard-library/string.md) · [fr-FR](string.md) · [ja-JP](../../ja-JP/standard-library/string.md) · [ko-KR](../../ko-KR/standard-library/string.md) · [zh-CN](../../zh-CN/standard-library/string.md) · [zh-TW](../../zh-TW/standard-library/string.md)
+Langue: [en-US](../../en-US/standard-library/string.md) · [de-DE](../../de-DE/standard-library/string.md) · [es-ES](../../es-ES/standard-library/string.md) · [fr-FR](string.md) · [it-IT](../../it-IT/standard-library/string.md) · [ja-JP](../../ja-JP/standard-library/string.md) · [ko-KR](../../ko-KR/standard-library/string.md) · [pt-BR](../../pt-BR/standard-library/string.md) · [ru-RU](../../ru-RU/standard-library/string.md) · [zh-CN](../../zh-CN/standard-library/string.md) · [zh-TW](../../zh-TW/standard-library/string.md)

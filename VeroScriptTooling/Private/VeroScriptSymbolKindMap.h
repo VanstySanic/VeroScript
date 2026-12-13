@@ -39,6 +39,10 @@ namespace VeroScript::Tooling
 			static_cast<std::uint8_t>(Detail::EDocumentSymbolKind::Namespace)
 				== static_cast<std::uint8_t>(EOutlineSymbolKind::Namespace),
 			"EDocumentSymbolKind / EOutlineSymbolKind Namespace must stay aligned");
+		static_assert(
+			static_cast<std::uint8_t>(Detail::EDocumentSymbolKind::Concept)
+				== static_cast<std::uint8_t>(EOutlineSymbolKind::Concept),
+			"EDocumentSymbolKind / EOutlineSymbolKind Concept must stay aligned");
 		return static_cast<EOutlineSymbolKind>(static_cast<std::uint8_t>(Kind));
 	}
 }

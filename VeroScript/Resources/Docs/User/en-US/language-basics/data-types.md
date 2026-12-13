@@ -123,4 +123,4 @@ Whether a conversion is allowed depends on the source type, target type, and exp
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](data-types.md) · [fr-FR](../../fr-FR/language-basics/data-types.md) · [ja-JP](../../ja-JP/language-basics/data-types.md) · [ko-KR](../../ko-KR/language-basics/data-types.md) · [zh-CN](../../zh-CN/language-basics/data-types.md) · [zh-TW](../../zh-TW/language-basics/data-types.md)
+Language: [en-US](data-types.md) · [de-DE](../../de-DE/language-basics/data-types.md) · [es-ES](../../es-ES/language-basics/data-types.md) · [fr-FR](../../fr-FR/language-basics/data-types.md) · [it-IT](../../it-IT/language-basics/data-types.md) · [ja-JP](../../ja-JP/language-basics/data-types.md) · [ko-KR](../../ko-KR/language-basics/data-types.md) · [pt-BR](../../pt-BR/language-basics/data-types.md) · [ru-RU](../../ru-RU/language-basics/data-types.md) · [zh-CN](../../zh-CN/language-basics/data-types.md) · [zh-TW](../../zh-TW/language-basics/data-types.md)

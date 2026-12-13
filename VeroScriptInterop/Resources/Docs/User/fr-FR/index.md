@@ -323,7 +323,12 @@ les valeurs d'hôte et les objets de classes de script. Les objets de script son
 comparés par identité. Un objet dérivé peut servir de clé déclarée avec sa
 classe de base de script. Les valeurs d'hôte utilisent l'identité par défaut ou
 un protocole d’égalité et de hachage enregistré. Une clé absente renvoie un succès
-avec `out_found == 0` et laisse la sortie intacte. La réception sur un canal
+avec `out_found == 0` et laisse la sortie intacte. Pour les conteneurs à clés de
+structure de script, C Interop prend en charge `count` et l'énumération, tandis
+que la recherche par clé (`vs_interop_value_map_get`,
+`vs_interop_value_set_contains`) et la création côté C
+(`vs_interop_value_create_map*`, `vs_interop_value_create_set*`) renvoient
+explicitement `VS_INTEROP_STATUS_UNSUPPORTED`. La réception sur un canal
 ouvert peut bloquer. La fermeture du canal réveille les opérations en attente.
 
 ## Liaisons et appels natifs
@@ -600,4 +605,4 @@ Les ID d’objet conservent une identité uint64 sans prolonger la durée de vie
 
 [Documentation utilisateur](index.md) · [VeroScript](../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../en-US/index.md) · [fr-FR](index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+Langue: [en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

@@ -66,4 +66,4 @@ Les nouveaux adaptateurs de protocole utilisent `VeroScriptDebugSession` et `Ver
 
 [Documentation développeur](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/fr-FR/index.md)
 
-Langue: [en-US](../en-US/testing-and-extension.md) · [fr-FR](testing-and-extension.md) · [ja-JP](../ja-JP/testing-and-extension.md) · [ko-KR](../ko-KR/testing-and-extension.md) · [zh-CN](../zh-CN/testing-and-extension.md) · [zh-TW](../zh-TW/testing-and-extension.md)
+Langue: [en-US](../en-US/testing-and-extension.md) · [de-DE](../de-DE/testing-and-extension.md) · [es-ES](../es-ES/testing-and-extension.md) · [fr-FR](testing-and-extension.md) · [it-IT](../it-IT/testing-and-extension.md) · [ja-JP](../ja-JP/testing-and-extension.md) · [ko-KR](../ko-KR/testing-and-extension.md) · [pt-BR](../pt-BR/testing-and-extension.md) · [ru-RU](../ru-RU/testing-and-extension.md) · [zh-CN](../zh-CN/testing-and-extension.md) · [zh-TW](../zh-TW/testing-and-extension.md)

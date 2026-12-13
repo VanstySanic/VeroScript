@@ -1146,13 +1146,17 @@ namespace VeroScript
 		}
 
 		const FNativeTypeArgumentScope NativeArguments(*this, ConcreteTypes, InterfaceDecl.ModulePath);
-		if (!CheckTypeParamBounds(
-		        TemplateParameterNames(InterfaceDecl),
+		if (!RequireDeclarationConstraints(
+		        InterfaceDecl.TemplateParameters,
+		        InterfaceDecl.TypeParams,
 		        InterfaceDecl.Bounds,
+		        InterfaceDecl.RequiresClause,
 		        ConcreteTypes,
 		        InterfaceDecl.ModulePath,
-		        Location,
-		        "type"))
+		        InterfaceDecl.Name.rfind('.') == std::string::npos ? std::string{} : InterfaceDecl.Name.substr(0, InterfaceDecl.Name.rfind('.')),
+		        InterfaceDecl.Name,
+		        InterfaceDecl.Location,
+		        Location))
 		{
 			return false;
 		}

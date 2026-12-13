@@ -152,7 +152,7 @@ C++ 的 `VeroScript::WebAssembly::FRuntime` 支援語言選擇、原始碼檢查
 
 <a id="compiler-diagnostics"></a>
 
-內建編譯器會準備跨檔案宣告，並接受結構化註記；未知註記保留為中繼資料。瀏覽器 SDK 不註冊原生註記處理器。匯入 `delegate.vs` 後使用 `std::delegate` 和 `std::multicast_delegate`，其成員採用小寫命名。診斷保留 `error`、`warning`、`info`、`hint` 層級；成功結果也可能包含非錯誤診斷。原始碼執行保留編譯診斷，可重複使用的程式則在編譯結果中提供這些診斷。位元組碼使用固定 `VSBC` 識別碼和格式版本 `0.5.1`。舊開發組建產生的套件與快取應從原始碼重建。
+內建編譯器會準備跨檔案宣告，並接受結構化註記；未知註記保留為中繼資料。瀏覽器 SDK 不註冊原生註記處理器。匯入 `delegate.vs` 後使用 `std::delegate` 和 `std::multicast_delegate`，其成員採用小寫命名。診斷保留 `error`、`warning`、`info`、`hint` 層級；成功結果也可能包含非錯誤診斷。原始碼執行保留編譯診斷，可重複使用的程式則在編譯結果中提供這些診斷。位元組碼使用固定 `VSBC` 識別碼和格式版本 `0.7.1`。舊開發組建產生的套件與快取應從原始碼重建。
 
 ## 互動輸入所有權
 
@@ -202,4 +202,4 @@ SDK 輸入提供器擲出錯誤或 Promise 被拒絕時，會終止本次執行�
 
 [使用者文件](index.md) · [VeroScript](../../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](index.md)
+語言: [en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](index.md)

@@ -79,4 +79,4 @@ bRequireSubprotocol 默认为 false，允许没有交集时不选择协议；设
 
 [WebSocket](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-[en-US](../../en-US/Reference/websocket.md) · [fr-FR](../../fr-FR/Reference/websocket.md) · [ja-JP](../../ja-JP/Reference/websocket.md) · [ko-KR](../../ko-KR/Reference/websocket.md) · [zh-CN](websocket.md) · [zh-TW](../../zh-TW/Reference/websocket.md)
+[en-US](../../en-US/Reference/websocket.md) · [de-DE](../../de-DE/Reference/websocket.md) · [es-ES](../../es-ES/Reference/websocket.md) · [fr-FR](../../fr-FR/Reference/websocket.md) · [it-IT](../../it-IT/Reference/websocket.md) · [ja-JP](../../ja-JP/Reference/websocket.md) · [ko-KR](../../ko-KR/Reference/websocket.md) · [pt-BR](../../pt-BR/Reference/websocket.md) · [ru-RU](../../ru-RU/Reference/websocket.md) · [zh-CN](websocket.md) · [zh-TW](../../zh-TW/Reference/websocket.md)

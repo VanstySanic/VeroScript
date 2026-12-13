@@ -203,7 +203,7 @@ pub(crate) fn public(vis: &syn::Visibility) -> bool {
 pub(crate) fn name(file: &SourceFile, ident: &syn::Ident) -> SourceResult<String> {
 	let name = ident.to_string();
 	let mut bytes = name.bytes();
-	const RESERVED: &str = "alignas alignof as assert auto bool break case catch char class const constexpr continue default delete do double else enum export extern false final finally float for foreach friend goto handle if import in int int8 int16 int64 interface namespace new null nullptr operator override private protected public ref return shared short signed sizeof static string struct switch template this throw true try typedef typename uint8 uint16 uint64 union unsigned using var variant virtual void weak while wstring";
+	const RESERVED: &str = "alignas alignof as assert auto bool break case catch char class const constexpr continue default delete do double else enum export extern false final finally float for foreach friend goto handle if import in int int8 int16 int64 interface namespace new null nullptr operator override private protected public return shared short signed sizeof static string struct switch template this throw true try typedef typename uint8 uint16 uint64 union unsigned using var variant virtual void weak while wstring";
 	if !bytes
 		.next()
 		.is_some_and(|c| c.is_ascii_alphabetic() || c == b'_')

@@ -59,7 +59,7 @@ import "memory.vs";
 int main()
 {
 	int value = 42;
-	ref int alias = value;
+	int& alias = value;
 	if (std::memory::native_addresses_available())
 	{
 		assert(std::memory::address_of(&value) == std::memory::address_of(&alias));
@@ -100,4 +100,4 @@ int main()
 
 ---
 
-[VeroScript](index.md) · [en-US](../../en-US/standard-library/memory.md) · [fr-FR](../../fr-FR/standard-library/memory.md) · [ja-JP](../../ja-JP/standard-library/memory.md) · [ko-KR](memory.md) · [zh-CN](../../zh-CN/standard-library/memory.md) · [zh-TW](../../zh-TW/standard-library/memory.md)
+[VeroScript](index.md) · [en-US](../../en-US/standard-library/memory.md) · [de-DE](../../de-DE/standard-library/memory.md) · [es-ES](../../es-ES/standard-library/memory.md) · [fr-FR](../../fr-FR/standard-library/memory.md) · [it-IT](../../it-IT/standard-library/memory.md) · [ja-JP](../../ja-JP/standard-library/memory.md) · [ko-KR](memory.md) · [pt-BR](../../pt-BR/standard-library/memory.md) · [ru-RU](../../ru-RU/standard-library/memory.md) · [zh-CN](../../zh-CN/standard-library/memory.md) · [zh-TW](../../zh-TW/standard-library/memory.md)

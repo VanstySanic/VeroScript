@@ -779,7 +779,7 @@
 			std::cerr << Errors.str();
 			return EXIT_FAILURE;
 		}
-		if (!Expect(Output.str() == "hello, VeroScript\n", "hello.vs output"))
+		if (!Expect(Output.str() == "Hello, World!\n", "hello.vs output"))
 		{
 			std::cerr << "got:\n"
 					  << Output.str();
@@ -1366,9 +1366,9 @@
 	if (!ExpectOutput(
 			"enum class Color { Red, Green = 2, Blue };\n"
 			"void main() {\n"
-			"    Color c = Color.Green;\n"
+			"    Color c = Color::Green;\n"
 			"    print(c);\n"
-			"    print(Color.Blue);\n"
+			"    print(Color::Blue);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
 			"Color(2)\nColor(3)\n",
@@ -1403,8 +1403,8 @@
 			"enum class A { Red = 1 }\n"
 			"enum class B { Red = 9 }\n"
 			"void main() {\n"
-			"    print(A.Red);\n"
-			"    print(B.Red);\n"
+			"    print(A::Red);\n"
+			"    print(B::Red);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
 			"A(1)\nB(9)\n",
@@ -1432,11 +1432,11 @@
 	if (!ExpectOutput(
 			"enum class Color { Red, Green = 2, Blue }\n"
 			"void main() {\n"
-			"    Color c = Color.Green;\n"
+			"    Color c = Color::Green;\n"
 			"    switch (c) {\n"
-			"        case Color.Red:\n"
+			"        case Color::Red:\n"
 			"            print(1);\n"
-			"        case Color.Green:\n"
+			"        case Color::Green:\n"
 			"            print(2);\n"
 			"        default:\n"
 			"            print(0);\n"
@@ -1452,11 +1452,11 @@
 	if (!ExpectOutput(
 			"enum class State { Idle, Running, Done }\n"
 			"void main() {\n"
-			"  State value = State.Running;\n"
+			"  State value = State::Running;\n"
 			"  switch (value) {\n"
-			"    case State.Idle: print(0); break;\n"
-			"    case State.Running: print(1); break;\n"
-			"    case State.Done: print(2); break;\n"
+			"    case State::Idle: print(0); break;\n"
+			"    case State::Running: print(1); break;\n"
+			"    case State::Done: print(2); break;\n"
 			"  }\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
@@ -1472,10 +1472,10 @@
 		const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
 			"enum class State { Idle, Running, Done }\n"
 			"void main() {\n"
-			"  State value = State.Idle;\n"
+			"  State value = State::Idle;\n"
 			"  switch (value) {\n"
-			"    case State.Idle: break;\n"
-			"    case State.Running: break;\n"
+			"    case State::Idle: break;\n"
+			"    case State::Running: break;\n"
 			"  }\n"
 			"}\n",
 			"<test>",
@@ -1578,10 +1578,10 @@
 	if (!ExpectOutput(
 			"enum Color { Red, Green = 2, Blue };\n"
 			"void main() {\n"
-			"    print(Color.Red);\n"
-			"    print(Color.Green);\n"
-			"    print(Color.Blue);\n"
-			"    Color c = Color.Green;\n"
+			"    print(Color::Red);\n"
+			"    print(Color::Green);\n"
+			"    print(Color::Blue);\n"
+			"    Color c = Color::Green;\n"
 			"    print(c);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
@@ -1719,7 +1719,7 @@
 		const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
 			"enum Color { Red };\n"
 			"void main() {\n"
-			"    Color.Red = 1;\n"
+			"    Color::Red = 1;\n"
 			"}\n",
 			"<test>",
 			Output,

@@ -64,4 +64,4 @@ HTTP 文件上传、下载与续传见 [HTTP 文件传输](../../../../../../Ver
 
 [Network](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-[en-US](../../en-US/Reference/files.md) · [fr-FR](../../fr-FR/Reference/files.md) · [ja-JP](../../ja-JP/Reference/files.md) · [ko-KR](../../ko-KR/Reference/files.md) · [zh-CN](files.md) · [zh-TW](../../zh-TW/Reference/files.md)
+[en-US](../../en-US/Reference/files.md) · [de-DE](../../de-DE/Reference/files.md) · [es-ES](../../es-ES/Reference/files.md) · [fr-FR](../../fr-FR/Reference/files.md) · [it-IT](../../it-IT/Reference/files.md) · [ja-JP](../../ja-JP/Reference/files.md) · [ko-KR](../../ko-KR/Reference/files.md) · [pt-BR](../../pt-BR/Reference/files.md) · [ru-RU](../../ru-RU/Reference/files.md) · [zh-CN](files.md) · [zh-TW](../../zh-TW/Reference/files.md)

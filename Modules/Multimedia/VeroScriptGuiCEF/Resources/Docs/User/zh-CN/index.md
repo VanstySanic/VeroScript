@@ -9,7 +9,7 @@
 ## SDK 与集成
 
 ```cmake
-find_package(VeroScriptGuiCEF 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptGuiCEF 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::GuiCEF)
 ```
 
@@ -28,4 +28,4 @@ target_link_libraries(app PRIVATE VeroScript::GuiCEF)
 
 [VeroScript](../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](index.md) · [zh-TW](../zh-TW/index.md)

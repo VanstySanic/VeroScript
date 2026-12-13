@@ -42,7 +42,7 @@ enum class RunState : uint8
 RunState state = RunState::Running;
 ```
 
-범위가 지정된 열거형의 멤버는 둘러싸는 범위에서 기본 이름으로 소개되지 않습니다. 따라서 멤버 이름이 충돌할 수 있거나 여러 열거형 유형이 명확하게 구분되어야 하는 경우 `enum class`을 선택하는 것이 좋습니다. 문서 및 새 코드에서는 멤버 액세스를 위해 `Type::Member` 형식을 선호해야 합니다.
+범위가 지정된 열거형의 멤버는 둘러싸는 범위에서 기본 이름으로 소개되지 않습니다. 따라서 멤버 이름이 충돌할 수 있거나 여러 열거형 유형이 명확하게 구분되어야 하는 경우 `enum class`을 선택하는 것이 좋습니다. 한정된 열거형 멤버 접근에는 `Type::Member`가 필요하며 `Type.Member`는 거부됩니다.
 
 일반 열거형의 멤버는 직접 사용할 수 있습니다:
 
@@ -117,4 +117,4 @@ Operation operation = Operation::Add;
 
 [사용자 문서](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../../en-US/language-basics/enums.md) · [fr-FR](../../fr-FR/language-basics/enums.md) · [ja-JP](../../ja-JP/language-basics/enums.md) · [ko-KR](enums.md) · [zh-CN](../../zh-CN/language-basics/enums.md) · [zh-TW](../../zh-TW/language-basics/enums.md)
+언어: [en-US](../../en-US/language-basics/enums.md) · [de-DE](../../de-DE/language-basics/enums.md) · [es-ES](../../es-ES/language-basics/enums.md) · [fr-FR](../../fr-FR/language-basics/enums.md) · [it-IT](../../it-IT/language-basics/enums.md) · [ja-JP](../../ja-JP/language-basics/enums.md) · [ko-KR](enums.md) · [pt-BR](../../pt-BR/language-basics/enums.md) · [ru-RU](../../ru-RU/language-basics/enums.md) · [zh-CN](../../zh-CN/language-basics/enums.md) · [zh-TW](../../zh-TW/language-basics/enums.md)

@@ -388,8 +388,9 @@ namespace
 
 int main()
 {
+	(void)VeroScript::Locale::TrySetLanguageFromTag("en-US");
 	if (!EmitAndRun(
-	        "namespace N{int read(){return 42;}}void main(){fn()->int callback=N.read;print(callback());}",
+	        "namespace N{int read(){return 42;}}void main(){fn()->int callback=N::read;print(callback());}",
 	        "42\n", "qualified namespace function values use emitted function symbols"))
 	{
 		return EXIT_FAILURE;
@@ -402,7 +403,7 @@ int main()
 		return EXIT_FAILURE;
 	}
 	if (!EmitAndRun(
-	        "namespace N{int target(){return 42;}int read(){return 99;}fn()->int read=target;}void main(){print(N.read());}",
+	        "namespace N{int target(){return 42;}int read(){return 99;}fn()->int read=target;}void main(){print(N::read());}",
 	        "42\n", "namespace value bindings retain priority over function declarations"))
 	{
 		return EXIT_FAILURE;
@@ -439,7 +440,7 @@ int main()
 	}
 	for (const char* Source : {
 	         "int count(int... values){return cast<int>(len(values));}void main(){fn(array<int>)->int callback=count;print(callback(array<int>{1,2,3}));}",
-	         "namespace N{int count(int... values){return cast<int>(len(values));}}void main(){fn(array<int>)->int callback=N.count;print(callback(array<int>{1,2,3}));}"})
+	         "namespace N{int count(int... values){return cast<int>(len(values));}}void main(){fn(array<int>)->int callback=N::count;print(callback(array<int>{1,2,3}));}"})
 	{
 		if (!EmitMustFail(Source, "variadic function values are not supported", "variadic function values do not silently repack arrays"))
 		{
@@ -2259,8 +2260,8 @@ void main() {
 	        "export void wait_for_cancel(channel<int> output) { int ignored = output.recv(); }\n"
 	        "export void mutate_isolated(channel<int> output) {\n"
 	        "    worker_global = 99;\n"
-	        "    WorkerState.value = 20;\n"
-	        "    output.send(worker_global + WorkerState.value);\n"
+	        "    WorkerState::value = 20;\n"
+	        "    output.send(worker_global + WorkerState::value);\n"
 	        "}\n"
 	        "void main() {\n"
 	        "    task<int> immediate = std::concurrent::spawn_task<int>(\"answer\");\n"
@@ -2276,7 +2277,7 @@ void main() {
 	        "    task<int> isolated = std::concurrent::spawn_task<int>(\"mutate_isolated\");\n"
 	        "    print(isolated.await());\n"
 	        "    print(worker_global);\n"
-	        "    print(WorkerState.value);\n"
+	        "    print(WorkerState::value);\n"
 	        "    channel<int> bounded = std::concurrent::make_channel<int>(1);\n"
 	        "    print(bounded.capacity());\n"
 	        "    print(bounded.try_send(8));\n"
@@ -2393,7 +2394,7 @@ void main() {
 
 	if (!EmitAndRequirePythonFailure(
 	        "class Box { public: static int value = 2147483647; }\n"
-	        "void main() { Box.value += 1; }\n",
+	        "void main() { Box::value += 1; }\n",
 	        "OverflowError",
 	        "checked static field overflow"))
 	{
@@ -2876,10 +2877,10 @@ void main() {
 	        "void main() {\n"
 	        "    Point point(7);\n"
 	        "    print(point.doubled());\n"
-	        "    Color color = Color.Green;\n"
+	        "    Color color = Color::Green;\n"
 	        "    switch (color) {\n"
-	        "        case Color.Red: print(1); break;\n"
-	        "        case Color.Green: print(2); break;\n"
+	        "        case Color::Red: print(1); break;\n"
+	        "        case Color::Green: print(2); break;\n"
 	        "        default: print(0);\n"
 	        "    }\n"
 	        "}\n",
@@ -3082,7 +3083,7 @@ void main() {
 	if (!EmitAndRun(
 	        "int Mark() { print(\"init\"); return 42; }\n"
 	        "class Box { public: static int value = Mark(); }\n"
-	        "void main() { print(Box.value); }\n",
+	        "void main() { print(Box::value); }\n",
 	        "init\n42\n",
 	        "static field module initialization order"))
 	{
@@ -3194,8 +3195,8 @@ void main() {
 	        "using namespace State;\n"
 	        "void main() {\n"
 	        "    print(read());\n"
-	        "    print(State.value);\n"
-	        "    State.value += 2;\n"
+	        "    print(State::value);\n"
+	        "    State::value += 2;\n"
 	        "    print(read());\n"
 	        "}\n",
 	        "40\n40\n42\n",
@@ -3286,9 +3287,9 @@ void main() {
 	        "    print(try_cast<ByteMode>(255).has_value());\n"
 	        "    print(try_cast<ByteMode>(256).has_value());\n"
 	        "    map<ByteMode,int> scores = map<ByteMode,int>();\n"
-	        "    scores[ByteMode.One] = 7; print(scores.has(ByteMode.One));\n"
-	        "    set<ByteMode> selected = {ByteMode.One}; print(selected.has(ByteMode.One));\n"
-	        "    print(ByteMode.One == ByteMode.One);\n"
+	        "    scores[ByteMode::One] = 7; print(scores.has(ByteMode::One));\n"
+	        "    set<ByteMode> selected = {ByteMode::One}; print(selected.has(ByteMode::One));\n"
+	        "    print(ByteMode::One == ByteMode::One);\n"
 	        "}\n",
 	        "true\nfalse\ntrue\ntrue\ntrue\n",
 	        "enum casts, equality, and hashing preserve strong type identity"))

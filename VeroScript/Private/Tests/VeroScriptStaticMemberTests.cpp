@@ -339,8 +339,8 @@ class Config { public: static Callback read = zero; };
 void selectNeeded(Callback& callback) { callback = needed; }
 void selectZeroByValue(Callback callback) { callback = zero; }
 )vs" + std::string(bGlobal ?
-			"int work() { auto before = Config::read; selectNeeded(ref Config::read); auto read = Config::read; return read(); }" :
-			"int work() { Callback read = zero; Callback& alias = read; selectNeeded(ref alias); selectZeroByValue(read); return read(); }") + R"vs(
+			"int work() { auto before = Config::read; selectNeeded(&Config::read); auto read = Config::read; return read(); }" :
+			"int work() { Callback read = zero; Callback& alias = read; selectNeeded(&alias); selectZeroByValue(read); return read(); }") + R"vs(
 class State { public: static int value = work(); };
 void main() { print(State::value); print(Needed<int>::seed); }
 )vs";
@@ -1217,7 +1217,7 @@ void main() {
 			"interface IInline\n"
 			"{\n"
 			"\tprivate static int Hidden = 8;\n"
-			"\tpublic static int Read() { return IInline.Hidden; }\n"
+			"\tpublic static int Read() { return IInline::Hidden; }\n"
 			"}\n"
 			"void main()\n"
 			"{\n"
@@ -1230,7 +1230,7 @@ void main() {
 			"\tprint(b.FollowsStructDefault);\n"
 			"\tprint(b.ReadHidden());\n"
 			"\tprint(child.ReadBaseValue());\n"
-			"\tprint(IInline.Read());\n"
+			"\tprint(IInline::Read());\n"
 			"}\n",
 			"2\n40\n4\n6\n3\n9\n8\n",
 			"inline access modifiers apply only to class, struct, and interface members"))
@@ -1242,9 +1242,9 @@ void main() {
 			"private interface IDefaultAccess\n"
 			"{\n"
 			"\tstatic int Hidden = 8;\n"
-			"\tpublic static int Read() { return IDefaultAccess.Hidden; }\n"
+			"\tpublic static int Read() { return IDefaultAccess::Hidden; }\n"
 			"}\n"
-			"void main() { print(IDefaultAccess.Read()); }\n",
+			"void main() { print(IDefaultAccess::Read()); }\n",
 			"8\n",
 			"interface type header applies a default member access"))
 	{
@@ -1253,7 +1253,7 @@ void main() {
 
 	if (!CompileFails(
 			"private interface IDefaultAccess { static int Hidden = 8; }\n"
-			"void main() { print(IDefaultAccess.Hidden); }\n",
+			"void main() { print(IDefaultAccess::Hidden); }\n",
 			"interface type-header private default is enforced",
 			"cannot access member"))
 	{
@@ -1341,18 +1341,18 @@ void main() {
 			"	static const int Max = 100;\n"
 			"	static int Next()\n"
 			"	{\n"
-			"		Counter.Count = Counter.Count + 1;\n"
-			"		return Counter.Count;\n"
+			"		Counter::Count = Counter::Count + 1;\n"
+			"		return Counter::Count;\n"
 			"	}\n"
 			"}\n"
 			"void main()\n"
 			"{\n"
-			"	print(Counter.Max);\n"
-			"	print(Counter.Next());\n"
-			"	print(Counter.Count);\n"
+			"	print(Counter::Max);\n"
+			"	print(Counter::Next());\n"
+			"	print(Counter::Count);\n"
 			"	Counter c = Counter();\n"
 			"	print(c.Next());\n"
-			"	print(Counter.Count);\n"
+			"	print(Counter::Count);\n"
 			"}\n",
 			"100\n1\n1\n2\n2\n",
 			"class static field and method"))
@@ -1367,7 +1367,7 @@ void main() {
 			"}\n"
 			"void main()\n"
 			"{\n"
-			"	print(MathUtil.Square(9));\n"
+			"	print(MathUtil::Square(9));\n"
 			"}\n",
 			"81\n",
 			"struct static method"))
@@ -1383,8 +1383,8 @@ void main() {
 			"}\n"
 			"void main()\n"
 			"{\n"
-			"	print(IFactory.MakeId());\n"
-			"	print(IFactory.Tag);\n"
+			"	print(IFactory::MakeId());\n"
+			"	print(IFactory::Tag);\n"
 			"}\n",
 			"42\n7\n",
 			"interface static method and field"))
@@ -1396,13 +1396,13 @@ void main() {
 			"namespace Util\n"
 			"{\n"
 			"	int Offset = 3;\n"
-			"	int Add(int x) { return x + Util.Offset; }\n"
+			"	int Add(int x) { return x + Util::Offset; }\n"
 			"}\n"
 			"void main()\n"
 			"{\n"
-			"	print(Util.Add(10));\n"
-			"	Util.Offset = 5;\n"
-			"	print(Util.Add(10));\n"
+			"	print(Util::Add(10));\n"
+			"	Util::Offset = 5;\n"
+			"	print(Util::Add(10));\n"
 			"}\n",
 			"13\n15\n",
 			"namespace variable"))
@@ -1417,12 +1417,12 @@ void main() {
 			"	{\n"
 			"	public:\n"
 			"		static int Value = 9;\n"
-			"		static int Get() { return Ns.Box.Value; }\n"
+			"		static int Get() { return Ns::Box::Value; }\n"
 			"	}\n"
 			"}\n"
 			"void main()\n"
 			"{\n"
-			"	print(Ns.Box.Get());\n"
+			"	print(Ns::Box::Get());\n"
 			"}\n",
 			"9\n",
 			"namespaced type static members"))
@@ -1436,7 +1436,7 @@ void main() {
 			"public:\n"
 			"	static const int Max = 10;\n"
 			"}\n"
-			"void main() { C.Max = 1; }\n",
+			"void main() { C::Max = 1; }\n",
 			"static const assign rejected",
 			"const"))
 	{
@@ -1456,7 +1456,7 @@ void main() {
 			"	c.N = 5;\n"
 			"	print(c.N);\n"
 			"	c.N++;\n"
-			"	print(C.N);\n"
+			"	print(C::N);\n"
 			"}\n",
 			"5\n6\n",
 			"instance.staticField read/write/increment"))
@@ -1471,10 +1471,10 @@ void main() {
 			"}\n"
 			"void main()\n"
 			"{\n"
-			"	U.x += 2;\n"
-			"	print(U.x);\n"
-			"	U.x++;\n"
-			"	print(U.x);\n"
+			"	U::x += 2;\n"
+			"	print(U::x);\n"
+			"	U::x++;\n"
+			"	print(U::x);\n"
 			"}\n",
 			"3\n4\n",
 			"namespace-qualified global compound assign"))
@@ -1552,7 +1552,7 @@ void main() {
 	}
 
 	// Generic classes: each mangled instantiation keeps its own static storage
-	// (`Box<int>.Count` / `Box<int>::Count` is distinct from `Box<string>.Count`).
+	// (`Box<int>::Count` / `Box<int>::Count` is distinct from `Box<string>::Count`).
 	if (!RunSource(
 			"class Box<T>\n"
 			"{\n"
@@ -1570,9 +1570,9 @@ void main() {
 			"	a.Count = a.Count + 1;\n"
 			"	print(a.Count);\n"
 			"	print(s.Count);\n"
-			"	Box<int>.Count = 9;\n"
+			"	Box<int>::Count = 9;\n"
 			"	print(a.Count);\n"
-			"	print(Box<string>.Count);\n"
+			"	print(Box<string>::Count);\n"
 			"}\n",
 			"1\n0\n2\n0\n9\n0\n",
 			"generic class per-instantiation static storage"))
@@ -1614,10 +1614,10 @@ void main() {
 			"void main()\n"
 			"{\n"
 			"	Slot<int> a = Slot<int>();\n"
-			"	Slot<int>.N = 3;\n"
+			"	Slot<int>::N = 3;\n"
 			"	Slot<bool> b = Slot<bool>();\n"
-			"	print(Slot<int>.N);\n"
-			"	print(Slot<bool>.N);\n"
+			"	print(Slot<int>::N);\n"
+			"	print(Slot<bool>::N);\n"
 			"	print(a.N);\n"
 			"}\n",
 			"3\n0\n3\n",
@@ -1641,14 +1641,14 @@ void main() {
 			"	T pad;\n"
 			"	void Write()\n"
 			"	{\n"
-			"		Box<string>.Value = \"ok\";\n"
+			"		Box<string>::Value = \"ok\";\n"
 			"	}\n"
 			"}\n"
 			"void main()\n"
 			"{\n"
 			"	Writer<int> w = Writer<int>();\n"
 			"	w.Write();\n"
-			"	print(Box<string>.Value);\n"
+			"	print(Box<string>::Value);\n"
 			"}\n",
 			"ok\n",
 			"generic static T field type uses looked-up subst"))
@@ -1656,7 +1656,7 @@ void main() {
 		++Failures;
 	}
 
-	// Type-name static method call on a generic instantiation (`Box<int>.Seed()`).
+	// Type-name static method call on a generic instantiation (`Box<int>::Seed()`).
 	// Must work even when the only use of Box<int> is the type-name call itself
 	// (no prior instance / constructor — Ensure materializes methods on demand).
 	if (!RunSource(
@@ -1667,15 +1667,15 @@ void main() {
 			"	T value;\n"
 			"	static int Seed()\n"
 			"	{\n"
-			"		Box<int>.Count = Box<int>.Count + 1;\n"
-			"		return Box<int>.Count;\n"
+			"		Box<int>::Count = Box<int>::Count + 1;\n"
+			"		return Box<int>::Count;\n"
 			"	}\n"
 			"}\n"
 			"void main()\n"
 			"{\n"
-			"	print(Box<int>.Seed());\n"
-			"	print(Box<int>.Seed());\n"
-			"	print(Box<string>.Count);\n"
+			"	print(Box<int>::Seed());\n"
+			"	print(Box<int>::Seed());\n"
+			"	print(Box<string>::Count);\n"
 			"}\n",
 			"1\n2\n0\n",
 			"generic type-name static method call"))
@@ -1692,16 +1692,16 @@ void main() {
 			"	T value;\n"
 			"	static int Seed()\n"
 			"	{\n"
-			"		Box2<int>.Count = Box2<int>.Count + 1;\n"
-			"		return Box2<int>.Count;\n"
+			"		Box2<int>::Count = Box2<int>::Count + 1;\n"
+			"		return Box2<int>::Count;\n"
 			"	}\n"
 			"}\n"
 			"void main()\n"
 			"{\n"
 			"	Box2<int> a = Box2<int>();\n"
-			"	print(Box2<int>.Seed());\n"
-			"	print(Box2<int>.Seed());\n"
-			"	print(Box2<string>.Count);\n"
+			"	print(Box2<int>::Seed());\n"
+			"	print(Box2<int>::Seed());\n"
+			"	print(Box2<string>::Count);\n"
 			"}\n",
 			"1\n2\n0\n",
 			"generic type-name static method after instance"))
@@ -1720,12 +1720,12 @@ void main() {
 			"class B<T>\n"
 			"{\n"
 			"public:\n"
-			"	static int Y = A.X;\n"
+			"	static int Y = A::X;\n"
 			"	T pad;\n"
 			"}\n"
 			"void main()\n"
 			"{\n"
-			"	print(B<int>.Y);\n"
+			"	print(B<int>::Y);\n"
 			"}\n",
 			"10\n",
 			"generic static init after non-generic static"))
@@ -2159,7 +2159,7 @@ class Store<T> { public:
     static T read() { return Store<T>::value; }
     static T call() { return Store<T>::read(); }
     static void bump(T& item) { item++; }
-    static void bump_self() { Store<T>::bump(ref Store<T>::value); }
+    static void bump_self() { Store<T>::bump(&Store<T>::value); }
 };
 void main() {
     Store<int>::bump_self();
@@ -2181,7 +2181,7 @@ class Reader<T> { public:
     T pad;
     int read() { return T::read() + T::n; }
     void bump(int& n) { n++; }
-    void run() { bump(ref T::n); int& n = T::alias(); n++; }
+    void run() { bump(&T::n); int& n = T::alias(); n++; }
 };
 void main() { Reader<Value> r = Reader<Value>(); print(r.read()); r.run(); print(Value::n); }
 )vs", "6\n5\n", "type parameters resolve before classifying static field and method receivers"))
@@ -2209,7 +2209,7 @@ void main() { Reader<Value> r = Reader<Value>(); print(r.read()); }
 	if (!CompileFails(R"vs(
 class Value { public: static const int n = 3; };
 class Reader<T> { public: T pad; void bump(int& n) { n++; }
-    void run() { bump(ref T::n); }
+    void run() { bump(&T::n); }
 };
 void main() { Reader<Value> r = Reader<Value>(); r.run(); }
 )vs", "type-parameter static references enforce const"))
@@ -2222,7 +2222,7 @@ class Value<T> { public: static T n = 3; static T& read() { return Value<T>::n; 
 class Reader<T,U> { public: T pad;
     U read() { return T::read(); }
     void bump(U& n) { n++; }
-    void run() { bump(ref T::n); U& n = T::read(); n++; }
+    void run() { bump(&T::n); U& n = T::read(); n++; }
 };
 void main() { Reader<Value<int>,int> r = Reader<Value<int>,int>();
     print(r.read()); r.run(); print(Value<int>::n);

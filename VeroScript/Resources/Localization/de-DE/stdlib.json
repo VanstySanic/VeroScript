@@ -1,0 +1,11 @@
+{
+  "diag.stdlib_arguments": "Ungültige Standardbibliotheks-Argumente",
+  "diag.stdlib_eof": "Unerwartetes Ende der Eingabe",
+  "diag.stdlib_interrupted": "Standardbibliotheks-Operation unterbrochen",
+  "diag.stdlib_io": "Ein-/Ausgabeoperation der Standardbibliothek fehlgeschlagen",
+  "diag.stdlib_limit": "Standardbibliotheks-Operation überschreitet ihr Ressourcenlimit",
+  "diag.stdlib_range": "Numerischer Text liegt außerhalb des Zielbereichs bei Byte {0}",
+  "diag.stdlib_sync": "Synchronisationsoperation fehlgeschlagen: {0}",
+  "diag.stdlib_task": "Task-Operation fehlgeschlagen: {0}",
+  "diag.stdlib_text": "Ungültiger Text bei Byte {0}"
+}

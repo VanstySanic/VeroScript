@@ -147,4 +147,4 @@ int main()
 
 [使用者文件](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../../en-US/language-basics/static-members.md) · [fr-FR](../../fr-FR/language-basics/static-members.md) · [ja-JP](../../ja-JP/language-basics/static-members.md) · [ko-KR](../../ko-KR/language-basics/static-members.md) · [zh-CN](../../zh-CN/language-basics/static-members.md) · [zh-TW](static-members.md)
+語言: [en-US](../../en-US/language-basics/static-members.md) · [de-DE](../../de-DE/language-basics/static-members.md) · [es-ES](../../es-ES/language-basics/static-members.md) · [fr-FR](../../fr-FR/language-basics/static-members.md) · [it-IT](../../it-IT/language-basics/static-members.md) · [ja-JP](../../ja-JP/language-basics/static-members.md) · [ko-KR](../../ko-KR/language-basics/static-members.md) · [pt-BR](../../pt-BR/language-basics/static-members.md) · [ru-RU](../../ru-RU/language-basics/static-members.md) · [zh-CN](../../zh-CN/language-basics/static-members.md) · [zh-TW](static-members.md)

@@ -166,6 +166,57 @@ int main()
 
 抽象クラスは、`virtual int value() const = 0;` などの純粋仮想メソッドを宣言できます。実装されていない純粋な仮想スロットを持つクラスはインスタンス化できません。仮想デストラクターは、派生オブジェクトが基本クラス ID を通じて破棄されるときに、正しい破棄パスを保証します。
 
+### 明示的な祖先メソッド呼び出し
+
+1 回の呼び出しで動的ディスパッチをバイパスし、特定の祖先の実装を呼び出すには、`::` を使って対象の祖先型でメソッド名を修飾します。
+
+```VeroScript
+class A
+{
+public:
+	virtual int value() const
+	{
+		return 1;
+	}
+};
+
+class B : public A
+{
+public:
+	int value() const override
+	{
+		return A::value() + 10;
+	}
+};
+
+class C : public B
+{
+public:
+	int fromA() const
+	{
+		return A::value(); // 1（B をスキップ）
+	}
+
+	int fromSuper() const
+	{
+		return Super::value(); // 11（直接基底 B）
+	}
+};
+
+int main()
+{
+	C item = C();
+	print(item.A::value()); // 1
+	print(item.B::value()); // 11
+	return 0;
+}
+```
+
+- インスタンスメソッド内では、`A::f()` および `this.A::f()` が現在のオブジェクトに対して `A` の実装を呼び出します。外部からは `obj.A::f()`（または `obj.N::Base<int>::f()` のような修飾／ジェネリック祖先名）を使用します。
+- 常に直接基底クラスを対象とする `Super::f()` とは異なり、明示的な祖先修飾は到達可能な任意の直接または間接の基底クラスを指定でき、多重継承の曖昧性解消（`Left::f()` 対 `Right::f()`）にも使用できます。
+- 静的に束縛されるのは修飾された呼び出しそのものだけであり、選択された基底メソッド内から行われる通常の仮想呼び出しは引き続き実際のオブジェクトに対して動的にディスパッチされます。
+- 派生型が祖先型 `A` と同じ名前のフィールドも宣言している場合、`obj.A.f()` はフィールドへアクセスし、`obj.A::f()` は衝突として診断されます。祖先実装を選択するには型エイリアス（`using ParentA = A;`）を導入し、`obj.ParentA::f()` と記述してください。
+
 インターフェイス、継承アクセス、および多重継承の完全なルールは、[インターフェイス](interfaces.md) ドキュメントで説明されています。
 
 ## デストラクター
@@ -226,4 +277,4 @@ public:
 
 [ユーザー文書](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../../en-US/language-basics/classes.md) · [fr-FR](../../fr-FR/language-basics/classes.md) · [ja-JP](classes.md) · [ko-KR](../../ko-KR/language-basics/classes.md) · [zh-CN](../../zh-CN/language-basics/classes.md) · [zh-TW](../../zh-TW/language-basics/classes.md)
+言語: [en-US](../../en-US/language-basics/classes.md) · [de-DE](../../de-DE/language-basics/classes.md) · [es-ES](../../es-ES/language-basics/classes.md) · [fr-FR](../../fr-FR/language-basics/classes.md) · [it-IT](../../it-IT/language-basics/classes.md) · [ja-JP](classes.md) · [ko-KR](../../ko-KR/language-basics/classes.md) · [pt-BR](../../pt-BR/language-basics/classes.md) · [ru-RU](../../ru-RU/language-basics/classes.md) · [zh-CN](../../zh-CN/language-basics/classes.md) · [zh-TW](../../zh-TW/language-basics/classes.md)

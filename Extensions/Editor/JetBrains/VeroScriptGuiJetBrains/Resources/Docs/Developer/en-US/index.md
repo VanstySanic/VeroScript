@@ -83,7 +83,7 @@ python -B Resources/Tools/check-static.py
 Windows: `gradlew.bat`; POSIX: `bash ./gradlew` if needed. An installed SDK can
 be selected with `-PlocalIdePath=/absolute/path/to/Rider`. Root task paths prevent
 unintentional selection of all sibling test tasks. Outputs are separate
-`VeroScriptGuiJetBrains-0.6.1.zip` and base-plugin ZIPs. The aggregate IDE packager
+`VeroScriptGuiJetBrains-0.7.1.zip` and base-plugin ZIPs. The aggregate IDE packager
 registers GuiJetBrains independently, builds its base plugin, and verifies both
 local ZIPs together against their own versions. The commands above remain
 available for standalone development builds.
@@ -100,7 +100,7 @@ java -jar /absolute/path/to/verifier-cli.jar check-plugin @/absolute/path/to/plu
 
 Tests cover lexer restarts and incomplete edits, catalog inheritance/style
 restrictions, portable path origins, frame/entry validation, CLI option order,
-argument separation, assets, overwrites, persistence, registration and six bundles.
+argument separation, assets, overwrites, persistence, registration and all registered language bundles.
 SDK fixture tests do not replace actual Rider acceptance. Test real GUI-enabled
 Runtime Check/Compile/Preview for ML/VS/artifacts, relocation, installed providers,
 spaces/non-ASCII paths, cancellation/Stop and native error links on each target OS.
@@ -136,4 +136,4 @@ checks when updating documentation.
 
 [Developer documentation](../../../../../../../../Resources/Docs/Developer/en-US/index.md)
 
-[en-US](index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

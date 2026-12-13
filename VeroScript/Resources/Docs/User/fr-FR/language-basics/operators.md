@@ -7,7 +7,7 @@ Les opérateurs calculent, comparent, combinent ou modifient les valeurs d'expre
 | Catégorie | Opérateurs |
 | --- | --- |
 | Arithmétique | `+`, `-`, `*`, `/`, `%` |
-| Comparaison | `==`, `!=`, `<`, `>`, `<=`, `>=` |
+| Comparaison | `==`, `!=`, `<`, `>`, `<=`, `>=`, `in` |
 | Logique | `!`, `&&`, `||` |
 | Au niveau du bit | `&`, `|`, `^`, `<<`, `>>` |
 | Affectation | `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=`, `^=`, `<<=`, `>>=` |
@@ -28,11 +28,11 @@ Les niveaux suivants vont de la priorité la plus faible à la plus forte :
 | OU binaire | `|` | gauche |
 | XOR binaire | `^` | gauche |
 | ET binaire | `&` | gauche |
-| Comparaison | `==`, `!=`, `<`, `>`, `<=`, `>=` | gauche |
+| Comparaison | `==`, `!=`, `<`, `>`, `<=`, `>=`, `in` | gauche |
 | Décalage | `<<`, `>>` | gauche |
 | Addition | `+`, `-` | gauche |
 | Multiplication | `*`, `/`, `%` | gauche |
-| Préfixe | `!`, `~`, `+`/`-` unaires, `++`/`--` préfixes, `new`, `delete`, conversions et `ref` | droite |
+| Préfixe | `!`, `~`, `+`/`-` unaires, `++`/`--` préfixes, `new`, `delete`, conversions et `&` (marqueur explicite d'argument par référence) | droite |
 | Postfixe/accès | appels `()`, indexation `[]`, `.`, `::`, `++`/`--` postfixes | gauche |
 
 `&&` et `||` évaluent d'abord leur opérande gauche et court-circuitent. `?:` évalue d'abord sa condition puis exactement une branche. Hors de ces garanties, si les effets de bord comptent, ne dépendez pas de l'ordre relatif des opérandes ou arguments : utilisez des instructions séparées. Une surcharge ne change jamais la priorité ni l'associativité. Il n'existe pas d'opérateur virgule général ; les listes d'expressions séparées par des virgules sont limitées aux clauses d'initialisation et d'itération d'un `for` classique.
@@ -58,12 +58,13 @@ string message = "value: " + to_string(total);
 
 ## Comparaison et opérateurs logiques
 
-Les opérateurs de comparaison produisent des résultats booléens. Les opérateurs logiques combinent des expressions booléennes :
+Les opérateurs de comparaison produisent des résultats booléens. L'opérateur d'appartenance `in` vérifie si une valeur est présente dans un ensemble (`set`, `multiset`, `ordered_multiset`) ou si une clé existe dans une carte (`map`, `multimap`, `ordered_map`, `ordered_multimap`). Les tableaux ordinaires (`array<T>` et tableaux de taille fixe) sont rejetés par `in`. Les opérateurs logiques combinent des expressions booléennes :
 
 ```VeroScript
 bool in_range = value >= 0 && value <= 100;
 bool invalid = value < 0 || value > 100;
 bool enabled = !disabled;
+bool has_key = "timeout" in settings;
 ```
 
 ## Opérateurs d'affectation
@@ -76,24 +77,22 @@ value += 2;
 value *= 3;
 ```
 
-Les deux côtés d'un devoir doivent satisfaire aux règles de conversion de la langue. L'affectation ne modifie pas le type statique de la variable de gauche.
+Les deux côtés d'une affectation doivent satisfaire aux règles de conversion du langage. L'affectation ne modifie pas le type statique de la variable de gauche. Les affectations composées (`+=`, `-=`, etc.) ainsi que `++`/`--` préfixes/postfixes convertissent et réécrivent la valeur mise à jour dans le type déclaré de l'emplacement cible (par exemple, les emplacements `int8` ou `uint16` conservent leur largeur scalaire et leur signe déclarés plutôt que d'élargir l'emplacement).
 
 ## Opérateurs d'accès
 
-L'opérateur d'indexation `[]` accède à un élément de tableau ou de conteneur. L'opérateur d'accès aux membres `.` accède à un objet membre :
+L'opérateur d'indexation `[]` accède à un élément de tableau ou de conteneur. `.` et `::` sont strictement séparés selon l'entité à gauche :
+
+- Utilisez `.` pour les expressions de valeur et d'instance : champs d'instance, méthodes d'instance et membres statiques accessibles via une instance (`obj.static_member`).
+- Utilisez `::` pour les entités de portée et de type : espaces de noms (`std::print`, `Math::add`), membres statiques sur un type (`Counter::total`), types imbriqués, valeurs d'énumération (`Color::Red`), `Super::member` et appels explicites de méthodes d'ancêtres (`obj.Base::value()`).
 
 ```VeroScript
 int first = values[0];
 point.x = 10;
-```
-
-Les espaces de noms et les membres de type peuvent également utiliser `::` :
-
-```VeroScript
 Color color = Color::Red;
 ```
 
-Utilisez `.` pour l’accès aux membres d’une valeur et préférez `::` pour les espaces de noms, les types, les membres d’énumération et les membres statiques. Un `::` initial commence la recherche dans la portée globale et ignore l’espace de noms courant, les alias locaux et le repli de `using namespace`.
+Utiliser `.` sur un espace de noms, un type, une énumération ou `Super` (comme `std.print`, `Color.Red`, `Counter.total` ou `Super.value()`), ou utiliser `::` sur une expression d'instance ordinaire (comme `point::x`), constitue une erreur de compilation. Un `::` initial commence la recherche dans la portée globale (par exemple `::std::print` ou `::Math::add`) et ignore l’espace de noms courant, les alias locaux et le repli de `using namespace`.
 
 ## Surcharge des opérateurs
 
@@ -172,7 +171,7 @@ Certains formulaires de comparaison peuvent obtenir un comportement en miroir à
 
 ## Références dans les surcharges
 
-Les opérandes lient implicitement les paramètres de référence, comme en C++ : `a + b`, `a[i]` et `f(x)` ne nécessitent ni `&` ni `ref`. Les appels ordinaires de fonctions et de méthodes conservent leurs marqueurs explicites. `T&` exige un stockage modifiable du même type canonique, après résolution des alias ; les constantes, temporaires et conversions numériques sont refusés. `const T&` accepte un stockage en lecture seule et les temporaires issus de conversions.
+Les opérandes d'opérateurs et les appels ordinaires lient tous deux les paramètres de référence automatiquement : `a + b`, `a[i]` et `f(x)` ne nécessitent pas `&`. Les appels ordinaires peuvent toujours utiliser `&x` explicitement pour exiger un paramètre par référence ou lever l'ambiguïté entre surcharges. `T&` exige un stockage modifiable du même type canonique, après résolution des alias ; les constantes, temporaires et conversions numériques sont refusés. `const T&` accepte un stockage en lecture seule et les temporaires issus de conversions.
 
 À conversions égales, une lvalue modifiable préfère `T&` à `const T&`. Les surcharges par valeur et par référence aux conversions indiscernables sont ambiguës et refusées.
 
@@ -240,4 +239,4 @@ void main()
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/language-basics/operators.md) · [fr-FR](operators.md) · [ja-JP](../../ja-JP/language-basics/operators.md) · [ko-KR](../../ko-KR/language-basics/operators.md) · [zh-CN](../../zh-CN/language-basics/operators.md) · [zh-TW](../../zh-TW/language-basics/operators.md)
+Langue: [en-US](../../en-US/language-basics/operators.md) · [de-DE](../../de-DE/language-basics/operators.md) · [es-ES](../../es-ES/language-basics/operators.md) · [fr-FR](operators.md) · [it-IT](../../it-IT/language-basics/operators.md) · [ja-JP](../../ja-JP/language-basics/operators.md) · [ko-KR](../../ko-KR/language-basics/operators.md) · [pt-BR](../../pt-BR/language-basics/operators.md) · [ru-RU](../../ru-RU/language-basics/operators.md) · [zh-CN](../../zh-CN/language-basics/operators.md) · [zh-TW](../../zh-TW/language-basics/operators.md)

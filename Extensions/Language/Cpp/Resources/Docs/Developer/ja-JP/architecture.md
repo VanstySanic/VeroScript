@@ -32,4 +32,4 @@ Cpp は Tooling に依存しません。Tooling はドメイン登録、DAP と�
 
 [開発者文書](index.md) · [VeroScript](../../../../../../../Resources/Docs/Developer/ja-JP/index.md)
 
-言語: [en-US](../en-US/architecture.md) · [fr-FR](../fr-FR/architecture.md) · [ja-JP](architecture.md) · [ko-KR](../ko-KR/architecture.md) · [zh-CN](../zh-CN/architecture.md) · [zh-TW](../zh-TW/architecture.md)
+言語: [en-US](../en-US/architecture.md) · [de-DE](../de-DE/architecture.md) · [es-ES](../es-ES/architecture.md) · [fr-FR](../fr-FR/architecture.md) · [it-IT](../it-IT/architecture.md) · [ja-JP](architecture.md) · [ko-KR](../ko-KR/architecture.md) · [pt-BR](../pt-BR/architecture.md) · [ru-RU](../ru-RU/architecture.md) · [zh-CN](../zh-CN/architecture.md) · [zh-TW](../zh-TW/architecture.md)

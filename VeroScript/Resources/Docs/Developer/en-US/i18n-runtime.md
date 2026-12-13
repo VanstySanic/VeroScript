@@ -37,4 +37,4 @@ Ordinary named host methods support parameter-type overloads. Script APIs retain
 
 ---
 
-[Developer documentation](index.md) · [en-US](i18n-runtime.md) · [fr-FR](../fr-FR/i18n-runtime.md) · [ja-JP](../ja-JP/i18n-runtime.md) · [ko-KR](../ko-KR/i18n-runtime.md) · [zh-CN](../zh-CN/i18n-runtime.md) · [zh-TW](../zh-TW/i18n-runtime.md)
+[Developer documentation](index.md) · [en-US](i18n-runtime.md) · [de-DE](../de-DE/i18n-runtime.md) · [es-ES](../es-ES/i18n-runtime.md) · [fr-FR](../fr-FR/i18n-runtime.md) · [it-IT](../it-IT/i18n-runtime.md) · [ja-JP](../ja-JP/i18n-runtime.md) · [ko-KR](../ko-KR/i18n-runtime.md) · [pt-BR](../pt-BR/i18n-runtime.md) · [ru-RU](../ru-RU/i18n-runtime.md) · [zh-CN](../zh-CN/i18n-runtime.md) · [zh-TW](../zh-TW/i18n-runtime.md)

@@ -16,8 +16,8 @@ veroscript --vm-backend=./custom-vm script.vs
 Dans une cible CMake existante nommée `app`, recherchez les deux SDK compatibles et liez les deux cibles. Configurez ensuite chaque VM brute avant exécution. Lier la bibliothèque ne suffit pas. Les hôtes C++ Session/Engine configurent `FEngineConfig` ou l’API explicite correspondante.
 
 ```cmake
-find_package(VeroScript 0.6.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptBytecodeVm 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScript 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptBytecodeVm 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScript VeroScript::VeroScriptBytecodeVm)
 ```
@@ -48,4 +48,4 @@ Les règles communes de sélection automatique, explicite et désactivée sont d
 
 [User](../../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

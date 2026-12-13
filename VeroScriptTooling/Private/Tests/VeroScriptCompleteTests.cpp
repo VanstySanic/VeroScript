@@ -557,8 +557,8 @@ void main() {
 		{
 			return EXIT_FAILURE;
 		}
-		if (!Expect(HasLabel(Result.Items, "x") && HasLabel(Result.Items, "Sum"),
-		        ":: member completion matches ."))
+		if (!Expect(Result.Items.empty(),
+		        ":: on value receiver does not complete instance members"))
 		{
 			return EXIT_FAILURE;
 		}
@@ -3074,22 +3074,22 @@ namespace A {
 	}
 }
 void main() {
-	A.
+	A::
 }
 )";
 		FTextPosition MidPos;
-		if (!Expect(FindPosition(NestedNsSource, "\tA.", MidPos), "locate nested A."))
+		if (!Expect(FindPosition(NestedNsSource, "\tA::", MidPos), "locate nested A::"))
 		{
 			return EXIT_FAILURE;
 		}
-		MidPos.Column += static_cast<std::uint32_t>(std::string_view("\tA.").size());
+		MidPos.Column += static_cast<std::uint32_t>(std::string_view("\tA::").size());
 		const FCompletionResult MidResult = VeroScriptComplete::CompleteAtSource(
 		    NestedNsSource,
 		    MidPos,
 		    "<nested-ns-mid>");
 		if (!Expect(
 		        MidResult.bSuccess && HasLabel(MidResult.Items, "B"),
-		        "A. offers nested namespace segment B"))
+		        "A:: offers nested namespace segment B"))
 		{
 			return EXIT_FAILURE;
 		}
@@ -3104,22 +3104,22 @@ namespace A {
 	}
 }
 void main() {
-	A.B.
+	A::B::
 }
 )";
 		FTextPosition DeepPos;
-		if (!Expect(FindPosition(NestedNsDeepSource, "\tA.B.", DeepPos), "locate nested A.B."))
+		if (!Expect(FindPosition(NestedNsDeepSource, "\tA::B::", DeepPos), "locate nested A::B::"))
 		{
 			return EXIT_FAILURE;
 		}
-		DeepPos.Column += static_cast<std::uint32_t>(std::string_view("\tA.B.").size());
+		DeepPos.Column += static_cast<std::uint32_t>(std::string_view("\tA::B::").size());
 		const FCompletionResult DeepResult = VeroScriptComplete::CompleteAtSource(
 		    NestedNsDeepSource,
 		    DeepPos,
 		    "<nested-ns-deep>");
 		if (!Expect(
 		        DeepResult.bSuccess && HasLabel(DeepResult.Items, "C"),
-		        "A.B. offers nested type C"))
+		        "A::B:: offers nested type C"))
 		{
 			return EXIT_FAILURE;
 		}
@@ -4643,21 +4643,21 @@ public:
 class Derived : Base {
 public:
 	void tick() {
-		Super.
+		Super::
 	}
 }
 )";
 		FTextPosition Position;
-		if (!Expect(FindPosition(SuperSource, "\t\tSuper.", Position), "locate Super."))
+		if (!Expect(FindPosition(SuperSource, "\t\tSuper::", Position), "locate Super::"))
 		{
 			return EXIT_FAILURE;
 		}
-		Position.Column += static_cast<std::uint32_t>(std::string_view("\t\tSuper.").size());
+		Position.Column += static_cast<std::uint32_t>(std::string_view("\t\tSuper::").size());
 		const FCompletionResult Result = VeroScriptComplete::CompleteAtSource(
 		    SuperSource, Position, "<complete-super>");
 		if (!Expect(
 		        Result.bSuccess && HasLabel(Result.Items, "base_field") && HasLabel(Result.Items, "base_method"),
-		        "Super. offers base members"))
+		        "Super:: offers base members"))
 		{
 			std::cerr << "items=" << Result.Items.size() << '\n';
 			for (const auto& Item : Result.Items)
@@ -6383,7 +6383,7 @@ void main() {
 struct Counter {
     int value = 0;
 };
-int grow(ref Counter self, int amount) {
+int grow(Counter& self, int amount) {
     self.value += amount;
     return self.value;
 }
@@ -7121,12 +7121,12 @@ public:
 		        "int Read(const int value) override{return value;}", ""},
 		    {"virtual int Read(const int value){return value;}", "", "const int"},
 		    {"virtual int Read(int value){return value;}", "", "int"},
-		    {"virtual int Read(ref int value){return value;}"
-		     "virtual int Read(const ref int value){return value;}",
-		        "int Read(ref int value) override{return value;}", "const ref int"},
-		    {"virtual int Read(ref int value){return value;}"
-		     "virtual int Read(const ref int value){return value;}",
-		        "int Read(const ref int value) override{return value;}", "ref int"},
+		    {"virtual int Read(int& value){return value;}"
+		     "virtual int Read(const int& value){return value;}",
+		        "int Read(int& value) override{return value;}", "const int&"},
+		    {"virtual int Read(int& value){return value;}"
+		     "virtual int Read(const int& value){return value;}",
+		        "int Read(const int& value) override{return value;}", "int&"},
 		};
 		for (const FCase& Test : Cases)
 		{
@@ -7239,7 +7239,7 @@ public:
 				break;
 			}
 		}
-		if (!Expect(Generated.find("const ref int value) const override") != std::string::npos,
+		if (!Expect(Generated.find("const int& value) const override") != std::string::npos,
 		        "override skeleton preserves const reference parameter and method qualifier"))
 		{
 			return EXIT_FAILURE;
@@ -8026,6 +8026,127 @@ public:
 						return EXIT_FAILURE;
 					}
 				}
+			}
+		}
+	}
+
+	{
+		// 0.7.1 CORE-01 / CORE-02 / LANG-01 regressions:
+		// c. (instance + static labeled static), C:: (static + nested + qualified methods),
+		// obj.A:: (directly selectable instance methods only), Super:: vs Super., c:: rejected,
+		// and `ref` as an ordinary identifier.
+		const std::string BaseDecls =
+		    "class A {\n"
+		    "public:\n"
+		    "\tint a_field = 1;\n"
+		    "\tstatic int a_static = 2;\n"
+		    "\tstatic int count() { return a_static; }\n"
+		    "\tvirtual int value() { return 1; }\n"
+		    "};\n"
+		    "class B : public A {\n"
+		    "public:\n"
+		    "\tint value() override { return 2; }\n"
+		    "};\n";
+		FTextPosition Pos;
+		// 1. b. -> instance + static labeled as static
+		{
+			const std::string Src = BaseDecls + "void main() {\n\tB b = B();\n\tb.\n}\n";
+			if (!Expect(FindPosition(Src, "\tb.\n", Pos), "locate b.")) return EXIT_FAILURE;
+			Pos.Column += 3;
+			const auto DotInstance = VeroScriptComplete::CompleteAtSource(Src, Pos, "<071-dot-instance>");
+			bool bStaticLabeled = false;
+			for (const auto& Item : DotInstance.Items)
+			{
+				if (Item.Label == "count" && Item.Detail.find("static") != std::string::npos)
+				{
+					bStaticLabeled = true;
+				}
+			}
+			if (!Expect(DotInstance.bSuccess && HasLabel(DotInstance.Items, "value") && HasLabel(DotInstance.Items, "count") && bStaticLabeled,
+			        "0.7.1 c. lists instance members and static members labeled as static"))
+			{
+				return EXIT_FAILURE;
+			}
+		}
+		// 2. B:: in free function -> static members only, no instance fields or methods
+		{
+			const std::string Src = BaseDecls + "void main() {\n\tB::\n}\n";
+			if (!Expect(FindPosition(Src, "\tB::\n", Pos), "locate B::")) return EXIT_FAILURE;
+			Pos.Column += 4;
+			const auto ScopeFree = VeroScriptComplete::CompleteAtSource(Src, Pos, "<071-scope-free>");
+			if (!Expect(ScopeFree.bSuccess && HasLabel(ScopeFree.Items, "count") && HasLabel(ScopeFree.Items, "a_static")
+			        && !HasLabel(ScopeFree.Items, "a_field") && !HasLabel(ScopeFree.Items, "value"),
+			        "0.7.1 C:: outside instance method lists static members only"))
+			{
+				return EXIT_FAILURE;
+			}
+		}
+		// 3. A:: inside B::via_base -> static + qualified instance methods, no instance fields
+		{
+			const std::string Src =
+			    "class A {\npublic:\n\tint a_field = 1;\n\tstatic int a_static = 2;\n"
+			    "\tstatic int count() { return a_static; }\n\tvirtual int value() { return 1; }\n};\n"
+			    "class B : public A {\npublic:\n\tint value() override { return 2; }\n"
+			    "\tint via_base() {\n\t\treturn A::\n\t}\n};\n";
+			if (!Expect(FindPosition(Src, "\t\treturn A::\n", Pos), "locate A:: in method")) return EXIT_FAILURE;
+			Pos.Column += 12;
+			const auto ScopeInMethod = VeroScriptComplete::CompleteAtSource(Src, Pos, "<071-scope-in-method>");
+			if (!Expect(ScopeInMethod.bSuccess && HasLabel(ScopeInMethod.Items, "value") && HasLabel(ScopeInMethod.Items, "count")
+			        && !HasLabel(ScopeInMethod.Items, "a_field"),
+			        "0.7.1 A:: inside derived instance method lists static members and valid qualified methods"))
+			{
+				return EXIT_FAILURE;
+			}
+		}
+		// 4. b.A:: -> ONLY directly selectable instance methods
+		{
+			const std::string Src = BaseDecls + "void main() {\n\tB b = B();\n\tb.A::\n}\n";
+			if (!Expect(FindPosition(Src, "\tb.A::\n", Pos), "locate b.A::")) return EXIT_FAILURE;
+			Pos.Column += 6;
+			const auto QualifiedAncestor = VeroScriptComplete::CompleteAtSource(Src, Pos, "<071-qualified-ancestor>");
+			if (!Expect(QualifiedAncestor.bSuccess && HasLabel(QualifiedAncestor.Items, "value")
+			        && !HasLabel(QualifiedAncestor.Items, "a_field") && !HasLabel(QualifiedAncestor.Items, "count") && !HasLabel(QualifiedAncestor.Items, "a_static"),
+			        "0.7.1 obj.A:: lists only directly selectable instance methods"))
+			{
+				return EXIT_FAILURE;
+			}
+		}
+		// 5. Super. -> rejected (empty)
+		{
+			const std::string Src =
+			    "class A {\npublic:\n\tint a_field = 1;\n\tvirtual int value() { return 1; }\n};\n"
+			    "class B : public A {\npublic:\n\tint via_super_dot() {\n\t\treturn Super.\n\t}\n};\n";
+			if (!Expect(FindPosition(Src, "\t\treturn Super.\n", Pos), "locate Super.")) return EXIT_FAILURE;
+			Pos.Column += 15;
+			const auto SuperDot = VeroScriptComplete::CompleteAtSource(Src, Pos, "<071-super-dot>");
+			if (!Expect(SuperDot.bSuccess && !HasLabel(SuperDot.Items, "value") && !HasLabel(SuperDot.Items, "a_field"),
+			        "0.7.1 Super. does not complete base members"))
+			{
+				return EXIT_FAILURE;
+			}
+		}
+		// 6. b:: -> rejected (empty)
+		{
+			const std::string Src = BaseDecls + "void main() {\n\tB b = B();\n\tb::\n}\n";
+			if (!Expect(FindPosition(Src, "\tb::\n", Pos), "locate b::")) return EXIT_FAILURE;
+			Pos.Column += 4;
+			const auto ValueScope = VeroScriptComplete::CompleteAtSource(Src, Pos, "<071-value-scope>");
+			if (!Expect(ValueScope.bSuccess && ValueScope.Items.empty(),
+			        "0.7.1 c:: on value receiver does not complete members"))
+			{
+				return EXIT_FAILURE;
+			}
+		}
+		// 7. `ref` as an ordinary identifier
+		{
+			const std::string Src = "void main() {\n\tint ref = 7;\n\tint copy = re\n}\n";
+			if (!Expect(FindPosition(Src, "\tint copy = re\n", Pos), "locate ref identifier prefix")) return EXIT_FAILURE;
+			Pos.Column += 14;
+			const auto RefIdent = VeroScriptComplete::CompleteAtSource(Src, Pos, "<071-ref-ident>");
+			if (!Expect(RefIdent.bSuccess && HasLabel(RefIdent.Items, "ref"),
+			        "0.7.1 ref is completed as an ordinary local identifier"))
+			{
+				return EXIT_FAILURE;
 			}
 		}
 	}

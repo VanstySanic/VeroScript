@@ -2163,7 +2163,7 @@ void main() {
 struct Counter {
     int value = 0;
 };
-int grow(ref Counter self, int amount) {
+int grow(Counter& self, int amount) {
     self.value += amount;
     return self.value;
 }
@@ -2478,8 +2478,8 @@ void main() {
 		    Inner + "void use(fn()->fn()->const Inner& factory){print(factory()().value);}void main(){}",
 		    Inner + "T make<T>(T value){return value;}void main(){using Local=Inner;print(make<Local>(Local()).value);}",
 		    Inner + "T make<T>(T value){return value;}void main(){using Local=Inner;print(make<handle<Local>>(handle<Local>()).value.value);}",
-		    Inner + "Inner& borrow(Inner& x){return x;}void use(Inner& x){print(borrow(ref x).value);}void main(){}",
-		    Inner + "const Inner& borrow(const Inner& x){return x;}void use(const Inner& x){print(borrow(ref x).value);}void main(){}",
+		    Inner + "Inner& borrow(Inner& x){return x;}void use(Inner& x){print(borrow(&x).value);}void main(){}",
+		    Inner + "const Inner& borrow(const Inner& x){return x;}void use(const Inner& x){print(borrow(&x).value);}void main(){}",
 		    Inner + "void use(fn()->fn()->Inner factory){print(factory()().value);}void main(){}",
 		    Inner + "class Outer{public:fn()->Inner factory;};void use(Outer x){print((x.factory)().value);}void main(){}",
 		    Inner + "using Result=Inner;class Wrong{public:string wrong;};"

@@ -80,13 +80,13 @@ The host `VeroScriptJavaTools` archive (`veroscript-java-tools-<version>.jar`, m
 
 ```sh
 # 1. frontend: parse Java 17 declarations into a JSON semantic model
-java -jar veroscript-java-tools-0.6.1.jar frontend --out build/model.json src/Example.java
+java -jar veroscript-java-tools-0.7.1.jar frontend --out build/model.json src/Example.java
 
 # 2. bindgen: emit bindings.json and <name>.java (--out <dir> is required)
-java -jar veroscript-java-tools-0.6.1.jar bindgen --out build/bindings --package com.example --name VeroScriptBindings src/Example.java
+java -jar veroscript-java-tools-0.7.1.jar bindgen --out build/bindings --package com.example --name VeroScriptBindings src/Example.java
 
 # 3. transpile: emit VeroScript source and <out>.map.json
-java -jar veroscript-java-tools-0.6.1.jar transpile --out build/example.vs --entry Example src/Example.java
+java -jar veroscript-java-tools-0.7.1.jar transpile --out build/example.vs --entry Example src/Example.java
 ```
 
 - **`frontend`** (`--out path`, `--classpath paths`): Parses supported Java 17 declarations into a JSON semantic model.
@@ -147,4 +147,4 @@ public final class AotHost {
 
 <!-- locale-navigation -->
 
-**English** · [Français](../fr-FR/index.md) · [日本語](../ja-JP/index.md) · [한국어](../ko-KR/index.md) · [简体中文](../zh-CN/index.md) · [繁體中文](../zh-TW/index.md)
+**English** · [Deutsch](../de-DE/index.md) · [Español](../es-ES/index.md) · [Français](../fr-FR/index.md) · [Italiano](../it-IT/index.md) · [日本語](../ja-JP/index.md) · [한국어](../ko-KR/index.md) · [Português](../pt-BR/index.md) · [Русский](../ru-RU/index.md) · [简体中文](../zh-CN/index.md) · [繁體中文](../zh-TW/index.md)

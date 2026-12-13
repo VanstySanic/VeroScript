@@ -166,6 +166,57 @@ int main()
 
 抽象类可以声明纯虚方法，例如 `virtual int value() const = 0;`。包含仍未实现的纯虚槽位的类不能被实例化。虚析构函数用于保证通过基类身份销毁派生对象时执行正确的析构过程。
 
+### 显式祖先方法调用
+
+如需在单次调用中绕过动态分派并直接调用指定祖先的实现，可使用 `::` 用目标祖先类型限定方法名：
+
+```VeroScript
+class A
+{
+public:
+	virtual int value() const
+	{
+		return 1;
+	}
+};
+
+class B : public A
+{
+public:
+	int value() const override
+	{
+		return A::value() + 10;
+	}
+};
+
+class C : public B
+{
+public:
+	int fromA() const
+	{
+		return A::value(); // 1（跳过 B）
+	}
+
+	int fromSuper() const
+	{
+		return Super::value(); // 11（直接基类 B）
+	}
+};
+
+int main()
+{
+	C item = C();
+	print(item.A::value()); // 1
+	print(item.B::value()); // 11
+	return 0;
+}
+```
+
+- 在实例方法内，`A::f()` 与 `this.A::f()` 会在当前对象上调用 `A` 的实现。在外部请使用 `obj.A::f()`（也支持带命名空间或泛型的祖先名称，例如 `obj.N::Base<int>::f()`）。
+- 与始终指向直接基类的 `Super::f()` 不同，显式祖先限定可以指向任意可达的直接或间接基类，也可用于消除多重继承歧义（`Left::f()` 与 `Right::f()`）。
+- 只有本次限定调用本身采用静态绑定；所选基类方法内部发出的普通虚调用仍会按对象的实际类型动态分派。
+- 若派生类型还声明了与祖先类型 `A` 同名的字段，`obj.A.f()` 访问该字段，而 `obj.A::f()` 会被诊断为冲突；此时可引入类型别名（`using ParentA = A;`）并写作 `obj.ParentA::f()` 来选择祖先实现。
+
 接口、继承访问方式和多重继承的完整规则见[接口](interfaces.md)专题。
 
 ## 析构函数
@@ -226,4 +277,4 @@ public:
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/language-basics/classes.md) · [fr-FR](../../fr-FR/language-basics/classes.md) · [ja-JP](../../ja-JP/language-basics/classes.md) · [ko-KR](../../ko-KR/language-basics/classes.md) · [zh-CN](classes.md) · [zh-TW](../../zh-TW/language-basics/classes.md)
+语言: [en-US](../../en-US/language-basics/classes.md) · [de-DE](../../de-DE/language-basics/classes.md) · [es-ES](../../es-ES/language-basics/classes.md) · [fr-FR](../../fr-FR/language-basics/classes.md) · [it-IT](../../it-IT/language-basics/classes.md) · [ja-JP](../../ja-JP/language-basics/classes.md) · [ko-KR](../../ko-KR/language-basics/classes.md) · [pt-BR](../../pt-BR/language-basics/classes.md) · [ru-RU](../../ru-RU/language-basics/classes.md) · [zh-CN](classes.md) · [zh-TW](../../zh-TW/language-basics/classes.md)

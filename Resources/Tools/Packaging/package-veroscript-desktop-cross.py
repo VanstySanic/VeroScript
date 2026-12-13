@@ -533,7 +533,7 @@ def main():
 		parser.add_argument('--'+name,type=Path,required=True)
 	parser.add_argument('--target',choices=tuple(TARGETS),required=True)
 	parser.add_argument('--python-sdk',type=Path,action='append',required=True)
-	parser.add_argument('--optional-business',action='append',choices=MEDIA_BROWSER_BUSINESSES,help='Optional 0.6.1 media/browser module business to include')
+	parser.add_argument('--optional-business',action='append',choices=MEDIA_BROWSER_BUSINESSES,help='Optional media/browser module business to include')
 	parser.add_argument('--target-tool',action='append',help='Target metadata tool command; repeat for emulator arguments')
 	parser.add_argument('--windows-crt',type=Path)
 	parser.add_argument('--require-signed-installers', action='store_true')

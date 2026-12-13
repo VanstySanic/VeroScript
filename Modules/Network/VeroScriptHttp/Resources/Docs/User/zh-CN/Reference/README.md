@@ -88,4 +88,4 @@ Core、程序代次和派发约束见基础模块的注册与完成回调文档�
 
 [Http](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-[en-US](../../en-US/Reference/README.md) · [fr-FR](../../fr-FR/Reference/README.md) · [ja-JP](../../ja-JP/Reference/README.md) · [ko-KR](../../ko-KR/Reference/README.md) · [zh-CN](README.md) · [zh-TW](../../zh-TW/Reference/README.md)
+[en-US](../../en-US/Reference/README.md) · [de-DE](../../de-DE/Reference/README.md) · [es-ES](../../es-ES/Reference/README.md) · [fr-FR](../../fr-FR/Reference/README.md) · [it-IT](../../it-IT/Reference/README.md) · [ja-JP](../../ja-JP/Reference/README.md) · [ko-KR](../../ko-KR/Reference/README.md) · [pt-BR](../../pt-BR/Reference/README.md) · [ru-RU](../../ru-RU/Reference/README.md) · [zh-CN](README.md) · [zh-TW](../../zh-TW/Reference/README.md)

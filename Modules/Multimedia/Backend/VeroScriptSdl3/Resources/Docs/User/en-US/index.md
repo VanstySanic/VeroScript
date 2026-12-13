@@ -9,7 +9,7 @@ Registration does not initialize SDL. Create and operate services on the applica
 ## Use the installed native SDK
 
 ```cmake
-find_package(VeroScriptSdl3 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptSdl3 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Sdl3)
 ```
 
@@ -65,7 +65,7 @@ See [VeroScriptPlatform — Foundation — Controllers and feedback](../../../..
 
 ## Audio
 
-When audio is included, the SDL provider supplies `audio/sdl3` (`veroscript.audio`, 0.6.1). `CreateAudio` initializes audio only, sharing the existing SDL runtime. `VS::Audio` supplies playback/recording streams, device snapshots and coalesced topology changes, bounded PCM queues and gain/pause control. Native stream conversion handles sample rates and channels; the public Audio module decodes uncompressed PCM/float RIFF/WAVE without a device.
+When audio is included, the SDL provider supplies `audio/sdl3` (`veroscript.audio`, 0.7.1). `CreateAudio` initializes audio only, sharing the existing SDL runtime. `VS::Audio` supplies playback/recording streams, device snapshots and coalesced topology changes, bounded PCM queues and gain/pause control. Native stream conversion handles sample rates and channels; the public Audio module decodes uncompressed PCM/float RIFF/WAVE without a device.
 
 Streams start paused and are independent. Recording overflow clears unread data and retains its flag; the audio thread runs no script callbacks. Close streams and drain retirement on the owner thread. A deployed Linux SDK needs a real driver such as ALSA/PulseAudio. Microphone permissions and browser user gestures belong to the host; device availability must be checked on the actual target.
 
@@ -89,4 +89,4 @@ On iOS/iPadOS/tvOS, the `opengles` device reports `bDeviceRecovery == false` (`S
 
 [VeroScript](../../../../../../../../Resources/Docs/User/en-US/index.md)
 
-[en-US](index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

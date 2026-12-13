@@ -80,4 +80,4 @@ Core は解決済みで有効な候補を含む不変のスナップショット
 
 ---
 
-[開発者文書](index.md) · [en-US](../en-US/module-environments.md) · [fr-FR](../fr-FR/module-environments.md) · [ja-JP](module-environments.md) · [ko-KR](../ko-KR/module-environments.md) · [zh-CN](../zh-CN/module-environments.md) · [zh-TW](../zh-TW/module-environments.md)
+[開発者文書](index.md) · [en-US](../en-US/module-environments.md) · [de-DE](../de-DE/module-environments.md) · [es-ES](../es-ES/module-environments.md) · [fr-FR](../fr-FR/module-environments.md) · [it-IT](../it-IT/module-environments.md) · [ja-JP](module-environments.md) · [ko-KR](../ko-KR/module-environments.md) · [pt-BR](../pt-BR/module-environments.md) · [ru-RU](../ru-RU/module-environments.md) · [zh-CN](../zh-CN/module-environments.md) · [zh-TW](../zh-TW/module-environments.md)

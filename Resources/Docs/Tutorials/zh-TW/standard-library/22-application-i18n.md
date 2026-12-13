@@ -40,4 +40,4 @@ uint64 維持精確輸出，常值括號原樣保留。修改 app.language 會�
 
 [教學](../index.md)
 
-語言: [en-US](../../en-US/standard-library/22-application-i18n.md) · [fr-FR](../../fr-FR/standard-library/22-application-i18n.md) · [ja-JP](../../ja-JP/standard-library/22-application-i18n.md) · [ko-KR](../../ko-KR/standard-library/22-application-i18n.md) · [zh-CN](../../zh-CN/standard-library/22-application-i18n.md) · [zh-TW](22-application-i18n.md)
+語言: [en-US](../../en-US/standard-library/22-application-i18n.md) · [de-DE](../../de-DE/standard-library/22-application-i18n.md) · [es-ES](../../es-ES/standard-library/22-application-i18n.md) · [fr-FR](../../fr-FR/standard-library/22-application-i18n.md) · [it-IT](../../it-IT/standard-library/22-application-i18n.md) · [ja-JP](../../ja-JP/standard-library/22-application-i18n.md) · [ko-KR](../../ko-KR/standard-library/22-application-i18n.md) · [pt-BR](../../pt-BR/standard-library/22-application-i18n.md) · [ru-RU](../../ru-RU/standard-library/22-application-i18n.md) · [zh-CN](../../zh-CN/standard-library/22-application-i18n.md) · [zh-TW](22-application-i18n.md)

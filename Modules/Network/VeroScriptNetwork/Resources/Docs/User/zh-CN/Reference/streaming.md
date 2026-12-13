@@ -48,4 +48,4 @@ HTTP 接入见 [HTTP 流](../../../../../../VeroScriptHttp/Resources/Docs/User/z
 
 [Network](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-[en-US](../../en-US/Reference/streaming.md) · [fr-FR](../../fr-FR/Reference/streaming.md) · [ja-JP](../../ja-JP/Reference/streaming.md) · [ko-KR](../../ko-KR/Reference/streaming.md) · [zh-CN](streaming.md) · [zh-TW](../../zh-TW/Reference/streaming.md)
+[en-US](../../en-US/Reference/streaming.md) · [de-DE](../../de-DE/Reference/streaming.md) · [es-ES](../../es-ES/Reference/streaming.md) · [fr-FR](../../fr-FR/Reference/streaming.md) · [it-IT](../../it-IT/Reference/streaming.md) · [ja-JP](../../ja-JP/Reference/streaming.md) · [ko-KR](../../ko-KR/Reference/streaming.md) · [pt-BR](../../pt-BR/Reference/streaming.md) · [ru-RU](../../ru-RU/Reference/streaming.md) · [zh-CN](streaming.md) · [zh-TW](../../zh-TW/Reference/streaming.md)

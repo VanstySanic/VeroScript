@@ -1325,6 +1325,8 @@ namespace VeroScript
 	 * Alias to a map/ordered_map value for a specific key.
 	 * Emit GetMapEntryRef; used by `ref m[k]`, nested `ref m[k][i]`, `for (ref V v : m)`.
 	 */
+	struct FStructMapValueCell;
+
 	struct FContainerElementReference
 	{
 		using FContainer = std::variant<std::weak_ptr<FDynamicArray>, std::weak_ptr<const void>,
@@ -1333,9 +1335,11 @@ namespace VeroScript
 		FContainer Container;
 		FNativeArray::FStorage* NativeStorage = nullptr;
 		std::weak_ptr<FDynamicArray> Cell;
+		std::weak_ptr<FStructMapValueCell> StructValueCell;
 		std::optional<FMapEntryKey> Key;
 		FContainerMutationOrigin Origin;
 		bool bBound = false;
+		bool bStructValueCellBound = false;
 	};
 
 	struct FMapEntryRef
@@ -1945,6 +1949,81 @@ namespace VeroScript
 	};
 
 	/**
+	 * Stable heap-allocated entry for script-struct-keyed map/ordered_map containers.
+	 * The key is an independent snapshot copy; ValueCell stays at a stable address
+	 * across rehash/growth and automatically invalidates weak references on erase/clear.
+	 */
+	struct FStructMapValueCell
+	{
+		FValue Value;
+	};
+
+	struct FScriptStructMapEntry
+	{
+		FObjectHandle Key;
+		std::uint64_t Hash = 0;
+		std::shared_ptr<FStructMapValueCell> ValueCell;
+	};
+
+	struct FScriptStructMapStorage
+	{
+		std::unordered_map<std::uint64_t, std::vector<std::shared_ptr<FScriptStructMapEntry>>> Buckets;
+		std::size_t Count = 0;
+		std::uint32_t ActiveKeyProtocolDepth = 0;
+
+		std::size_t size() const noexcept { return Count; }
+		bool empty() const noexcept { return Count == 0; }
+		void clear() noexcept
+		{
+			for (auto& Bucket : Buckets)
+			{
+				for (auto& Entry : Bucket.second)
+				{
+					if (Entry) Entry->ValueCell.reset();
+				}
+			}
+			Buckets.clear();
+			Count = 0;
+		}
+	};
+
+	struct FScriptStructOrderedMapStorage
+	{
+		std::unordered_map<std::uint64_t, std::vector<std::shared_ptr<FScriptStructMapEntry>>> Buckets;
+		std::vector<std::shared_ptr<FScriptStructMapEntry>> Order;
+		std::size_t Count = 0;
+		std::uint32_t ActiveKeyProtocolDepth = 0;
+
+		std::size_t size() const noexcept { return Count; }
+		bool empty() const noexcept { return Count == 0; }
+		void clear() noexcept
+		{
+			for (auto& Entry : Order)
+			{
+				if (Entry) Entry->ValueCell.reset();
+			}
+			Order.clear();
+			Buckets.clear();
+			Count = 0;
+		}
+	};
+
+	struct FScriptStructSetStorage
+	{
+		std::unordered_map<std::uint64_t, std::vector<FObjectHandle>> Buckets;
+		std::size_t Count = 0;
+		std::uint32_t ActiveKeyProtocolDepth = 0;
+
+		std::size_t size() const noexcept { return Count; }
+		bool empty() const noexcept { return Count == 0; }
+		void clear() noexcept
+		{
+			Buckets.clear();
+			Count = 0;
+		}
+	};
+
+	/**
 	 * Map value (map<K,V>) with reference semantics via shared handle.
 	 * Unordered dictionary (hash); keys() iteration order is unspecified.
 	 * Use ordered_map for insertion-ordered dictionaries.
@@ -2062,6 +2141,8 @@ namespace VeroScript
 		// Lazily constructed for source class keys. Shared-pointer hashing uses
 		// the instance address, independent of fields and the current layout.
 		TScriptKeyStorage<std::unordered_map<FObjectHandle, FValue>> ObjectEntries;
+		// Lazily constructed for script struct value keys (CORE-08).
+		TScriptKeyStorage<FScriptStructMapStorage> StructEntries;
 	};
 
 	/**
@@ -2103,6 +2184,8 @@ namespace VeroScript
 		    FHostObjectKeyEqual>
 		    HostElements;
 		TScriptKeyStorage<std::unordered_set<FObjectHandle>> ObjectElements;
+		// Lazily constructed for script struct value keys (CORE-08).
+		TScriptKeyStorage<FScriptStructSetStorage> StructElements;
 	};
 
 	/**
@@ -2162,6 +2245,8 @@ namespace VeroScript
 		    HostEntries;
 		TScriptKeyStorage<std::unordered_map<FObjectHandle, FValue>> ObjectEntries;
 		std::vector<FObjectHandle> ObjectKeyOrder;
+		// Lazily constructed for script struct value keys (CORE-08).
+		TScriptKeyStorage<FScriptStructOrderedMapStorage> StructEntries;
 	};
 
 	/**

@@ -945,6 +945,23 @@ namespace VeroScript
 								if (!PlanValue(HeldKey, KeyType, Path + "[key]", OutError)) return false;
 							}
 						}
+						if ((*Set)->StructElements)
+						{
+							const auto KeyType = RemapType((*Set)->ElementTypeName);
+							if (!AreStructKeyProtocolsCompatible((*Set)->ElementTypeName, KeyType))
+							{
+								OutError = "hot reload cannot migrate struct-keyed set at '" + Path + "': key protocol or layout changed";
+								return false;
+							}
+							for (const auto& Bucket : (*Set)->StructElements->Buckets)
+							{
+								for (const auto& Key : Bucket.second)
+								{
+									FValue HeldKey = Key;
+									if (!PlanValue(HeldKey, KeyType, Path + "[key]", OutError)) return false;
+								}
+							}
+						}
 					}
 					return true;
 				}
@@ -1192,6 +1209,49 @@ namespace VeroScript
 				return true;
 			}
 
+			bool AreStructKeyProtocolsCompatible(const std::string& OldKeyType, const std::string& NewKeyType) const
+			{
+				const auto FindDesc = [](const std::vector<FBytecodeTypeDesc>& Types, const std::string& Name) -> const FBytecodeTypeDesc*
+				{
+					for (const auto& T : Types)
+					{
+						if (T.Name == Name) return &T;
+					}
+					return nullptr;
+				};
+				const auto* OldDesc = FindDesc(OldState.Types, OldKeyType);
+				const auto* NewDesc = FindDesc(NewModule.Types, NewKeyType);
+				if (!OldDesc || !NewDesc ||
+				    OldDesc->Kind != EScriptObjectKind::Struct || NewDesc->Kind != EScriptObjectKind::Struct ||
+				    OldDesc->KeyHashFunctionIndex == ~0u || OldDesc->KeyEqualsFunctionIndex == ~0u ||
+				    NewDesc->KeyHashFunctionIndex == ~0u || NewDesc->KeyEqualsFunctionIndex == ~0u ||
+				    OldDesc->KeyHashFunctionIndex >= OldState.Functions.size() ||
+				    OldDesc->KeyEqualsFunctionIndex >= OldState.Functions.size() ||
+				    NewDesc->KeyHashFunctionIndex >= NewModule.Functions.size() ||
+				    NewDesc->KeyEqualsFunctionIndex >= NewModule.Functions.size())
+				{
+					return false;
+				}
+				if (OldDesc->Fields.size() != NewDesc->Fields.size())
+				{
+					return false;
+				}
+				for (std::size_t I = 0; I < OldDesc->Fields.size(); ++I)
+				{
+					if (OldDesc->Fields[I].Name != NewDesc->Fields[I].Name ||
+					    RemapType(OldDesc->Fields[I].TypeName) != NewDesc->Fields[I].TypeName)
+					{
+						return false;
+					}
+				}
+				const auto& OldHash = OldState.Functions[OldDesc->KeyHashFunctionIndex];
+				const auto& NewHash = NewModule.Functions[NewDesc->KeyHashFunctionIndex];
+				const auto& OldEq = OldState.Functions[OldDesc->KeyEqualsFunctionIndex];
+				const auto& NewEq = NewModule.Functions[NewDesc->KeyEqualsFunctionIndex];
+				return OldHash.BodyFingerprint == FHotReloadFunctionSchema::ComputeBodyFingerprint(NewHash) &&
+				    OldEq.BodyFingerprint == FHotReloadFunctionSchema::ComputeBodyFingerprint(NewEq);
+			}
+
 			template <typename TMap>
 			bool PlanMapValues(TMap& Map, const std::string& Path, std::string& OutError)
 			{
@@ -1213,6 +1273,31 @@ namespace VeroScript
 						    !PlanValue(Entry, Type, Path + "[entry]", OutError))
 						{
 							return false;
+						}
+					}
+				}
+				if (Map.StructEntries)
+				{
+					const auto KeyType = RemapType(Map.KeyTypeName);
+					if (!AreStructKeyProtocolsCompatible(Map.KeyTypeName, KeyType))
+					{
+						OutError = "hot reload cannot migrate struct-keyed map at '" + Path + "': key protocol or layout changed";
+						return false;
+					}
+					for (auto& Bucket : Map.StructEntries->Buckets)
+					{
+						for (auto& Entry : Bucket.second)
+						{
+							if (!Entry) continue;
+							FValue HeldKey = Entry->Key;
+							if (!PlanValue(HeldKey, KeyType, Path + "[key]", OutError))
+							{
+								return false;
+							}
+							if (Entry->ValueCell && !PlanValue(Entry->ValueCell->Value, Type, Path + "[entry]", OutError))
+							{
+								return false;
+							}
 						}
 					}
 				}
@@ -1808,6 +1893,7 @@ namespace VeroScript
 					Target.EnumEntries.swap(Saved.EnumEntries);
 					Target.HostEntries.swap(Saved.HostEntries);
 					Target.ObjectEntries.swap(Saved.ObjectEntries);
+					Target.StructEntries.swap(Saved.StructEntries);
 					std::swap(Target.MutationOrigin, Saved.MutationOrigin);
 					if constexpr (std::is_same_v<T, FMap>)
 					{
@@ -1841,6 +1927,7 @@ namespace VeroScript
 					Target.EnumElements.swap(Saved.EnumElements);
 					Target.HostElements.swap(Saved.HostElements);
 					Target.ObjectElements.swap(Saved.ObjectElements);
+					Target.StructElements.swap(Saved.StructElements);
 					std::swap(Target.MutationOrigin, Saved.MutationOrigin);
 				}
 				else if constexpr (std::is_same_v<T, FQueue> || std::is_same_v<T, FDeque>)

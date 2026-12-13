@@ -37,4 +37,4 @@ AsmJit는 지원하지 않는 Core 상대 호출을 진입 전에 거부하여 �
 
 ---
 
-[개발자 문서](index.md) · [en-US](../en-US/i18n-runtime.md) · [fr-FR](../fr-FR/i18n-runtime.md) · [ja-JP](../ja-JP/i18n-runtime.md) · [ko-KR](i18n-runtime.md) · [zh-CN](../zh-CN/i18n-runtime.md) · [zh-TW](../zh-TW/i18n-runtime.md)
+[개발자 문서](index.md) · [en-US](../en-US/i18n-runtime.md) · [de-DE](../de-DE/i18n-runtime.md) · [es-ES](../es-ES/i18n-runtime.md) · [fr-FR](../fr-FR/i18n-runtime.md) · [it-IT](../it-IT/i18n-runtime.md) · [ja-JP](../ja-JP/i18n-runtime.md) · [ko-KR](i18n-runtime.md) · [pt-BR](../pt-BR/i18n-runtime.md) · [ru-RU](../ru-RU/i18n-runtime.md) · [zh-CN](../zh-CN/i18n-runtime.md) · [zh-TW](../zh-TW/i18n-runtime.md)

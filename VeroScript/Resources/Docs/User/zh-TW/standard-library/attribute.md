@@ -26,9 +26,9 @@ void main()
 
 `set(value)`、`bind(fn()->T)`、`bind_optional(fn()->optional<T>)` 和 `reset()` 整體替換設定。`is_set()`、`is_bound()` 只檢查設定，不執行 getter。
 
-`try_get(ref output)` 向既有變數讀取一次，傳回是否取得值。屬性未設定或 optional reader 傳回空值時，`output` 保持不變；getter 例外仍會傳播。需要寫入既有變數時可使用此多載，傳回 optional 的原有 `try_get()` 仍可使用。
+`try_get(output)`（參數為 `T& output`）向既有變數讀取一次，傳回是否取得值。屬性未設定或 optional reader 傳回空值時，`output` 保持不變；getter 例外仍會傳播。需要寫入既有變數時可使用此多載，傳回 optional 的原有 `try_get()` 仍可使用。
 
-`has_same_configuration(ref other)` 不執行 getter，僅比較設定身分。複製後起初共用該身分；取代任一設定後，即使值相等，設定仍不同。繫結結果可能在設定不變時改變，因此不能藉此略過動態 getter。
+`has_same_configuration(other)`（參數為 `const std::attribute<T>& other`）不執行 getter，僅比較設定身分。複製後起初共用該身分；取代任一設定後，即使值相等，設定仍不同。繫結結果可能在設定不變時改變，因此不能藉此略過動態 getter。
 
 `std::make_attribute_by_name<T>(target, "read")` 建立強物件的無參數 getter。`T` 明確指定，目標型別自動推導，也可作為第二個型別引數指定。名稱區分大小寫，建立時解析，呼叫保留正常存取與虛擬分派規則。
 
@@ -38,7 +38,7 @@ void main()
 
 獨立 AOT：C++ 支援固定值、getter 和弱目標；C#、Python 支援固定值、具名 getter 和常量強方法名稱。Python 原始碼 Lambda、C#/Python 弱綁定維持原有的不支援界線。動態名稱、宿主名稱綁定及有歧義的泛型選擇需要執行階段，匯出時會明確拒絕。VM、Mixed、JIT 共用核心實作。
 
-C++ 與 C# 原始碼匯出支援 `try_get()` 及 `try_get(ref output)`。Python 支援 `try_get()`，但拒絕可寫入的 `ref` 輸出。三者皆支援唯讀 `has_same_configuration(ref other)`；此特殊轉換不會為 Python 增加一般可寫入參照支援。
+C++ 與 C# 原始碼匯出支援 `try_get()` 及 `try_get(output)`。Python 支援 `try_get()`，但拒絕可寫入的參照輸出。三者皆支援唯讀 `has_same_configuration(other)`；此特殊轉換不會為 Python 增加一般可寫入參照支援。
 
 [`attribute_demo.vs`](../../../../Scripts/examples/attribute_demo.vs) · [`attribute_functions.vs`](../../../../Scripts/examples/attribute_functions.vs) · [`attribute_methods.vs`](../../../../Scripts/examples/attribute_methods.vs) · [`attribute_weak.vs`](../../../../Scripts/examples/attribute_weak.vs)
 
@@ -52,4 +52,4 @@ C++ 與 C# 原始碼匯出支援 `try_get()` 及 `try_get(ref output)`。Python 
 
 [使用者文件](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../../en-US/standard-library/attribute.md) · [fr-FR](../../fr-FR/standard-library/attribute.md) · [ja-JP](../../ja-JP/standard-library/attribute.md) · [ko-KR](../../ko-KR/standard-library/attribute.md) · [zh-CN](../../zh-CN/standard-library/attribute.md) · [zh-TW](attribute.md)
+語言: [en-US](../../en-US/standard-library/attribute.md) · [de-DE](../../de-DE/standard-library/attribute.md) · [es-ES](../../es-ES/standard-library/attribute.md) · [fr-FR](../../fr-FR/standard-library/attribute.md) · [it-IT](../../it-IT/standard-library/attribute.md) · [ja-JP](../../ja-JP/standard-library/attribute.md) · [ko-KR](../../ko-KR/standard-library/attribute.md) · [pt-BR](../../pt-BR/standard-library/attribute.md) · [ru-RU](../../ru-RU/standard-library/attribute.md) · [zh-CN](../../zh-CN/standard-library/attribute.md) · [zh-TW](attribute.md)

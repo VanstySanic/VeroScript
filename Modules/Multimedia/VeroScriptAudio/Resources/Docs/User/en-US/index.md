@@ -1,6 +1,6 @@
 # VeroScriptAudio — Audio services
 
-Audio provides independent native contracts and optional `VS::Audio` bindings. Use `find_package(VeroScriptAudio 0.6.1 EXACT CONFIG REQUIRED)` and `VeroScript::Audio`, or the aggregate `VeroScriptVisual` package with `COMPONENTS Audio`. The base contract needs no SDL, Threads, Platform or Core. Script bindings require the matching Core and a supplied service factory. Install the selected provider for hardware access; SDL uses `audio/sdl3`, contract `veroscript.audio`, version 0.6.1.
+Audio provides independent native contracts and optional `VS::Audio` bindings. Use `find_package(VeroScriptAudio 0.7.1 EXACT CONFIG REQUIRED)` and `VeroScript::Audio`, or the aggregate `VeroScriptVisual` package with `COMPONENTS Audio`. The base contract needs no SDL, Threads, Platform or Core. Script bindings require the matching Core and a supplied service factory. Install the selected provider for hardware access; SDL uses `audio/sdl3`, contract `veroscript.audio`, version 0.7.1.
 
 Script capability, device, stream-state and immutable buffer queries are const methods and work with read-only value captures. Queueing samples, consuming recorded data, changing stream state and closing streams require a writable receiver; use `mutable` or a writable reference capture for those callbacks.
 
@@ -39,4 +39,4 @@ See [VeroScriptSdl3 — Foundation — Audio](../../../../../Backend/VeroScriptS
 
 [VeroScript](../../../../../../../Resources/Docs/User/en-US/index.md)
 
-[en-US](index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

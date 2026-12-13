@@ -60,4 +60,4 @@ constexpr 函数也支持此语句，但普通参数即使在编译期调用时�
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/language-reference/constexpr.md) · [fr-FR](../../fr-FR/language-reference/constexpr.md) · [ja-JP](../../ja-JP/language-reference/constexpr.md) · [ko-KR](../../ko-KR/language-reference/constexpr.md) · [zh-CN](constexpr.md) · [zh-TW](../../zh-TW/language-reference/constexpr.md)
+语言: [en-US](../../en-US/language-reference/constexpr.md) · [de-DE](../../de-DE/language-reference/constexpr.md) · [es-ES](../../es-ES/language-reference/constexpr.md) · [fr-FR](../../fr-FR/language-reference/constexpr.md) · [it-IT](../../it-IT/language-reference/constexpr.md) · [ja-JP](../../ja-JP/language-reference/constexpr.md) · [ko-KR](../../ko-KR/language-reference/constexpr.md) · [pt-BR](../../pt-BR/language-reference/constexpr.md) · [ru-RU](../../ru-RU/language-reference/constexpr.md) · [zh-CN](constexpr.md) · [zh-TW](../../zh-TW/language-reference/constexpr.md)

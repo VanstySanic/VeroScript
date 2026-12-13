@@ -8,8 +8,8 @@ La résolution des surcharges collecte d’abord les candidats par nom et formul
 
 - si le nombre d'arguments correspond ;
 - si les types d'arguments satisfont aux règles de conversion de paramètres ;
-- si les marqueurs `ref`, `const ref` ou `&` correspondent à la déclaration ;
-- si les arguments de type générique peuvent être déduits et si toutes les contraintes `where` sont valables ;
+- si les règles de liaison de référence (`T&`, `const T&` et les marqueurs explicites facultatifs `&x`) sont satisfaites ;
+- si les arguments génériques de type/valeur peuvent être déduits et si toutes les contraintes `where`, les raccourcis de concepts et les clauses finales `requires` sont valables ;
 - si les arguments par défaut peuvent remplir les positions finales omises.
 
 Le type de retour n'est normalement pas suffisant pour distinguer les surcharges de même nom :
@@ -32,7 +32,7 @@ Les conversions implicites sont prises en compte lors de la recherche des candid
 
 ## Paramètres de référence
 
-Les marqueurs de référence font partie de la correspondance des paramètres et doivent être écrits sur le site d'appel :
+Les appels ordinaires lient les paramètres de référence automatiquement ; un argument explicite `&x` exige un paramètre par référence et rejette les paramètres par valeur ou les temporaires :
 
 ```VeroScript
 void update(int& value)
@@ -46,10 +46,10 @@ void update(const int& value)
 }
 
 int number = 1;
-update(&number);
+update(number); // sélectionne int& (une lvalue modifiable préfère T& à const T&)
 ```
 
-N'omettez pas le marqueur de référence et n'utilisez pas une référence en lecture seule comme inscriptible. Les marqueurs explicites rendent les surcharges de références sans ambiguïté ; `ref T` et `ref expression` restent des orthographes de compatibilité prises en charge.
+Plusieurs surcharges viables sont comparées par paires selon la dominance de Pareto : un candidat gagne s'il n'est pas moins bon sur aucun paramètre et strictement meilleur sur au moins un. Pour une correspondance de type exacte sur une lvalue mutable, `T&` l'emporte sur `const T&`, et tous deux l'emportent sur les conversions numériques implicites (par exemple, `f(int&)` l'emporte sur `f(double)` lorsqu'elle est appelée avec une variable `int` `a` ; écrivez `f(cast<double>(a))` pour sélectionner la surcharge `double` par valeur). Une surcharge par valeur `f(T)` et une surcharge par référence `f(T&)` du même type exact sont ambiguës sur `f(x)` et peuvent être désambiguïsées avec `f(&x)`.
 
 ## Surcharges génériques
 
@@ -77,4 +77,4 @@ Les surcharges d'opérateurs suivent les mêmes règles de correspondance des ca
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/language-reference/overload-resolution.md) · [fr-FR](overload-resolution.md) · [ja-JP](../../ja-JP/language-reference/overload-resolution.md) · [ko-KR](../../ko-KR/language-reference/overload-resolution.md) · [zh-CN](../../zh-CN/language-reference/overload-resolution.md) · [zh-TW](../../zh-TW/language-reference/overload-resolution.md)
+Langue: [en-US](../../en-US/language-reference/overload-resolution.md) · [de-DE](../../de-DE/language-reference/overload-resolution.md) · [es-ES](../../es-ES/language-reference/overload-resolution.md) · [fr-FR](overload-resolution.md) · [it-IT](../../it-IT/language-reference/overload-resolution.md) · [ja-JP](../../ja-JP/language-reference/overload-resolution.md) · [ko-KR](../../ko-KR/language-reference/overload-resolution.md) · [pt-BR](../../pt-BR/language-reference/overload-resolution.md) · [ru-RU](../../ru-RU/language-reference/overload-resolution.md) · [zh-CN](../../zh-CN/language-reference/overload-resolution.md) · [zh-TW](../../zh-TW/language-reference/overload-resolution.md)

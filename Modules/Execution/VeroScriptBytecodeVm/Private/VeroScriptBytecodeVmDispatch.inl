@@ -154,10 +154,21 @@
 				}
 				if (ActiveFunction && !ActiveFunction->bReturnsVoid && !Frame.bHasReturn)
 				{
+					std::string CleanName = ActiveFunction->Name;
+					const std::size_t FnMarker = CleanName.find("#fn#");
+					if (FnMarker != std::string::npos)
+					{
+						CleanName.resize(FnMarker);
+					}
+					const std::size_t ModuleSep = CleanName.rfind('\x1F');
+					if (ModuleSep != std::string::npos)
+					{
+						CleanName = CleanName.substr(ModuleSep + 1);
+					}
 					Services.ReportErrorId(
 					    "diag.missing_return_in_function",
 					    ActiveFunction->Location,
-					    {ActiveFunction->Name});
+					    {CleanName});
 					return false;
 				}
 				const bool bVoidFunction = ActiveFunction && ActiveFunction->bReturnsVoid;
@@ -1824,6 +1835,31 @@
 							ReportError("index access requires map", SourceLocation);
 							return false;
 						}
+						if (const auto* StructKey = std::get_if<FObjectHandle>(&KeyValue);
+						    StructKey && Services.IsScriptStructKeyType((*MapHandle)->KeyTypeName))
+						{
+							// Copy the handle before invoking script key methods, which may reallocate Frames.
+							const FMapHandle MapCopy = *MapHandle;
+							std::shared_ptr<FScriptStructMapEntry> Match;
+							const bool bOk = Services.StructMapFind(*MapCopy, *StructKey, Match, SourceLocation);
+							(void)Services.ReleaseValue(KeyValue, SourceLocation);
+							if (!bOk) return false;
+							if (!Match || !Match->ValueCell)
+							{
+								ReportError("map key not found", SourceLocation);
+								return false;
+							}
+							FMapEntryRef Ref;
+							Ref.FrameIndex = static_cast<std::uint32_t>(StateView.GetFrames().size() - 1);
+							Ref.MapSlot = MapSlot;
+							Ref.Target = std::make_shared<FContainerElementReference>();
+							Ref.Target->Container = std::weak_ptr<FMap>(MapCopy);
+							Ref.Target->StructValueCell = Match->ValueCell;
+							Ref.Target->bStructValueCellBound = true;
+							Ref.Target->Origin = MapCopy->MutationOrigin;
+							Push(FValue{std::move(Ref)});
+							break;
+						}
 						if (!BindMapKey((*MapHandle)->KeyTypeName, "invalid map key type"))
 						{
 							return false;
@@ -1897,6 +1933,31 @@
 						{
 							ReportError("index access requires ordered_map", SourceLocation);
 							return false;
+						}
+						if (const auto* StructKey = std::get_if<FObjectHandle>(&KeyValue);
+						    StructKey && Services.IsScriptStructKeyType((*OrderedMapHandle)->KeyTypeName))
+						{
+							// Copy the handle before invoking script key methods, which may reallocate Frames.
+							const FOrderedMapHandle MapCopy = *OrderedMapHandle;
+							std::shared_ptr<FScriptStructMapEntry> Match;
+							const bool bOk = Services.StructOrderedMapFind(*MapCopy, *StructKey, Match, SourceLocation);
+							(void)Services.ReleaseValue(KeyValue, SourceLocation);
+							if (!bOk) return false;
+							if (!Match || !Match->ValueCell)
+							{
+								ReportError("ordered_map key not found", SourceLocation);
+								return false;
+							}
+							FMapEntryRef Ref;
+							Ref.FrameIndex = static_cast<std::uint32_t>(StateView.GetFrames().size() - 1);
+							Ref.MapSlot = MapSlot;
+							Ref.Target = std::make_shared<FContainerElementReference>();
+							Ref.Target->Container = std::weak_ptr<FOrderedMap>(MapCopy);
+							Ref.Target->StructValueCell = Match->ValueCell;
+							Ref.Target->bStructValueCellBound = true;
+							Ref.Target->Origin = MapCopy->MutationOrigin;
+							Push(FValue{std::move(Ref)});
+							break;
 						}
 						if (!BindMapKey(
 						        (*OrderedMapHandle)->KeyTypeName,
@@ -3158,10 +3219,37 @@
 						}
 						return !StateView.GetErrorFlag();
 					};
-					const auto ReadScriptMap = [&](const auto& Map, const FObjectHandle& Key, const char* Missing)
+					const auto ReadScriptMap = [&](auto& Map, const FObjectHandle& Key, const char* Missing)
 					{
 						const FValue* Found = nullptr;
-						if (!Services.ScriptKeyMatchesType(Key, Map.KeyTypeName))
+						std::shared_ptr<FScriptStructMapEntry> StructMatch;
+						if (Services.IsScriptStructKeyType(Map.KeyTypeName))
+						{
+							bool bFoundOk = false;
+							if constexpr (std::is_same_v<std::decay_t<decltype(Map)>, FOrderedMap>)
+							{
+								bFoundOk = Services.StructOrderedMapFind(Map, Key, StructMatch, SourceLocation);
+							}
+							else
+							{
+								bFoundOk = Services.StructMapFind(Map, Key, StructMatch, SourceLocation);
+							}
+							if (!bFoundOk)
+							{
+								FValue Operands[] = {std::move(ContainerValue), std::move(IndexValue)};
+								(void)Services.ReleasePoppedArguments(Operands, 2, SourceLocation);
+								return false;
+							}
+							if (!StructMatch || !StructMatch->ValueCell)
+							{
+								ReportError(Missing, SourceLocation);
+							}
+							else
+							{
+								Found = &StructMatch->ValueCell->Value;
+							}
+						}
+						else if (!Services.ScriptKeyMatchesType(Key, Map.KeyTypeName))
 						{
 							ReportError("invalid script object key", SourceLocation);
 						}
@@ -3691,7 +3779,18 @@
 					    std::vector<FObjectHandle>* Order = nullptr)
 					{
 						bool bAssigned = false;
-						if (Services.ScriptKeyMatchesType(Key, Map.KeyTypeName))
+						if (Services.IsScriptStructKeyType(Map.KeyTypeName))
+						{
+							if constexpr (std::is_same_v<std::decay_t<decltype(Map)>, FOrderedMap>)
+							{
+								bAssigned = Services.StructOrderedMapSet(Map, Key, Value, true, SourceLocation);
+							}
+							else
+							{
+								bAssigned = Services.StructMapSet(Map, Key, Value, true, SourceLocation);
+							}
+						}
+						else if (Services.ScriptKeyMatchesType(Key, Map.KeyTypeName))
 						{
 							bAssigned = VmDetail::AssignMapEntry(Map.ObjectEntries.emplace(), Key, AssignEntryValue, Order);
 						}

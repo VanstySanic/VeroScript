@@ -22,7 +22,7 @@ int current = Util::Seed;
 int next = Util::next_seed();
 ```
 
-Qualified names make the owning namespace explicit. Prefer `::` for type members, enum members, and static members as well:
+Qualified names make the owning namespace explicit. Use `::` for namespace members, type members, enum members, and static members (`.` is reserved for value/instance access):
 
 ```VeroScript
 enum class State
@@ -116,7 +116,7 @@ Existing global spellings such as `array`, `optional`, `print`, and `format`
 remain compatibility aliases. `std::` is resolved at compile time and adds no
 VM or JIT dispatch. Source-library functions such as `std::sqrt` still require
 their normal module import; qualification does not bypass `import`/`export`.
-The global `std` namespace is reserved and cannot be extended by scripts.
+The global `std` namespace is reserved and cannot be extended by scripts. Explicit `std::` and `::std::` resolve directly to standard declarations and remain isolated from user types or functions with the same short name.
 
 A namespace organizes names but does not automatically change their export status. Whether a declaration is visible outside its module is still controlled by the module's `export` rules.
 
@@ -151,4 +151,4 @@ Use namespaces for stable name boundaries. Use a module `import` when the goal i
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](namespaces.md) · [fr-FR](../../fr-FR/language-basics/namespaces.md) · [ja-JP](../../ja-JP/language-basics/namespaces.md) · [ko-KR](../../ko-KR/language-basics/namespaces.md) · [zh-CN](../../zh-CN/language-basics/namespaces.md) · [zh-TW](../../zh-TW/language-basics/namespaces.md)
+Language: [en-US](namespaces.md) · [de-DE](../../de-DE/language-basics/namespaces.md) · [es-ES](../../es-ES/language-basics/namespaces.md) · [fr-FR](../../fr-FR/language-basics/namespaces.md) · [it-IT](../../it-IT/language-basics/namespaces.md) · [ja-JP](../../ja-JP/language-basics/namespaces.md) · [ko-KR](../../ko-KR/language-basics/namespaces.md) · [pt-BR](../../pt-BR/language-basics/namespaces.md) · [ru-RU](../../ru-RU/language-basics/namespaces.md) · [zh-CN](../../zh-CN/language-basics/namespaces.md) · [zh-TW](../../zh-TW/language-basics/namespaces.md)

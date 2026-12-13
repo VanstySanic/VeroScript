@@ -94,4 +94,4 @@ nullable이 아닌 값에 `None`을 대입하면 `TypeError`가
 
 [튜토리얼](../index.md)
 
-언어: [en-US](../../en-US/python/01-python-source-tools.md) · [fr-FR](../../fr-FR/python/01-python-source-tools.md) · [ja-JP](../../ja-JP/python/01-python-source-tools.md) · [ko-KR](01-python-source-tools.md) · [zh-CN](../../zh-CN/python/01-python-source-tools.md) · [zh-TW](../../zh-TW/python/01-python-source-tools.md)
+언어: [en-US](../../en-US/python/01-python-source-tools.md) · [de-DE](../../de-DE/python/01-python-source-tools.md) · [es-ES](../../es-ES/python/01-python-source-tools.md) · [fr-FR](../../fr-FR/python/01-python-source-tools.md) · [it-IT](../../it-IT/python/01-python-source-tools.md) · [ja-JP](../../ja-JP/python/01-python-source-tools.md) · [ko-KR](01-python-source-tools.md) · [pt-BR](../../pt-BR/python/01-python-source-tools.md) · [ru-RU](../../ru-RU/python/01-python-source-tools.md) · [zh-CN](../../zh-CN/python/01-python-source-tools.md) · [zh-TW](../../zh-TW/python/01-python-source-tools.md)

@@ -61,11 +61,38 @@
     },
     {
       "name": "keyword.control.veroscript",
-      "match": "\\b(?:if|else|while|do|for|switch|case|default|return|break|continue|fallthrough|goto|try|catch|finally|throw|struct|class|interface|enum|import|export|using|typedef|namespace|friend|new|delete|this|const|constexpr|ref|static|explicit|public|protected|private|virtual|override|final|where|operator|template|in)\\b"
+      "match": "\\bconcept\\b(?=\\s+[A-Za-z_]\\w*\\s*(?:<[^;{}]*>\\s*)?=)"
+    },
+    {
+      "name": "keyword.control.veroscript",
+      "match": "\\brequires\\b(?=\\s+(?:[A-Za-z_]\\w*|::))"
+    },
+    {
+      "match": "((?:=|&&|\\|\\||!|\\)|>|\\b(?:const|override|final)\\b)\\s*)\\b(requires)\\b(?=\\s*(?:\\(|\\{))",
+      "captures": {
+        "1": {
+          "patterns": [
+            {
+              "include": "$self"
+            }
+          ]
+        },
+        "2": {
+          "name": "keyword.control.veroscript"
+        }
+      }
+    },
+    {
+      "name": "keyword.control.veroscript",
+      "match": "(?<=^\\s*)\\brequires\\b(?=\\s*\\([^;{}]*\\)\\s*(?:\\{|$))"
+    },
+    {
+      "name": "keyword.control.veroscript",
+      "match": "\\b(?:if|else|while|do|for|switch|case|default|return|break|continue|fallthrough|goto|try|catch|finally|throw|struct|class|interface|enum|import|export|using|typedef|namespace|friend|new|delete|this|const|constexpr|static|explicit|public|protected|private|virtual|override|final|where|operator|template|in)\\b"
     },
     {
       "name": "entity.name.type.veroscript",
-      "match": "\\b[A-Za-z_]\\w*(?=(?:\\s*\\[\\s*\\])*\\s+[A-Za-z_]\\w*\\s*(?:\\[\\s*\\]|\\(|[,;=)]))"
+      "match": "\\b[A-Za-z_]\\w*(?=(?:\\s*\\[\\s*\\])*(?:\\s+const\\s*&|&)?\\s+[A-Za-z_]\\w*\\s*(?:\\[\\s*\\]|\\(|[,;=)]))"
     },
     {
       "name": "entity.name.function.veroscript",

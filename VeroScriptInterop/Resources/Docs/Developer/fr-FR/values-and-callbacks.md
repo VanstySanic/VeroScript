@@ -14,6 +14,11 @@ objet pour une clé déclarée comme interface renvoie `TYPE_MISMATCH` et prése
 la destination. Un conteneur C vide destiné à des clés objets est lié à la
 première session qui résout le type de clé comme une classe de script. Un thread
 de travail ne peut pas exporter ce conteneur en tant que valeur C possédée.
+Pour les conteneurs à clés de structure de script, C Interop prend en charge
+`count` et l'énumération, tandis que la recherche par clé
+(`vs_interop_value_map_get`, `vs_interop_value_set_contains`) et la création
+côté C (`vs_interop_value_create_map*`, `vs_interop_value_create_set*`)
+renvoient explicitement `VS_INTEROP_STATUS_UNSUPPORTED`.
 
 La capacity channel se configure avant first use. Send, receive, try, timed, count, capacity, closed et close ont des status behavior séparés. Closing réveille les opérations bloquées ; error text est rendu dans un owned UTF-8 buffer lorsque l’API le fournit.
 
@@ -96,4 +101,4 @@ Les valeurs fonction C et les callables conservés suivent les règles de fermet
 
 [Documentation développeur](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/fr-FR/index.md)
 
-Langue: [en-US](../en-US/values-and-callbacks.md) · [fr-FR](values-and-callbacks.md) · [ja-JP](../ja-JP/values-and-callbacks.md) · [ko-KR](../ko-KR/values-and-callbacks.md) · [zh-CN](../zh-CN/values-and-callbacks.md) · [zh-TW](../zh-TW/values-and-callbacks.md)
+Langue: [en-US](../en-US/values-and-callbacks.md) · [de-DE](../de-DE/values-and-callbacks.md) · [es-ES](../es-ES/values-and-callbacks.md) · [fr-FR](values-and-callbacks.md) · [it-IT](../it-IT/values-and-callbacks.md) · [ja-JP](../ja-JP/values-and-callbacks.md) · [ko-KR](../ko-KR/values-and-callbacks.md) · [pt-BR](../pt-BR/values-and-callbacks.md) · [ru-RU](../ru-RU/values-and-callbacks.md) · [zh-CN](../zh-CN/values-and-callbacks.md) · [zh-TW](../zh-TW/values-and-callbacks.md)

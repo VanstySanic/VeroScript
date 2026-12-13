@@ -34,6 +34,18 @@ internal class VeroScriptDocumentationLexer : DelegateLexer(VeroScriptLexer()) {
 		fun qualified(index: Int) = text(index + 1) == ":" && text(index + 2) == ":"
 		tokens.forEachIndexed { index, token ->
 			if (token.type == VeroScriptTokens.identifier) {
+				if (token.text == "requires") {
+					val prev = text(index - 1)
+					val next = text(index + 1)
+					val nextToken = tokens.getOrNull(index + 1)
+					if (prev in setOf("=", ")", ">", "const", "override", "final", "&", "|", "!") ||
+						next == "{" ||
+						(nextToken != null && nextToken.type == VeroScriptTokens.identifier) ||
+						(next == ":" && text(index + 2) == ":")) {
+						roles[token.start] = VeroScriptTokens.keyword
+						return@forEachIndexed
+					}
+				}
 				val role = when {
 					qualified(index) -> VeroScriptDocumentationTokens.qualifier
 					text(index - 1) in typeDeclarations -> VeroScriptDocumentationTokens.type
@@ -84,9 +96,9 @@ internal class VeroScriptDocumentationLexer : DelegateLexer(VeroScriptLexer()) {
 
 	companion object {
 		private val parameterEnds = setOf(",", ")", "=")
-		private val typeModifiers = setOf("const", "ref", "unsigned")
+		private val typeModifiers = setOf("const", "unsigned")
 		private val typeSuffixes = setOf(">", "]", "&")
-		private val typeDeclarations = setOf("class", "struct", "interface", "enum", "typedef", "new")
+		private val typeDeclarations = setOf("class", "struct", "interface", "enum", "typedef", "new", "concept")
 		private val softGenericTypes = setOf("handle", "shared", "weak")
 		private val genericTypes = setOf("array", "map", "multimap", "set", "multiset", "queue", "priority_queue",
 			"stack", "ordered_map", "ordered_multimap", "deque", "ordered_multiset", "channel", "fn") + softGenericTypes

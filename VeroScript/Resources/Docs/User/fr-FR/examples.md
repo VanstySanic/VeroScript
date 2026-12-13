@@ -139,4 +139,4 @@ Consultez les [notes du répertoire des exemples](../../../Scripts/examples/READ
 
 [Documentation utilisateur](index.md) · [VeroScript](../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../en-US/examples.md) · [fr-FR](examples.md) · [ja-JP](../ja-JP/examples.md) · [ko-KR](../ko-KR/examples.md) · [zh-CN](../zh-CN/examples.md) · [zh-TW](../zh-TW/examples.md)
+Langue: [en-US](../en-US/examples.md) · [de-DE](../de-DE/examples.md) · [es-ES](../es-ES/examples.md) · [fr-FR](examples.md) · [it-IT](../it-IT/examples.md) · [ja-JP](../ja-JP/examples.md) · [ko-KR](../ko-KR/examples.md) · [pt-BR](../pt-BR/examples.md) · [ru-RU](../ru-RU/examples.md) · [zh-CN](../zh-CN/examples.md) · [zh-TW](../zh-TW/examples.md)

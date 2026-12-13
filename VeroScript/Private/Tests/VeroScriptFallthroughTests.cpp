@@ -270,6 +270,80 @@ int main()
 		return EXIT_FAILURE;
 	}
 
+	// CORE-04: explicit fallthrough into returning case satisfies return reachability.
+	if (!Expect(
+			Run(
+				"int f(int n) {\n"
+				"    switch (n) {\n"
+				"    case 0: fallthrough;\n"
+				"    case 1: return 4;\n"
+				"    default: return 9;\n"
+				"    }\n"
+				"}\n"
+				"void main() { print(f(0)); print(f(1)); print(f(2)); }\n",
+				Output,
+				&Error),
+			"fallthrough into returning case should compile and run")
+		|| !Expect(Output == "4\n4\n9\n", "fallthrough returning case output"))
+	{
+		std::cerr << Error << " got: [" << Output << "]\n";
+		return EXIT_FAILURE;
+	}
+
+	if (!Expect(
+			Run(
+				"int f(int n) {\n"
+				"    switch (n) {\n"
+				"    case 0: fallthrough;\n"
+				"    case 1: fallthrough;\n"
+				"    case 2: return 7;\n"
+				"    default: return 9;\n"
+				"    }\n"
+				"}\n"
+				"void main() { print(f(0)); print(f(1)); print(f(2)); print(f(3)); }\n",
+				Output,
+				&Error),
+			"multi-level fallthrough into returning case should compile and run")
+		|| !Expect(Output == "7\n7\n7\n9\n", "multi-level fallthrough output"))
+	{
+		std::cerr << Error << " got: [" << Output << "]\n";
+		return EXIT_FAILURE;
+	}
+
+	if (!Expect(
+			CompileFails(
+				"int f(int n) {\n"
+				"    switch (n) {\n"
+				"    case 0: fallthrough;\n"
+				"    case 1: break;\n"
+				"    default: return 9;\n"
+				"    }\n"
+				"}\n"
+				"void main() { print(f(0)); }\n",
+				&Error),
+			"multi-level fallthrough into break without trailing return should fail"))
+	{
+		return EXIT_FAILURE;
+	}
+
+	if (!Expect(
+			CompileFails(
+				"int f(int n, bool skip) {\n"
+				"    switch (n) {\n"
+				"    case 1:\n"
+				"        if (skip) break;\n"
+				"        return 4;\n"
+				"    default:\n"
+				"        return 9;\n"
+				"    }\n"
+				"}\n"
+				"void main() { print(f(1, true)); }\n",
+				&Error),
+			"conditional break in switch without trailing return should fail"))
+	{
+		return EXIT_FAILURE;
+	}
+
 	std::cout << "VeroScriptFallthroughTests passed\n";
 	return EXIT_SUCCESS;
 }

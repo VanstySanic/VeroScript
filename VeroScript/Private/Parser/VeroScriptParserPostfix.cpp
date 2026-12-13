@@ -66,10 +66,10 @@ namespace VeroScript
 						if (Angles == 0)
 						{
 							const auto Next = Tokens[Index + 1].Lexeme;
-							return Next == "(" || Next == "." || Next == "::" || Next == ";" || Next == "," || Next == ")" || Next == "]" || Next == "}";
+							return Next == "(" || Next == "." || Next == "::" || Next == ";" || Next == "," || Next == ")" || Next == "]" || Next == "}" || Next == "&&" || Next == "||" || Next == "==" || Next == "!=" || Next == "?" || Next == ":" || Next == "{";
 						}
 					}
-					else if (Part == ";" || Part == "{" || Part == "}")
+					else if (Part == ";" || Part == "{" || Part == "}" || Part == "&&" || Part == "||" || Part == "=")
 					{
 						return false;
 					}
@@ -143,7 +143,9 @@ namespace VeroScript
 			const auto* Aliases = StandardLibrary::GetTypeAliases(AliasCount);
 			if (!std::any_of(Aliases, Aliases + AliasCount, [&](const auto& Alias)
 			{
-				return Name == Alias.QualifiedName || Name == Alias.CanonicalName;
+				return Name == Alias.QualifiedName || Name == Alias.CanonicalName ||
+				    (Alias.CanonicalName.size() > 4 && Alias.CanonicalName.compare(0, 4, "std.") == 0 &&
+				        Name == Alias.CanonicalName.substr(4));
 			}))
 			{
 				return false;
@@ -223,8 +225,17 @@ namespace VeroScript
 				}
 				else if (!bHasError && CheckMemberAccessOp())
 				{
-					Expression = std::make_unique<FIdentifierExpr>(TypeName);
-					Expression->Location = Location;
+					const bool bBareAliasedStdNameWithDot =
+					    CheckSymbol(".") &&
+					    Current == Checkpoint + 1 &&
+					    Tokens[Checkpoint].Kind == ETokenKind::Identifier &&
+					    TypeName != Tokens[Checkpoint].Lexeme &&
+					    !StandardLibrary::ResolveTypeName(Tokens[Checkpoint].Lexeme).empty();
+					if (!bBareAliasedStdNameWithDot)
+					{
+						Expression = std::make_unique<FIdentifierExpr>(TypeName);
+						Expression->Location = Location;
+					}
 				}
 				// Continue through the shared postfix loop when construction succeeded so
 				// member access, indexing and immediate calls behave like other expressions.
@@ -270,8 +281,12 @@ namespace VeroScript
 				bIndexedSoftType = false;
 			}
 			Expression = FinishExpressionRange(std::move(Expression), Begin);
-			if (MatchMemberAccessOp())
+			if (CheckMemberAccessOp())
 			{
+				const EMemberAccessSeparator Separator =
+				    Peek().Lexeme == "::" ? EMemberAccessSeparator::Scope : EMemberAccessSeparator::Dot;
+				const FSourceLocation SeparatorLocation = Peek().Location;
+				Advance();
 				if (!MatchName())
 				{
 					ReportErrorAt(Peek(), "expected member name after '.' or '::'");
@@ -281,7 +296,7 @@ namespace VeroScript
 				const std::string Member(Previous().Lexeme);
 				const FSourceLocation Location = Previous().Location;
 
-				if (TryParseQualifiedTypeMember(Expression, Member, Location))
+				if (TryParseQualifiedTypeMember(Expression, Member, Location, Separator))
 				{
 					if (!Expression || bHasError)
 					{
@@ -315,7 +330,7 @@ namespace VeroScript
 						    ParseExpressionTypeArgumentName(bReflectionReturnType));
 					}
 					while (!bHasError && MatchSymbol(","));
-					if (!bHasError && MatchCloseGeneric() && (CheckSymbol("(") || CheckSymbol(";") || CheckSymbol(",") || CheckSymbol(")") || CheckSymbol("]")))
+					if (!bHasError && MatchCloseGeneric() && (CheckSymbol("(") || CheckSymbol(";") || CheckSymbol(",") || CheckSymbol(")") || CheckSymbol("]") || CheckSymbol("::") || CheckSymbol("&&") || CheckSymbol("||") || CheckSymbol("==") || CheckSymbol("!=") || CheckSymbol("?") || CheckSymbol(":") || CheckSymbol("{")))
 					{
 						HasExplicitArguments = true;
 						// Keep Current at '('; the common call parser below consumes it.
@@ -362,6 +377,8 @@ namespace VeroScript
 					    std::move(Expression),
 					    Member,
 					    std::move(Arguments));
+					MethodCall->Separator = Separator;
+					MethodCall->SeparatorLocation = SeparatorLocation;
 					MethodCall->TypeArgs = std::move(QualifiedCallTypeArgs);
 					MethodCall->bExplicitTemplateArguments = HasExplicitArguments;
 					MethodCall->Location = Location;
@@ -374,6 +391,8 @@ namespace VeroScript
 						return nullptr;
 					}
 					auto MemberAccess = std::make_unique<FMemberAccessExpr>(std::move(Expression), Member);
+					MemberAccess->Separator = Separator;
+					MemberAccess->SeparatorLocation = SeparatorLocation;
 					MemberAccess->TypeArgs = std::move(QualifiedCallTypeArgs);
 					MemberAccess->bExplicitTemplateArguments = HasExplicitArguments;
 					MemberAccess->Location = Location;
@@ -554,8 +573,12 @@ namespace VeroScript
 	}
 
 	bool VeroScriptParser::TryParseQualifiedTypeMember(std::unique_ptr<FExpr>& Expression,
-	    const std::string& Member, const FSourceLocation& Location)
+	    const std::string& Member, const FSourceLocation& Location, const EMemberAccessSeparator Separator)
 	{
+		if (Separator != EMemberAccessSeparator::Scope)
+		{
+			return false;
+		}
 		const auto TryGetTypePath = [](auto&& Self, const FExpr& Expr) -> std::string
 		{
 			if (Expr.Kind == EExprKind::Identifier)
@@ -565,6 +588,10 @@ namespace VeroScript
 			if (Expr.Kind == EExprKind::MemberAccess)
 			{
 				const FMemberAccessExpr& MemberAccess = static_cast<const FMemberAccessExpr&>(Expr);
+				if (MemberAccess.Separator != EMemberAccessSeparator::Scope)
+				{
+					return {};
+				}
 				const std::string Base = Self(Self, *MemberAccess.Object);
 				if (Base.empty())
 				{

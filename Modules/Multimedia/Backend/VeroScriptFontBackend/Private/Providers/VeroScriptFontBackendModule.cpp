@@ -180,7 +180,7 @@ namespace VeroScript::FontBackend
 	} // namespace
 } // namespace VeroScript::FontBackend
 #ifndef VEROSCRIPT_FONT_BACKEND_MODULE_VERSION
-#define VEROSCRIPT_FONT_BACKEND_MODULE_VERSION "0.6.1"
+#define VEROSCRIPT_FONT_BACKEND_MODULE_VERSION "0.7.1"
 #endif
 
 extern "C" VEROSCRIPT_FONT_BACKEND_MODULE_API std::uint32_t VEROSCRIPT_EXTENSION_CALL

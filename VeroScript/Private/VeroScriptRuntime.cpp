@@ -835,7 +835,7 @@ namespace VeroScript::Runtime
 			                                                      ? (*MapHandle)->IntEntries.size()
 			                                                      : (!(*MapHandle)->EnumEntries.empty()
 			                                                                ? (*MapHandle)->EnumEntries.size()
-			                                                                : (*MapHandle)->HostEntries.size() + (*MapHandle)->ObjectEntries.size()))))));
+			                                                                : (*MapHandle)->HostEntries.size() + (*MapHandle)->ObjectEntries.size() + (*MapHandle)->StructEntries.size()))))));
 			return (*MapHandle)->TypeName + "[" + std::to_string(Size) + "]";
 		}
 		if (const auto* SetHandle = std::get_if<FSetHandle>(&Value))
@@ -862,7 +862,7 @@ namespace VeroScript::Runtime
 			                                                      ? (*SetHandle)->IntElements.size()
 			                                                      : (!(*SetHandle)->EnumElements.empty()
 			                                                                ? (*SetHandle)->EnumElements.size()
-			                                                                : (*SetHandle)->HostElements.size() + (*SetHandle)->ObjectElements.size()))))));
+			                                                                : (*SetHandle)->HostElements.size() + (*SetHandle)->ObjectElements.size() + (*SetHandle)->StructElements.size()))))));
 			return (*SetHandle)->TypeName + "[" + std::to_string(Size) + "]";
 		}
 		if (const auto* QueueHandle = std::get_if<FQueueHandle>(&Value))
@@ -901,7 +901,7 @@ namespace VeroScript::Runtime
 			                                                      ? (*OrderedMapHandle)->IntEntries.size()
 			                                                      : (!(*OrderedMapHandle)->EnumEntries.empty()
 			                                                                ? (*OrderedMapHandle)->EnumEntries.size()
-			                                                                : (*OrderedMapHandle)->HostEntries.size() + (*OrderedMapHandle)->ObjectEntries.size()))))));
+			                                                                : (*OrderedMapHandle)->HostEntries.size() + (*OrderedMapHandle)->ObjectEntries.size() + (*OrderedMapHandle)->StructEntries.size()))))));
 			return (*OrderedMapHandle)->TypeName + "[" + std::to_string(Size) + "]";
 		}
 		if (const auto* DequeHandle = std::get_if<FDequeHandle>(&Value))

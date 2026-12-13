@@ -41,4 +41,4 @@ GUI／foundation の集約コンポーネント install は CMake 3.25+ の `blo
 
 [文書の保守](index.md)
 
-[en-US](../en-US/multimedia.md) · [fr-FR](../fr-FR/multimedia.md) · [ja-JP](multimedia.md) · [ko-KR](../ko-KR/multimedia.md) · [zh-CN](../zh-CN/multimedia.md) · [zh-TW](../zh-TW/multimedia.md)
+[en-US](../en-US/multimedia.md) · [de-DE](../de-DE/multimedia.md) · [es-ES](../es-ES/multimedia.md) · [fr-FR](../fr-FR/multimedia.md) · [it-IT](../it-IT/multimedia.md) · [ja-JP](multimedia.md) · [ko-KR](../ko-KR/multimedia.md) · [pt-BR](../pt-BR/multimedia.md) · [ru-RU](../ru-RU/multimedia.md) · [zh-CN](../zh-CN/multimedia.md) · [zh-TW](../zh-TW/multimedia.md)

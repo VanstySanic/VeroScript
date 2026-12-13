@@ -10,6 +10,29 @@ internal static class InstallerLocalizationVerification
 	internal static void Run(InstallerLocalizer localizer)
 	{
 		InstallerLocalizer.VerifyBuiltInCatalogs();
+		foreach (var (culture, expectedName) in new[]
+		{
+			("en-US", "English"),
+			("de-DE", "Deutsch"),
+			("es-ES", "Español"),
+			("fr-FR", "Français"),
+			("it-IT", "Italiano"),
+			("ja-JP", "日本語"),
+			("ko-KR", "한국어"),
+			("pt-BR", "Português"),
+			("ru-RU", "Русский"),
+			("zh-CN", "简体中文"),
+			("zh-TW", "繁體中文"),
+		})
+		{
+			var displayName = localizer.GetCultureDisplayName(culture);
+			Require(displayName == expectedName,
+				$"Installer display name mismatch for {culture}: got '{displayName}', expected '{expectedName}'.");
+		}
+		Require(localizer.GetCultureDisplayName("sv-SE") == System.Globalization.CultureInfo.GetCultureInfo("sv-SE").NativeName,
+			"Unregistered valid culture did not fall back to CultureInfo.NativeName.");
+		Require(localizer.GetCultureDisplayName("bad culture!") == "bad culture!",
+			"Invalid culture tag did not fall back to the raw culture string.");
 		foreach (var invalid in new[] { "", " ", "{", "{1}", "no argument", "{0} {1}", "{0:{" })
 		{
 			var rejected = false;

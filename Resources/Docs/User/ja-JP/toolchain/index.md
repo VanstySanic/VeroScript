@@ -30,4 +30,4 @@ VeroScript のツールチェーンは、検査と実行、パッケージ、デ
 
 [ユーザー文書](../index.md) · [VeroScript](../index.md)
 
-言語: [en-US](../../en-US/toolchain/index.md) · [fr-FR](../../fr-FR/toolchain/index.md) · [ja-JP](index.md) · [ko-KR](../../ko-KR/toolchain/index.md) · [zh-CN](../../zh-CN/toolchain/index.md) · [zh-TW](../../zh-TW/toolchain/index.md)
+言語: [en-US](../../en-US/toolchain/index.md) · [de-DE](../../de-DE/toolchain/index.md) · [es-ES](../../es-ES/toolchain/index.md) · [fr-FR](../../fr-FR/toolchain/index.md) · [it-IT](../../it-IT/toolchain/index.md) · [ja-JP](index.md) · [ko-KR](../../ko-KR/toolchain/index.md) · [pt-BR](../../pt-BR/toolchain/index.md) · [ru-RU](../../ru-RU/toolchain/index.md) · [zh-CN](../../zh-CN/toolchain/index.md) · [zh-TW](../../zh-TW/toolchain/index.md)

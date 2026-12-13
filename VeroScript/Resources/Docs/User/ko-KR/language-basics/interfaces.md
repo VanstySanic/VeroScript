@@ -83,7 +83,7 @@ interface IDescribable
 };
 ```
 
-기본 메서드는 인터페이스 계약의 일부로 유지됩니다. 구현되지 않은 순수 가상 메서드만 구체적인 인스턴스화를 방지합니다.
+기본 메서드는 인터페이스 계약의 일부로 유지됩니다. 구현되지 않은 순수 가상 메서드만 구체적인 인스턴스화를 방지합니다. 재정의 타입이나 외부 호출자는 정적 수신자 타입이 해당 인터페이스를 구현하거나 상속하고 고유한 실행 가능 기본 본문이 존재할 때 `IDescribable::describe()`(인스턴스 메서드 내부) 또는 `obj.IDescribable::describe()`로 특정 인터페이스의 기본 구현을 명시적으로 호출할 수 있습니다.
 
 ## 인터페이스 상속
 
@@ -143,4 +143,4 @@ public:
 
 [사용자 문서](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../../en-US/language-basics/interfaces.md) · [fr-FR](../../fr-FR/language-basics/interfaces.md) · [ja-JP](../../ja-JP/language-basics/interfaces.md) · [ko-KR](interfaces.md) · [zh-CN](../../zh-CN/language-basics/interfaces.md) · [zh-TW](../../zh-TW/language-basics/interfaces.md)
+언어: [en-US](../../en-US/language-basics/interfaces.md) · [de-DE](../../de-DE/language-basics/interfaces.md) · [es-ES](../../es-ES/language-basics/interfaces.md) · [fr-FR](../../fr-FR/language-basics/interfaces.md) · [it-IT](../../it-IT/language-basics/interfaces.md) · [ja-JP](../../ja-JP/language-basics/interfaces.md) · [ko-KR](interfaces.md) · [pt-BR](../../pt-BR/language-basics/interfaces.md) · [ru-RU](../../ru-RU/language-basics/interfaces.md) · [zh-CN](../../zh-CN/language-basics/interfaces.md) · [zh-TW](../../zh-TW/language-basics/interfaces.md)

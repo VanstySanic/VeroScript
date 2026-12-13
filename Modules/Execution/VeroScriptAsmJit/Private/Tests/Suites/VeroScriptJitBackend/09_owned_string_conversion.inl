@@ -333,9 +333,9 @@ for (const std::string_view Source : {
          "int work(int count) { map<string,int> values = map<string,int>(); int total = 0; "
          "for (int i = 0; i < count; i++) { string key = to_string(i); values[key] = i; "
          "total += values[key] / (1-i); } return total; } void main() { print(work(3)); }",
-         "void work(ref string result, int count) { map<string,int> values = map<string,int>(); "
+         "void work(string& result, int count) { map<string,int> values = map<string,int>(); "
          "for (int i = 0; i < count; i++) { result = to_string(i); values[result] = i; } } "
-         "void main() { string result = \"initial\"; work(ref result,19); print(result); }",
+         "void main() { string result = \"initial\"; work(&result,19); print(result); }",
          "int work(int count) { array<int> values = {0}; string saved = \"initial\"; "
          "for (int i = 0; i < count; i++) { string current = to_string(i); "
          "if (current == (saved = to_string(i))) values[0] += 1; } print(saved); return values[0]; } "
@@ -355,9 +355,9 @@ for (const std::string_view Source : {
 {
 	const auto Module = CompileSource(
 	    "class TextState { public: string text = \"initial\"; }; "
-	    "void work(ref string result, int count) { map<string,int> values = map<string,int>(); "
+	    "void work(string& result, int count) { map<string,int> values = map<string,int>(); "
 	    "for (int i = 0; i < count; i++) { result = to_string(i); values[result] = i; } } "
-	    "void main() { TextState state = TextState(); work(ref state.text,19); print(state.text); }");
+	    "void main() { TextState state = TextState(); work(&state.text,19); print(state.text); }");
 	if (!Expect(static_cast<bool>(Module), "compile observed ref string conversion loop")) return EXIT_FAILURE;
 	std::size_t BaselineMutations = 0u;
 	for (const auto Backend : {VeroScript::EExecutionBackend::Vm,

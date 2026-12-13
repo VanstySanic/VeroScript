@@ -41,4 +41,4 @@ GUI／foundation 聚合组件安装使用 CMake 3.25+ 的 `block(SCOPE_FOR VARIA
 
 [文档维护](index.md)
 
-[en-US](../en-US/multimedia.md) · [fr-FR](../fr-FR/multimedia.md) · [ja-JP](../ja-JP/multimedia.md) · [ko-KR](../ko-KR/multimedia.md) · [zh-CN](multimedia.md) · [zh-TW](../zh-TW/multimedia.md)
+[en-US](../en-US/multimedia.md) · [de-DE](../de-DE/multimedia.md) · [es-ES](../es-ES/multimedia.md) · [fr-FR](../fr-FR/multimedia.md) · [it-IT](../it-IT/multimedia.md) · [ja-JP](../ja-JP/multimedia.md) · [ko-KR](../ko-KR/multimedia.md) · [pt-BR](../pt-BR/multimedia.md) · [ru-RU](../ru-RU/multimedia.md) · [zh-CN](multimedia.md) · [zh-TW](../zh-TW/multimedia.md)

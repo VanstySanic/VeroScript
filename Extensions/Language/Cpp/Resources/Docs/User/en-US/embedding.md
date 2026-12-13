@@ -7,8 +7,8 @@ VeroScript can be embedded in a C++ host. Hosts commonly use `VeroScriptEngine` 
 Core does not provide an implicit interpreter. The examples below use the separately distributed static bytecode VM: find both SDK packages, link both targets, and explicitly configure each engine configuration or Session. Linking alone does not select a backend.
 
 ```cmake
-find_package(VeroScriptCpp 0.6.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.7.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -579,4 +579,4 @@ The start captures the execution limits and cancellation token. Instructions acc
 
 [User documentation](index.md) · [VeroScript](../../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](embedding.md) · [fr-FR](../fr-FR/embedding.md) · [ja-JP](../ja-JP/embedding.md) · [ko-KR](../ko-KR/embedding.md) · [zh-CN](../zh-CN/embedding.md) · [zh-TW](../zh-TW/embedding.md)
+Language: [en-US](embedding.md) · [de-DE](../de-DE/embedding.md) · [es-ES](../es-ES/embedding.md) · [fr-FR](../fr-FR/embedding.md) · [it-IT](../it-IT/embedding.md) · [ja-JP](../ja-JP/embedding.md) · [ko-KR](../ko-KR/embedding.md) · [pt-BR](../pt-BR/embedding.md) · [ru-RU](../ru-RU/embedding.md) · [zh-CN](../zh-CN/embedding.md) · [zh-TW](../zh-TW/embedding.md)

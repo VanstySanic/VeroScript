@@ -8,8 +8,8 @@
 
 - 인수 개수가 일치하는지 여부
 - 인수 유형이 매개변수 변환 규칙을 만족하는지 여부
-- `ref`, `const ref` 또는 `&` 마커가 선언과 일치하는지 여부
-- 제네릭 형식 인수를 추론할 수 있고 모든 `where` 제약 조건이 유지되는지 여부
+- 참조 바인딩 규칙(`T&`, `const T&`, 선택적 명시적 `&x` 표식)이 충족되는지 여부
+- 제네릭 타입/값 인수를 추론할 수 있고 모든 `where`, 컨셉 단축 구문 및 후행 `requires` 제약 조건이 유지되는지 여부
 - 기본 인수가 생략된 후행 위치를 채울 수 있는지 여부입니다.
 
 반환 유형은 일반적으로 동일한 이름의 오버로드를 구별하는 데 충분하지 않습니다.
@@ -32,7 +32,7 @@ string parse(string value)
 
 ## 참조 매개변수
 
-참조 표시는 매개변수 일치의 일부이며 호출 사이트에 작성되어야 합니다.
+일반 호출은 참조 매개변수를 자동으로 바인딩하며, 명시적 `&x` 인수는 참조 매개변수를 요구하고 값 전달 매개변수나 임시 값을 거부합니다.
 
 ```VeroScript
 void update(int& value)
@@ -46,10 +46,10 @@ void update(const int& value)
 }
 
 int number = 1;
-update(&number);
+update(number); // int& 선택 (쓰기 가능한 좌측값은 const T&보다 T&를 선호)
 ```
 
-참조 표시를 생략하거나 쓰기 가능한 읽기 전용 참조를 사용하지 마십시오. 명시적 마커는 참조 오버로드를 명확하게 만듭니다. `ref T` 및 `ref expression`은 여전히 지원되는 호환성 철자법입니다.
+여러 유효한 오버로드는 파레토 지배(Pareto dominance)로 쌍별 비교합니다. 모든 매개변수에서 더 나쁘지 않고 적어도 하나에서 엄격히 더 나은 후보가 선택됩니다. 가변 좌측값의 정확 일치에서는 `T&`가 `const T&`를 이기며, 둘 다 암묵적 숫자 변환보다 우선합니다(예를 들어 `int` 변수 `a`로 호출할 때 `f(int&)`가 `f(double)`을 이기므로 값 전달 `double` 오버로드를 선택하려면 `f(cast<double>(a))`로 작성하세요). 동일한 정확한 타입의 값 전달 `f(T)`와 참조 `f(T&)`는 `f(x)`에서 모호하며 `f(&x)`로 중의성을 해소할 수 있습니다.
 
 ## 일반 오버로드
 
@@ -77,4 +77,4 @@ string text = identity<string>("text");
 
 [사용자 문서](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../../en-US/language-reference/overload-resolution.md) · [fr-FR](../../fr-FR/language-reference/overload-resolution.md) · [ja-JP](../../ja-JP/language-reference/overload-resolution.md) · [ko-KR](overload-resolution.md) · [zh-CN](../../zh-CN/language-reference/overload-resolution.md) · [zh-TW](../../zh-TW/language-reference/overload-resolution.md)
+언어: [en-US](../../en-US/language-reference/overload-resolution.md) · [de-DE](../../de-DE/language-reference/overload-resolution.md) · [es-ES](../../es-ES/language-reference/overload-resolution.md) · [fr-FR](../../fr-FR/language-reference/overload-resolution.md) · [it-IT](../../it-IT/language-reference/overload-resolution.md) · [ja-JP](../../ja-JP/language-reference/overload-resolution.md) · [ko-KR](overload-resolution.md) · [pt-BR](../../pt-BR/language-reference/overload-resolution.md) · [ru-RU](../../ru-RU/language-reference/overload-resolution.md) · [zh-CN](../../zh-CN/language-reference/overload-resolution.md) · [zh-TW](../../zh-TW/language-reference/overload-resolution.md)

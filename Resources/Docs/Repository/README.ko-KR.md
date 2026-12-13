@@ -2,7 +2,7 @@
 
 <!-- locale-navigation -->
 
-[English](../../../README.md) · [Français](README.fr-FR.md) · [日本語](README.ja-JP.md) · **한국어** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
+[English](../../../README.md) · [Deutsch](README.de-DE.md) · [Español](README.es-ES.md) · [Français](README.fr-FR.md) · [Italiano](README.it-IT.md) · [日本語](README.ja-JP.md) · **한국어** · [Português](README.pt-BR.md) · [Русский](README.ru-RU.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
 VeroScript는 애플리케이션에 내장할 수 있는 크로스 플랫폼 스크립트 언어입니다. 컴파일러, 표준 라이브러리, 독립적인 바이트코드 VM, 선택적 네이티브 JIT, 명령줄 도구를 제공합니다. C++ 임베딩 API, C11 프로세스 ABI, Python·C#·데스크톱 Java SDK, 데스크톱 및 모바일 다국어 통합, WebAssembly SDK를 사용할 수 있습니다.
 
@@ -16,7 +16,7 @@ VeroScript는 아직 개발 초기 단계이며, 새 버전에는 이전 버전�
 
 1. [Runtime 다운로드](https://github.com/VanstySanic/VeroScript/releases) 페이지에서 운영 체제와 CPU 아키텍처에 맞는 패키지를 확인합니다. 맞는 패키지가 없으면 [소스 빌드 안내](../../../VeroScriptInstaller/Resources/Docs/Developer/ko-KR/build-and-bundle.md)를 참조하세요.
 2. [Runtime 설치 또는 압축 풀기](../../../VeroScriptInstaller/Resources/Docs/User/ko-KR/index.md) 안내를 따라 `PATH`에서 `veroscript`를 실행할 수 있도록 설정합니다.
-3. [첫 스크립트 실행](../Tutorials/ko-KR/getting-started/01-first-script.md) 안내를 따라 터미널에서 `hello, VeroScript` 출력을 확인합니다.
+3. [첫 스크립트 실행](../Tutorials/ko-KR/getting-started/01-first-script.md) 안내를 따라 터미널에서 `Hello, World!` 출력을 확인합니다.
 
 ## 플랫폼
 
@@ -31,7 +31,7 @@ VeroScript는 아직 개발 초기 단계이며, 새 버전에는 이전 버전�
 
 ## 문서
 
-[통합 개요](../Overview/ko-KR/index.md) · [사용자 안내](../User/ko-KR/index.md) · [튜토리얼](../Tutorials/ko-KR/index.md) · [예제](../../../VeroScript/Resources/Scripts/examples/README.md) · [개발자 안내](../Developer/ko-KR/index.md) · [문서 색인](../README.md) · [릴리스 노트](../Releases/ko-KR/index.md) · [VeroScript 0.6.1](../Releases/ko-KR/0.6.1.md)
+[통합 개요](../Overview/ko-KR/index.md) · [사용자 안내](../User/ko-KR/index.md) · [튜토리얼](../Tutorials/ko-KR/index.md) · [예제](../../../VeroScript/Resources/Scripts/examples/README.md) · [개발자 안내](../Developer/ko-KR/index.md) · [문서 색인](../README.md) · [릴리스 노트](../Releases/ko-KR/index.md) · [VeroScript 0.7.1](../Releases/ko-KR/0.7.1.md)
 
 ## 저장소
 

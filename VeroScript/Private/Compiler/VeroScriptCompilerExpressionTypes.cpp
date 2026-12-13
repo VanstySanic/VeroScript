@@ -382,6 +382,10 @@ namespace VeroScript
 				std::string QualifiedGlobalName;
 				if (MemberAccess.Object && !IsSuperReceiver(*MemberAccess.Object) && TryBuildNamespaceQualifiedName(*MemberAccess.Object, MemberAccess.Member, QualifiedFreeName) && FindFunctionDeclForReference(QualifiedFreeName, CurrentModulePath) && (MemberAccess.bExplicitTemplateArguments || (ResolveEnumConstantLinkageName(QualifiedFreeName, CurrentModulePath).empty() && !TryResolveNamespaceQualifiedGlobal(*MemberAccess.Object, MemberAccess.Member, QualifiedGlobalName))))
 				{
+					if (MemberAccess.Separator != EMemberAccessSeparator::Scope || !AllScopeSeparators(*MemberAccess.Object))
+					{
+						return false;
+					}
 					// Namespace function values use the same signature and overload rules as identifiers.
 					FIdentifierExpr Reference(std::move(QualifiedFreeName));
 					Reference.Location = Expression.Location;
@@ -397,6 +401,10 @@ namespace VeroScript
 				}
 				if (MemberAccess.Object && IsSuperReceiver(*MemberAccess.Object))
 				{
+					if (MemberAccess.Separator != EMemberAccessSeparator::Scope || !AllScopeSeparators(*MemberAccess.Object))
+					{
+						return false;
+					}
 					if (const std::string HostBase = CurrentMethodHostBaseTypeName();
 					    !HostBase.empty())
 					{
@@ -434,11 +442,15 @@ namespace VeroScript
 				        DisplayName,
 				        &ScopedEnumType, &UnderlyingType))
 				{
+					if (MemberAccess.Separator != EMemberAccessSeparator::Scope || !AllScopeSeparators(*MemberAccess.Object))
+					{
+						return false;
+					}
 					OutTypeName = ScopedEnumType.empty() ? std::move(UnderlyingType) : std::move(ScopedEnumType);
 					return true;
 				}
 				{
-					// C++-style static data member: `Type.Field` / `instance.Field` type.
+					// C++-style static data member: `Type::Field` / `instance.Field` type.
 					std::string StaticGlobalName;
 					std::string StaticTypeName;
 					bool bStaticConst = false;
@@ -453,6 +465,12 @@ namespace VeroScript
 					        StaticAccessOwner,
 					        bStaticTypeNameReceiver))
 					{
+						if (bStaticTypeNameReceiver
+						        ? (MemberAccess.Separator != EMemberAccessSeparator::Scope || !AllScopeSeparators(*MemberAccess.Object))
+						        : (MemberAccess.Separator != EMemberAccessSeparator::Dot))
+						{
+							return false;
+						}
 						OutTypeName = NormalizeTypeAlias(StaticTypeName);
 						return true;
 					}
@@ -465,11 +483,15 @@ namespace VeroScript
 					            MemberAccess.Member,
 					            StaticConstantIndex))
 					{
+						if (MemberAccess.Separator != EMemberAccessSeparator::Scope || !AllScopeSeparators(*MemberAccess.Object))
+						{
+							return false;
+						}
 						OutTypeName = ResolveNativeReturnTypeName(*StaticConstant);
 						return true;
 					}
 				}
-				// Namespace-qualified global: `Ns.Name` / `Ns.Sub.Name`.
+				// Namespace-qualified global: `Ns::Name` / `Ns::Sub::Name`.
 				{
 					std::string GlobalLinkageName;
 					if (TryResolveNamespaceQualifiedGlobal(
@@ -477,6 +499,10 @@ namespace VeroScript
 					        MemberAccess.Member,
 					        GlobalLinkageName))
 					{
+						if (MemberAccess.Separator != EMemberAccessSeparator::Scope || !AllScopeSeparators(*MemberAccess.Object))
+						{
+							return false;
+						}
 						const auto TypeIt =
 						    GlobalVarTypes.find(GlobalLinkageName);
 						if (TypeIt != GlobalVarTypes.end() && !TypeIt->second.empty())
@@ -485,6 +511,10 @@ namespace VeroScript
 							return true;
 						}
 					}
+				}
+				if (MemberAccess.Separator != EMemberAccessSeparator::Dot)
+				{
+					return false;
 				}
 				std::string OwnerTypeName;
 				if (!TryResolveExprTypeName(*MemberAccess.Object, OwnerTypeName))
@@ -759,6 +789,9 @@ namespace VeroScript
 							std::vector<std::string> Params;
 							return Call.bImplementationBuiltinAccess && Call.TypeArgs.size() == 1 && Runtime::ParseFunctionType(Call.TypeArgs[0], Params, OutTypeName);
 						}
+					case EBuiltinId::StdHash:
+					case EBuiltinId::StdKeyEqual:
+						return TryResolveStdKeyOperationCallType(Call, Builtin->Id, OutTypeName);
 					case EBuiltinId::ScalarParse:
 					case EBuiltinId::SynchronizedLoad:
 					case EBuiltinId::TypedTaskAwait:
@@ -1280,23 +1313,7 @@ namespace VeroScript
 						ArgTypeNames.reserve(Call.GetArguments().size());
 						for (const FExpr* ArgExpr : Call.GetArguments())
 						{
-							if (!ArgExpr)
-							{
-								ArgTypeNames.emplace_back();
-								continue;
-							}
-							const bool bArgIsRef = ArgExpr->Kind == EExprKind::Ref;
-							const FExpr& Arg = UnwrapRefOperand(*ArgExpr);
-							std::string ArgType;
-							if (!TryResolveExprTypeName(Arg, ArgType))
-							{
-								ArgType.clear();
-							}
-							else if (bArgIsRef && !ArgType.empty())
-							{
-								ArgType = EncodeRefCallArgType(Arg, std::move(ArgType));
-							}
-							ArgTypeNames.push_back(std::move(ArgType));
+							ArgTypeNames.push_back(ArgExpr ? EncodeOperatorArgType(*ArgExpr) : std::string{});
 						}
 						if (const FFunctionDecl* const Resolved =
 						        SelectFreeFunctionOverload(Call.Callee, ArgTypeNames))
@@ -1317,23 +1334,7 @@ namespace VeroScript
 						GenericArgTypeNames.reserve(Call.GetArguments().size());
 						for (const FExpr* ArgExpr : Call.GetArguments())
 						{
-							if (!ArgExpr)
-							{
-								GenericArgTypeNames.emplace_back();
-								continue;
-							}
-							const bool bArgIsRef = ArgExpr->Kind == EExprKind::Ref;
-							const FExpr& Arg = UnwrapRefOperand(*ArgExpr);
-							std::string ArgType;
-							if (!TryResolveExprTypeName(Arg, ArgType))
-							{
-								ArgType.clear();
-							}
-							else if (bArgIsRef && !ArgType.empty())
-							{
-								ArgType = EncodeRefCallArgType(Arg, std::move(ArgType));
-							}
-							GenericArgTypeNames.push_back(std::move(ArgType));
+							GenericArgTypeNames.push_back(ArgExpr ? EncodeOperatorArgType(*ArgExpr) : std::string{});
 						}
 						FuncDecl = FindGenericFreeFunctionDecl(Call.Callee, CurrentModulePath, Call.TypeArgs,
 						    GenericArgTypeNames);
@@ -1344,14 +1345,10 @@ namespace VeroScript
 						GenericArgTypes.reserve(Call.GetArguments().size());
 						for (const FExpr* Argument : Call.GetArguments())
 						{
-							std::string Type;
-							if (!Argument || !TryResolveExprTypeName(UnwrapRefOperand(*Argument), Type))
+							std::string Type = Argument ? EncodeOperatorArgType(*Argument) : std::string{};
+							if (Type.empty())
 							{
 								return false;
-							}
-							if (Argument->Kind == EExprKind::Ref)
-							{
-								Type = EncodeRefCallArgType(UnwrapRefOperand(*Argument), std::move(Type));
 							}
 							GenericArgTypes.push_back(std::move(Type));
 						}
@@ -1369,20 +1366,10 @@ namespace VeroScript
 						ArgTypeNames.reserve(Call.GetArguments().size());
 						for (const FExpr* ArgExpr : Call.GetArguments())
 						{
-							if (!ArgExpr)
+							std::string ArgType = ArgExpr ? EncodeOperatorArgType(*ArgExpr) : std::string{};
+							if (ArgType.empty())
 							{
 								return false;
-							}
-							const bool bArgIsRef = ArgExpr->Kind == EExprKind::Ref;
-							const FExpr& Argument = UnwrapRefOperand(*ArgExpr);
-							std::string ArgType;
-							if (!TryResolveExprTypeName(Argument, ArgType))
-							{
-								return false;
-							}
-							if (bArgIsRef)
-							{
-								ArgType = EncodeRefCallArgType(Argument, std::move(ArgType));
 							}
 							ArgTypeNames.push_back(std::move(ArgType));
 						}
@@ -1463,7 +1450,7 @@ namespace VeroScript
 					{
 						return false;
 					}
-					if (Call.TypeArgs.empty() && !ExpressionExpectedType.empty() && MatchesExpectedGenericCtor(Call.Callee, ExpressionExpectedType))
+					if (Call.TypeArgs.empty() && !ExpressionExpectedType.empty() && (MatchesExpectedGenericCtor(Call.Callee, ExpressionExpectedType) || MatchesExpectedGenericCtor(EffectiveCallee, ExpressionExpectedType)))
 					{
 						OutTypeName = ExpressionExpectedType;
 						return true;
@@ -1477,7 +1464,7 @@ namespace VeroScript
 					// Name resolves only via generic overload fallback — not a bare ctor type.
 					return false;
 				}
-				if (Call.GetArguments().empty() && Call.TypeArgs.empty() && !ExpressionExpectedType.empty() && MatchesExpectedGenericCtor(Call.Callee, ExpressionExpectedType))
+				if (Call.TypeArgs.empty() && !ExpressionExpectedType.empty() && (MatchesExpectedGenericCtor(Call.Callee, ExpressionExpectedType) || MatchesExpectedGenericCtor(EffectiveCallee, ExpressionExpectedType)))
 				{
 					OutTypeName = ExpressionExpectedType;
 					return true;
@@ -1533,6 +1520,10 @@ namespace VeroScript
 				const auto& MethodArguments = MethodCall.GetArguments();
 				if (MethodCall.Object && IsSuperReceiver(*MethodCall.Object))
 				{
+					if (MethodCall.Separator != EMemberAccessSeparator::Scope || !AllScopeSeparators(*MethodCall.Object))
+					{
+						return false;
+					}
 					if (!MethodCall.TypeArgs.empty())
 					{
 						return false;
@@ -1541,16 +1532,7 @@ namespace VeroScript
 					SuperArgTypeNames.reserve(MethodArguments.size());
 					for (const FExpr* ArgExpr : MethodArguments)
 					{
-						std::string ArgType;
-						if (!ArgExpr || !TryResolveExprTypeName(UnwrapRefOperand(*ArgExpr), ArgType))
-						{
-							ArgType.clear();
-						}
-						else if (ArgExpr->Kind == EExprKind::Ref && !ArgType.empty())
-						{
-							ArgType = EncodeRefCallArgType(UnwrapRefOperand(*ArgExpr), std::move(ArgType));
-						}
-						SuperArgTypeNames.push_back(std::move(ArgType));
+						SuperArgTypeNames.push_back(ArgExpr ? EncodeOperatorArgType(*ArgExpr) : std::string{});
 					}
 					std::string BaseOwnerLinkage;
 					const FMethodDecl* BaseMethod = nullptr;
@@ -1596,6 +1578,55 @@ namespace VeroScript
 					}
 					return false;
 				}
+				{
+					FQualifiedAncestorCallInfo AncestorInfo;
+					if (const_cast<VeroScriptCompiler*>(this)->TryExtractExplicitReceiverAncestorCall(
+					        MethodCall, AncestorInfo, false))
+					{
+						std::vector<std::string> AncestorArgTypeNames;
+						AncestorArgTypeNames.reserve(MethodArguments.size());
+						for (const FExpr* ArgExpr : MethodArguments)
+						{
+							AncestorArgTypeNames.push_back(ArgExpr ? EncodeOperatorArgType(*ArgExpr) : std::string{});
+						}
+						std::string ReceiverStaticType;
+						bool bReceiverIsConst = false;
+						std::string BaseOwnerLinkage;
+						const FMethodDecl* BaseMethod = nullptr;
+						if (const_cast<VeroScriptCompiler*>(this)->ResolveQualifiedAncestorMethod(
+						        AncestorInfo,
+						        MethodCall,
+						        AncestorArgTypeNames,
+						        ReceiverStaticType,
+						        bReceiverIsConst,
+						        BaseOwnerLinkage,
+						        BaseMethod,
+						        false) &&
+						    BaseMethod)
+						{
+							if (BaseMethod->ReturnType.empty())
+							{
+								OutTypeName = "void";
+								return true;
+							}
+							const std::string BaseModulePath = [&]() -> std::string
+							{
+								const std::string Resolved = ResolveOwnerModulePath(BaseOwnerLinkage);
+								return Resolved.empty() ? CurrentModulePath : Resolved;
+							}();
+							std::unordered_map<std::string, std::string> OwnerSubst;
+							if (!GenericTemplateBaseLinkage(BaseOwnerLinkage).empty() &&
+							    !TryBuildGenericOwnerSubst(BaseOwnerLinkage, OwnerSubst, Expression.Location))
+							{
+								return false;
+							}
+							OutTypeName = QualifyMethodTypeName(
+							    *BaseMethod, BaseMethod->ReturnType, BaseModulePath, OwnerSubst);
+							return true;
+						}
+						return false;
+					}
+				}
 				// Namespace-qualified free calls use the same semantic resolver as an
 				// ordinary named call. This also supports arbitrarily nested namespaces.
 				std::string QualifiedFreeName;
@@ -1609,6 +1640,10 @@ namespace VeroScript
 				         CurrentModulePath) ||
 				        FindNative(QualifiedFreeName, QualifiedNativeIndex)))
 				{
+					if (MethodCall.Separator != EMemberAccessSeparator::Scope || !AllScopeSeparators(*MethodCall.Object))
+					{
+						return false;
+					}
 					FCallExpr QualifiedCall(QualifiedFreeName, {});
 					QualifiedCall.Location = Expression.Location;
 					QualifiedCall.TypeArgs = MethodCall.TypeArgs;
@@ -1617,10 +1652,14 @@ namespace VeroScript
 					return TryResolveExprRawTypeName(QualifiedCall, OutTypeName);
 				}
 				std::string OwnerTypeName;
-				// `Type.staticMethod(...)`: bare type-name receiver → static method result.
+				// `Type::staticMethod(...)`: bare type-name receiver → static method result.
 				std::string StaticObjName;
 				if (TryResolveTypeNameReceiver(*MethodCall.Object, StaticObjName) && !IsEnumTypeName(StaticObjName))
 				{
+					if (MethodCall.Separator != EMemberAccessSeparator::Scope || !AllScopeSeparators(*MethodCall.Object))
+					{
+						return false;
+					}
 					{
 						const std::string HostNativeName =
 						    MakeHostMethodNativeName(
@@ -1669,16 +1708,7 @@ namespace VeroScript
 				ArgTypeNames.reserve(MethodArguments.size());
 				for (const FExpr* Argument : MethodArguments)
 				{
-					std::string ArgType;
-					if (!Argument || !TryResolveExprTypeName(UnwrapRefOperand(*Argument), ArgType))
-					{
-						ArgType.clear();
-					}
-					else if (Argument->Kind == EExprKind::Ref && !ArgType.empty())
-					{
-						ArgType = EncodeRefCallArgType(UnwrapRefOperand(*Argument), std::move(ArgType));
-					}
-					ArgTypeNames.push_back(std::move(ArgType));
+					ArgTypeNames.push_back(Argument ? EncodeOperatorArgType(*Argument) : std::string{});
 				}
 				std::string DeclOwner;
 				const FMethodDecl* MethodDecl = nullptr;

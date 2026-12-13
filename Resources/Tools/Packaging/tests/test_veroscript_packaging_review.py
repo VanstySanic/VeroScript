@@ -591,6 +591,86 @@ Remove-VeroScriptAuxiliaryContent $Stage
 				with self.assertRaisesRegex(ValueError, 'GUI IDE'):
 					verify_release(candidate)
 
+	def test_rel01_desktop_language_distributions_and_explicit_selections(self):
+		from veroscript_release_plan import release_plan
+		from veroscript_products import LANGUAGE_DISTRIBUTIONS, target_businesses
+		from veroscript_release import MOBILE_TARGETS, RELEASE_TARGETS
+		repo_root = Path(__file__).resolve().parents[4]
+		config = {'businesses': {name: '0.7.1' for name in ALL_BUSINESSES}, 'nativeVersion': '0.7.1'}
+		for target in RELEASE_TARGETS:
+			required = set(target_businesses(target))
+			allowed = set(target_businesses(target, optional=True))
+			default_plan = release_plan(repo_root, config, [target], include_optional=False)
+			full_plan = release_plan(repo_root, config, [target], include_optional=True)
+			expected_default = required | (allowed & set(LANGUAGE_DISTRIBUTIONS))
+			self.assertEqual(set(default_plan['businessVersions']), expected_default, target)
+			self.assertEqual(set(default_plan['indexSelections'][target]), expected_default, target)
+			self.assertEqual(default_plan['requestedTargets'], [target])
+			self.assertIsNone(default_plan['requestedBusinesses'])
+			self.assertEqual(set(default_plan['targetBusinessRoles'][target]['defaultRequired']), required)
+			self.assertEqual(set(full_plan['businessVersions']), allowed, target)
+			self.assertEqual(set(full_plan['indexSelections'][target]), allowed, target)
+			if target not in MOBILE_TARGETS:
+				self.assertEqual(len(default_plan['indexSelections'][target]), 38)
+				self.assertEqual(len(full_plan['indexSelections'][target]), 46)
+		for business in ('JavaScript', 'Lua'):
+			single = release_plan(repo_root, config, ['win-x64'], [business])
+			self.assertEqual(single['requestedTargets'], ['win-x64'])
+			self.assertEqual(single['requestedBusinesses'], [business])
+			self.assertEqual(single['targets'], ['win-x64'])
+			self.assertEqual(set(single['businessVersions']), {business})
+			self.assertIn('win-x64.json', single['directories']['Release']['indexes'])
+			self.assertIn('any.json', single['directories']['Release']['indexes'])
+			self.assertEqual(single['indexSelections']['win-x64'][business][0]['target'], 'any')
+			multi = release_plan(repo_root, config, ['win-x64', 'linux-x64'], [business])
+			self.assertEqual(multi['targets'], ['win-x64', 'linux-x64'])
+			self.assertIn('any.json', multi['directories']['Release']['indexes'])
+		with self.assertRaisesRegex(ValueError, 'not supported'):
+			release_plan(repo_root, config, ['ios'], ['Android'])
+
+	def test_rel02_verify_version_assertion_and_inapplicable_flags(self):
+		from veroscript_business_release import assert_collection_version
+		from test_veroscript_release_layout import ClassifiedLayoutTests
+		with self.assertRaisesRegex(ValueError, 'empty business index'):
+			assert_collection_version({'businesses': {}}, '1.0.0', 'linux-x64')
+		with self.assertRaisesRegex(ValueError, 'linux-x64.*Runtime.*1.0.0'):
+			assert_collection_version(
+				{'businesses': {'Runtime': {'manifests': [{'target': 'linux-x64', 'version': '1.0.0'}]}}},
+				'9.9.9',
+				'linux-x64',
+			)
+		fixture = ClassifiedLayoutTests()
+		fixture.setUp()
+		try:
+			fixture.publish(selected=['Runtime'])
+			tools_dir = Path(__file__).resolve().parents[1]
+			for script, prefix in (('veroscript_business_release.py', ['verify']), ('verify-veroscript-release.py', [])):
+				def run_cli(*extra):
+					return subprocess.run(
+						[sys.executable, '-B', str(tools_dir / script), *prefix, *extra,
+						 '--target', 'linux-x64', '--repo-root', str(fixture.repo),
+						 '--release-directory', str(fixture.root)],
+						cwd=fixture.repo, capture_output=True, text=True, timeout=60,
+					)
+				self.assertEqual(run_cli().returncode, 0, script)
+				self.assertEqual(run_cli('--version', '1.0.0').returncode, 0, script)
+				mismatch = run_cli('--version', '9.9.9')
+				self.assertEqual(mismatch.returncode, 1, script)
+				self.assertIn('Runtime', mismatch.stderr)
+				self.assertIn('linux-x64', mismatch.stderr)
+				self.assertEqual(run_cli('--business', 'JavaScript').returncode, 2, script)
+				self.assertEqual(run_cli('--versions-file', 'absent.json').returncode, 2, script)
+				self.assertEqual(run_cli('--require-complete').returncode, 1, script)
+			candidate_flag = subprocess.run(
+				[sys.executable, '-B', str(tools_dir / 'veroscript_business_release.py'), 'verify',
+				 '--candidate', str(fixture.root), '--target', 'linux-x64',
+				 '--repo-root', str(fixture.repo), '--release-directory', str(fixture.root)],
+				cwd=fixture.repo, capture_output=True, text=True, timeout=60,
+			)
+			self.assertEqual(candidate_flag.returncode, 2)
+		finally:
+			fixture.doCleanups()
+
 
 if __name__ == '__main__':
 	unittest.main()

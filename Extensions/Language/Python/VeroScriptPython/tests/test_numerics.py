@@ -123,7 +123,7 @@ class NumericTests(unittest.TestCase):
 			session.register_class("NumericReader", NumericReader).static_method(
 				"Echo", "echo", return_type="std.bigint", parameters=["std.bigint"])
 			self.assertTrue(session.load_source(
-				"std::bigint relay(std::bigint value){return NumericReader.Echo(value);}").success)
+				"std::bigint relay(std::bigint value){return NumericReader::Echo(value);}").success)
 			result = session.call("relay", session.numerics.bigint("42"))
 			self.assertEqual(session.numerics.to_text(result), "42")
 			self.assertEqual(seen, ["42"])
@@ -178,9 +178,9 @@ class NumericTests(unittest.TestCase):
 				"array<map<string,std::bigint>> nested(){"
 				'map<string,std::bigint> item={"answer":std::bigint(42)};'
 				"array<map<string,std::bigint>> values={item};"
-				"return NumericRelay.Nested(echo_nested(values));} "
+				"return NumericRelay::Nested(echo_nested(values));} "
 				"std::numeric::rounding_mode rounding(){"
-				"return NumericRelay.Rounding(echo_rounding(std::numeric::rounding_mode::half_even));} "
+				"return NumericRelay::Rounding(echo_rounding(std::numeric::rounding_mode::half_even));} "
 				"set<std::bigint> numbers(){set<std::bigint> values={};"
 				"values.add(std::bigint(42));return echo_set(values);}"
 			)

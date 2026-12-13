@@ -1925,6 +1925,20 @@ namespace VeroScript
 					    Entry.first));
 				}
 			}
+			else if ((*Map)->StructEntries)
+			{
+				for (const auto& Bucket : (*Map)->StructEntries->Buckets)
+				{
+					for (const auto& Entry : Bucket.second)
+					{
+						if (Entry && Entry->Key && Entry->ValueCell)
+						{
+							Children.push_back(MakeScriptKeyMapVariable(Entry->Key, Entry->ValueCell->Value, Value,
+							    FDebugVariable::ETargetKind::None));
+						}
+					}
+				}
+			}
 			else if ((*Map)->ObjectEntries)
 			{
 				for (const auto& [Key, Entry] : *(*Map)->ObjectEntries)
@@ -2022,6 +2036,17 @@ namespace VeroScript
 				for (const FEnumValue& Element : (*Set)->EnumElements)
 				{
 					Elements.emplace_back(Element);
+				}
+			}
+			else if ((*Set)->StructElements)
+			{
+				Elements.reserve((*Set)->StructElements->size());
+				for (const auto& Bucket : (*Set)->StructElements->Buckets)
+				{
+					for (const auto& Element : Bucket.second)
+					{
+						Elements.emplace_back(Element);
+					}
 				}
 			}
 			else if ((*Set)->ObjectElements)
@@ -2271,6 +2296,17 @@ namespace VeroScript
 						    FDebugVariable::ETargetKind::OrderedMapEnumValue,
 						    0,
 						    Key));
+					}
+				}
+			}
+			else if ((*OrderedMap)->StructEntries)
+			{
+				for (const auto& Entry : (*OrderedMap)->StructEntries->Order)
+				{
+					if (Entry && Entry->Key && Entry->ValueCell)
+					{
+						Children.push_back(MakeScriptKeyMapVariable(Entry->Key, Entry->ValueCell->Value, Value,
+						    FDebugVariable::ETargetKind::None));
 					}
 				}
 			}

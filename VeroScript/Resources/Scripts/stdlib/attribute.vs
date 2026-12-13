@@ -18,7 +18,7 @@ public:
 {
 public:
 	// Comparing configurations never evaluates a getter.
-	bool has_same_configuration(const ref attribute<T> other) const
+	bool has_same_configuration(attribute<T> const& other) const
 	{
 		return configuration == other.configuration;
 	}
@@ -78,7 +78,7 @@ public:
 	}
 
 	// Leave output unchanged when the optional reader declines a value.
-	bool try_get(ref T output) const
+	bool try_get(T& output) const
 	{
 		if (configuration == nullptr)
 		{

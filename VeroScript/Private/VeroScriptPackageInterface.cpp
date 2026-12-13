@@ -311,15 +311,57 @@ namespace VeroScript
 					Out += ", ";
 				}
 				const FFunctionParam& Param = Parameters[Index];
-				if (Param.bIsConst)
-				{
-					Out += "const ";
-				}
 				if (Param.bIsRef)
 				{
-					Out += "ref ";
+					if (Param.bIsConst)
+					{
+						if (Runtime::IsNativeArrayTypeName(Param.TypeName))
+						{
+							const std::size_t ClosingAngle = Param.TypeName.rfind('>');
+							const std::size_t Bracket = Param.TypeName.find(
+							    '[',
+							    ClosingAngle == std::string::npos ? 0 : ClosingAngle + 1);
+							if (Bracket != std::string::npos)
+							{
+								Out += Param.TypeName.substr(0, Bracket);
+								Out += " const";
+								Out += Param.TypeName.substr(Bracket);
+							}
+							else
+							{
+								Out += Param.TypeName;
+								Out += " const";
+							}
+						}
+						else
+						{
+							Out += Param.TypeName;
+							Out += " const";
+						}
+					}
+					else
+					{
+						Out += Param.TypeName;
+					}
+					Out.push_back('&');
 				}
-				Out += Param.TypeName;
+				else if (Param.bIsConst)
+				{
+					if (Runtime::HasLeadingConstQualifier(Param.TypeName))
+					{
+						Out += Param.TypeName;
+						Out += " const";
+					}
+					else
+					{
+						Out += "const ";
+						Out += Param.TypeName;
+					}
+				}
+				else
+				{
+					Out += Param.TypeName;
+				}
 				if (Param.bIsVariadic)
 				{
 					Out += "...";

@@ -49,7 +49,7 @@ int a = increment(41);
 int b = square(5);
 ```
 
-When a function type has a reference parameter, the call must use an explicit reference marker. Public examples prefer `T&` and `&expression`; `ref T` and `ref expression` remain supported spellings:
+When a function type has a reference parameter, calls bind the reference automatically (or accept an explicit `&expression` marker for disambiguation):
 
 ```VeroScript
 void add_to(int& value, int amount)
@@ -59,7 +59,7 @@ void add_to(int& value, int amount)
 
 function(int&, int) -> void mutate = add_to;
 int value = 40;
-mutate(&value, 2);
+mutate(value, 2);
 ```
 
 ## Value captures
@@ -203,4 +203,4 @@ A local static initializes on first reach and is shared by later calls. Closures
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](lambdas.md) · [fr-FR](../../fr-FR/language-basics/lambdas.md) · [ja-JP](../../ja-JP/language-basics/lambdas.md) · [ko-KR](../../ko-KR/language-basics/lambdas.md) · [zh-CN](../../zh-CN/language-basics/lambdas.md) · [zh-TW](../../zh-TW/language-basics/lambdas.md)
+Language: [en-US](lambdas.md) · [de-DE](../../de-DE/language-basics/lambdas.md) · [es-ES](../../es-ES/language-basics/lambdas.md) · [fr-FR](../../fr-FR/language-basics/lambdas.md) · [it-IT](../../it-IT/language-basics/lambdas.md) · [ja-JP](../../ja-JP/language-basics/lambdas.md) · [ko-KR](../../ko-KR/language-basics/lambdas.md) · [pt-BR](../../pt-BR/language-basics/lambdas.md) · [ru-RU](../../ru-RU/language-basics/lambdas.md) · [zh-CN](../../zh-CN/language-basics/lambdas.md) · [zh-TW](../../zh-TW/language-basics/lambdas.md)

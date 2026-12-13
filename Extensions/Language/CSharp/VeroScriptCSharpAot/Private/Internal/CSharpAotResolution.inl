@@ -315,7 +315,15 @@
 				{
 					Base = Type;
 				}
-				const std::string Canonical = CanonicalSymbol(Base);
+				std::string Canonical = CanonicalSymbol(Base);
+				if (Canonical == "std.delegate" || Canonical == "std::delegate")
+				{
+					Canonical = "delegate";
+				}
+				else if (Canonical == "std.multicast_delegate" || Canonical == "std::multicast_delegate")
+				{
+					Canonical = "multicast_delegate";
+				}
 				std::string Resolved = ResolveInNamespace(Canonical, UserTypeNames);
 				if (Resolved == Canonical && Canonical.find("::") == std::string::npos)
 				{
@@ -485,18 +493,20 @@
 							    : Index;
 							const FFunctionParam& Parameter = Method.Parameters[ParameterIndex];
 							const FExpr* Argument = Arguments[Index];
-							const bool bArgumentIsRef = Argument && Argument->Kind == EExprKind::Ref;
-							if (bArgumentIsRef != Parameter.bIsRef)
+							const bool bExplicitRef = Argument && Argument->Kind == EExprKind::Ref;
+							if (bExplicitRef && !Parameter.bIsRef)
 							{
 								bMatches = false;
 								break;
 							}
+							const FExpr* Target = bExplicitRef
+							    ? static_cast<const FRefExpr&>(*Argument).Operand.get()
+							    : Argument;
 							bool bArgumentIsConst = false;
-							if (bArgumentIsRef)
+							if (Parameter.bIsRef && Target)
 							{
-								const FExpr& Operand = *static_cast<const FRefExpr&>(*Argument).Operand;
-								bArgumentIsConst = IsKnownConstRefTarget(Operand);
-								if (bArgumentIsConst && !Parameter.bIsConst)
+								bArgumentIsConst = IsKnownConstRefTarget(*Target);
+								if (!Parameter.bIsConst && (bArgumentIsConst || (!bExplicitRef && !CanBindImplicitRefReceiver(*Target))))
 								{
 									bMatches = false;
 									break;
@@ -510,7 +520,10 @@
 								bMatches = false;
 								break;
 							}
-							Score += Match + (bArgumentIsRef && bArgumentIsConst == Parameter.bIsConst ? 2 : 0);
+							const int ModeBonus = bExplicitRef
+							    ? (bArgumentIsConst == Parameter.bIsConst ? 2 : 1)
+							    : (!Parameter.bIsRef ? 3 : (!Parameter.bIsConst ? 2 : 1));
+							Score += Match * 4 + ModeBonus;
 						}
 						if (!bMatches)
 						{
@@ -607,16 +620,18 @@
 							    : Index;
 							const FFunctionParam& Parameter = Constructor.Parameters[ParameterIndex];
 							const FExpr* Argument = Arguments[Index];
-							const bool bArgumentIsRef = Argument && Argument->Kind == EExprKind::Ref;
-							if (bArgumentIsRef != Parameter.bIsRef)
+							const bool bExplicitRef = Argument && Argument->Kind == EExprKind::Ref;
+							if (bExplicitRef && !Parameter.bIsRef)
 							{
 								bMatches = false;
 								break;
 							}
-							if (bArgumentIsRef)
+							const FExpr* Target = bExplicitRef
+							    ? static_cast<const FRefExpr&>(*Argument).Operand.get()
+							    : Argument;
+							if (Parameter.bIsRef && Target && !Parameter.bIsConst)
 							{
-								const FExpr& Operand = *static_cast<const FRefExpr&>(*Argument).Operand;
-								if (IsKnownConstRefTarget(Operand) && !Parameter.bIsConst)
+								if (IsKnownConstRefTarget(*Target) || (!bExplicitRef && !CanBindImplicitRefReceiver(*Target)))
 								{
 									bMatches = false;
 									break;
@@ -630,7 +645,8 @@
 								bMatches = false;
 								break;
 							}
-							Score += Match;
+							const int ModeBonus = bExplicitRef ? 2 : (!Parameter.bIsRef ? 3 : (!Parameter.bIsConst ? 2 : 1));
+							Score += Match * 4 + ModeBonus;
 						}
 						if (!bMatches)
 						{
@@ -876,22 +892,24 @@
 							    : Index;
 							const FFunctionParam& Parameter = Function->Parameters[ParameterIndex];
 							const FExpr& RawArgument = *Call.GetArguments()[Index];
-							const bool bArgumentIsRef = RawArgument.Kind == EExprKind::Ref;
-							if (bArgumentIsRef != Parameter.bIsRef)
+							const bool bExplicitRef = RawArgument.Kind == EExprKind::Ref;
+							if (bExplicitRef && !Parameter.bIsRef)
 							{
 								bValid = false;
 								break;
 							}
-							if (bArgumentIsRef)
+							const FExpr& Operand = bExplicitRef
+							    ? *static_cast<const FRefExpr&>(RawArgument).Operand
+							    : RawArgument;
+							bool bArgumentIsConst = false;
+							if (Parameter.bIsRef)
 							{
-								const FExpr& Operand = *static_cast<const FRefExpr&>(RawArgument).Operand;
-								const bool bArgumentIsConst = IsKnownConstRefTarget(Operand);
-								if (bArgumentIsConst && !Parameter.bIsConst)
+								bArgumentIsConst = IsKnownConstRefTarget(Operand);
+								if (!Parameter.bIsConst && (bArgumentIsConst || (!bExplicitRef && !CanBindImplicitRefReceiver(Operand))))
 								{
 									bValid = false;
 									break;
 								}
-								Score += bArgumentIsConst == Parameter.bIsConst ? 2 : 1;
 							}
 							const std::string ArgumentType = InferExprType(*Call.GetArguments()[Index]);
 							const std::string& ParameterType = Parameter.TypeName;
@@ -902,7 +920,10 @@
 								bValid = false;
 								break;
 							}
-							Score += Match;
+							const int ModeBonus = bExplicitRef
+							    ? (bArgumentIsConst == Parameter.bIsConst ? 2 : 1)
+							    : (!Parameter.bIsRef ? 3 : (!Parameter.bIsConst ? 2 : 1));
+							Score += Match * 4 + ModeBonus;
 						}
 						if (!bValid)
 						{
@@ -1123,9 +1144,7 @@
 							    : Index;
 							const FFunctionParam& Parameter = Function->Parameters[ParameterIndex];
 							const FExpr* RefTarget = nullptr;
-							const bool bArgumentIsRef = Index == 0
-							    ? Parameter.bIsRef
-							    : Call.GetArguments()[Index - 1]->Kind == EExprKind::Ref;
+							const bool bExplicitRef = Index > 0 && Call.GetArguments()[Index - 1]->Kind == EExprKind::Ref;
 							if (Index == 0)
 							{
 								RefTarget = Call.Object.get();
@@ -1133,7 +1152,7 @@
 							else
 							{
 								const FExpr& RawArgument = *Call.GetArguments()[Index - 1];
-								RefTarget = bArgumentIsRef
+								RefTarget = bExplicitRef
 								    ? static_cast<const FRefExpr&>(RawArgument).Operand.get()
 								    : &RawArgument;
 							}
@@ -1142,15 +1161,15 @@
 								bValid = false;
 								break;
 							}
-							if (Parameter.bIsRef != bArgumentIsRef)
+							if (bExplicitRef && !Parameter.bIsRef)
 							{
 								bValid = false;
 								break;
 							}
-							if (bArgumentIsRef && RefTarget)
+							if (Parameter.bIsRef && RefTarget)
 							{
 								const bool bArgumentIsConst = IsKnownConstRefTarget(*RefTarget);
-								if (bArgumentIsConst && !Parameter.bIsConst)
+								if (!Parameter.bIsConst && (bArgumentIsConst || (Index > 0 && !bExplicitRef && !CanBindImplicitRefReceiver(*RefTarget))))
 								{
 									bValid = false;
 									break;

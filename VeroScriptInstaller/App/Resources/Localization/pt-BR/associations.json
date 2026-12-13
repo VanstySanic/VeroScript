@@ -1,0 +1,19 @@
+{
+  "Associations.Title": "Associações de arquivos",
+  "Associations.Subtitle": "Configurações opcionais para o usuário atual do Windows.",
+  "Associations.Source": "Registrar .vs para executar com este Runtime (com ícone de arquivo)",
+  "Associations.Application": "Registrar .vsapp para executar com este Runtime (com ícone de arquivo)",
+  "Associations.PackageIcon": "Registrar o ícone .vspkg se nenhum ícone estiver registrado",
+  "Associations.ChooseDefaults": "Escolher aplicativos padrão nas Configurações do Windows após a instalação",
+  "Associations.Description": "Abrir .vs ou .vsapp executa o arquivo. A opção .vspkg apenas adiciona um ícone. Os padrões existentes permanecem sob seu controle; o Windows pode usar o ícone do aplicativo selecionado.",
+  "Associations.OpenDefaults": "Abrir configurações de aplicativos padrão",
+  "Associations.Review": "Manipuladores de execução: {0}. Ícone de pacote: {1}. Opções desativadas removem apenas configurações pertencentes a esta instalação.",
+  "Associations.DefaultReview": "Escolher aplicativos padrão para .vs e .vsapp nas Configurações do Windows após a instalação.",
+  "Associations.Remove": "Remover apenas os manipuladores e referências de ícones pertencentes a esta instalação; preservar outros aplicativos e alterações posteriores do usuário.",
+  "Associations.None": "desativado",
+  "Associations.Enabled": "ativado",
+  "Associations.Preserved": "Alguns valores de registro pertencem a outra instalação ou foram alterados. Eles foram preservados.",
+  "Associations.DefaultRequested": "As configurações de aplicativos padrão foram solicitadas. Selecione este Runtime para .vs e/ou .vsapp no Windows para confirmar sua escolha.",
+  "Associations.DefaultFailed": "A instalação foi concluída com êxito, mas não foi possível abrir as Configurações do Windows. Use Configurações > Aplicativos > Aplicativos padrão ou tente o botão abaixo.",
+  "Associations.DefaultUnavailable": "A instalação foi concluída com êxito. Não foi possível registrar um manipulador de execução completo sem substituir alterações existentes; as configurações de aplicativos padrão não foram abertas."
+}

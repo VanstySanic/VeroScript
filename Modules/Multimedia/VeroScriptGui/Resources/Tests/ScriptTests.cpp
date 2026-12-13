@@ -1476,7 +1476,7 @@ public:
     ~ScalarCachePayload()
     {
         scalarCacheReleases++;
-        try { scalarCacheRead=scalarCache.Read(99,false,ref scalarCacheObserved); }
+        try { scalarCacheRead=scalarCache.Read(99,false,&scalarCacheObserved); }
         catch(string failure) { scalarCacheFailure=failure; }
         scalarCache.Reset();
     }
@@ -1552,34 +1552,34 @@ void CheckCompoundNativeCache()
     cache.Set(source);
     VS::Gui::Length output=VS::Gui::Length(99);
     bool uninitialized=false;
-    try { cache.Read(epoch,false,ref output); } catch(string failure) { uninitialized=true; }
+    try { cache.Read(epoch,false,&output); } catch(string failure) { uninitialized=true; }
     assert(uninitialized && reads==0,"unsafe compound query evaluated an uninitialized getter");
-    assert(!cache.Read(epoch,true,ref output) && output==VS::Gui::Length(99) && reads==1,
+    assert(!cache.Read(epoch,true,&output) && output==VS::Gui::Length(99) && reads==1,
         "an empty compound getter changed its reference output");
     cache.Remember(VS::Gui::Length(17));
-    assert(!cache.Read(epoch,false).has_value() && !cache.Read(epoch,true,ref output) && reads==1,
+    assert(!cache.Read(epoch,false).has_value() && !cache.Read(epoch,true,&output) && reads==1,
         "fallback publication replaced an empty snapshot or evaluated it twice");
     epoch++;
-    assert(cache.Read(epoch,false,ref output) && output==VS::Gui::Length(17) && reads==1,
+    assert(cache.Read(epoch,false,&output) && output==VS::Gui::Length(17) && reads==1,
         "unsafe compound query lost its committed fallback");
     available=true;
-    assert(cache.Read(epoch,true,ref output) && output==model && reads==2,
+    assert(cache.Read(epoch,true,&output) && output==model && reads==2,
         "compound polling failed to resume");
     cache.Remember(VS::Gui::Length(23));
-    assert(cache.Read(epoch,true).get()==model && cache.Read(epoch,false,ref output) && output==model && reads==2,
+    assert(cache.Read(epoch,true).get()==model && cache.Read(epoch,false,&output) && output==model && reads==2,
         "compound reference and optional queries disagreed on a snapshot");
     epoch++;
     assert(cache.Read(epoch,false).get()==VS::Gui::Length(23) && reads==2,
         "the committed compound value was confused with its previous snapshot");
     fail=true;
     bool failed=false;
-    try { cache.Read(epoch,true,ref output); } catch(string failure) { failed=true; }
+    try { cache.Read(epoch,true,&output); } catch(string failure) { failed=true; }
     fail=false;
-    assert(failed && cache.Read(epoch,true,ref output) && reads==4 && output==model,
+    assert(failed && cache.Read(epoch,true,&output) && reads==4 && output==model,
         "failed compound evaluation was committed or could not be retried");
     cache.Reset();source.reset();
     output=VS::Gui::Length(77);
-    assert(!cache.Read(epoch,true,ref output) && output==VS::Gui::Length(77),
+    assert(!cache.Read(epoch,true,&output) && output==VS::Gui::Length(77),
         "reset compound cache changed its reference output");
 }
 VS::Gui::Internal::NativeValueAttributeCache<VS::Gui::Length> recursiveCompoundCache=VS::Gui::Internal::NativeValueAttributeCache<VS::Gui::Length>();
@@ -1589,7 +1589,7 @@ void PrepareCompoundCacheRecursion()
     source.bind([]()->VS::Gui::Length
     {
         VS::Gui::Length output=VS::Gui::Length();
-        recursiveCompoundCache.Read(101,true,ref output);
+        recursiveCompoundCache.Read(101,true,&output);
         return output;
     });
     recursiveCompoundCache.Set(source);
@@ -1599,7 +1599,7 @@ void RecoverCompoundCacheRecursion()
 {
     recursiveCompoundCache.Set(std::attribute<VS::Gui::Length>(VS::Gui::Length(47)));
     VS::Gui::Length output=VS::Gui::Length();
-    assert(recursiveCompoundCache.Read(102,true,ref output) && output==VS::Gui::Length(47),
+    assert(recursiveCompoundCache.Read(102,true,&output) && output==VS::Gui::Length(47),
         "recursive compound evaluation leaked its guard");
     recursiveCompoundCache.Reset();
 }
@@ -1625,7 +1625,7 @@ void CheckNativeCachePublication()
     assert(scalarCacheRead && scalarCacheObserved==0.25,
         "reentrant cache value: "+to_string(scalarCacheObserved));
     double value=0;
-    assert(scalarCacheReleases==1 && !scalarCache.IsSet() && !scalarCache.Read(1,true,ref value),
+    assert(scalarCacheReleases==1 && !scalarCache.IsSet() && !scalarCache.Read(1,true,&value),
         "replacement overwrote a reentrant scalar-cache reset");
 }
 VS::Gui::Widget root=nullptr;
@@ -2299,7 +2299,7 @@ void CheckNavigationProjection()
     assert(combo.GetText() == "Updated" && combo.GetActualSelectedKey() == "one" && combo.IsSelectedKeyBound(),
         "combo did not restore the bound selection after a candidate");
     string missing = "unchanged";
-    assert(!combo.GetList().VsguiTryGetItemText("missing", ref missing) && missing == "unchanged", "declined label read changed its output");
+    assert(!combo.GetList().VsguiTryGetItemText("missing", &missing) && missing == "unchanged", "declined label read changed its output");
     array<string> replacementLabels = {"Other"};
     combo.GetList().SetItems(replacementLabels); combo.Synchronize();
     assert(combo.GetText() == "Choose", "removed combo item did not restore its placeholder");
@@ -3028,6 +3028,255 @@ VS::Gui::__NativeWidget CreateRoot()
 		CollectMarkupScripts();
 		std::cout << "GUI inline: instances collected" << std::endl;
 	}
+
+	void CheckControlRegressions()
+	{
+		struct FHost final : IEngineHost
+		{
+			void OnPrintLine(std::string_view) override {}
+			void OnDiagnosticLine(std::string_view Text) override
+			{
+				std::cerr << Text << '\n';
+			}
+		} Host;
+		VeroScriptSession Session(Host);
+		VeroScript::Test::Configure(Session);
+		FScriptServices Services;
+		Services.CreateContext = [](const auto&, const auto& Viewport, auto& Error)
+		{
+			return FContext::Create(std::make_unique<FBackend>(), Viewport, Error);
+		};
+		Services.IsCurrentProgram = [&](const auto& Program, auto Generation)
+		{
+			const auto Current = Session.GetDebugProgram();
+			return Current.Generation == Generation && Current.Owner.lock() == Program.lock();
+		};
+		Services.Invoke = [&](auto Function, auto& Arguments, auto& Out, auto& Error)
+		{
+			const auto Result = Session.CallFunction(Function, Arguments, &Out);
+			Error = Result.Error.Message;
+			return Result.bSuccess;
+		};
+		std::string Error;
+		FEngineConfig Config;
+		VeroScript::Test::Configure(Config);
+		Config.StdlibSearchPaths.push_back(VEROSCRIPT_GUI_STDLIB);
+		Require(RegisterScriptBindings(Session.GetBindingRegistry(), std::move(Services), Error) &&
+		        ConfigureGuiScriptEngine(Config, Error),
+		    Error);
+		Session.ApplyConfig(Config);
+		const auto Loaded = Session.LoadSource(R"vs(
+using namespace VS::Gui;
+
+int gVirtualCalls = 0;
+int gFactoryTag = 1;
+array<string> gVirtualKeys = {"a"};
+array<string> GetVirtualKeys() { gVirtualCalls++; return gVirtualKeys; }
+CollectionItem MakeVirtualItem(string key, CollectionItem previous)
+{
+    ListItem row = ListItem::Create();
+    row.SetText(to_string(gFactoryTag) + ":" + key);
+    return row;
+}
+
+int gPrimaryEvents = 0;
+int gKeysEvents = 0;
+string gLastPrimary = "";
+array<string> gLastKeys = array<string>();
+array<string> gBoundModel = {"b"};
+
+void ResetEvents()
+{
+    gPrimaryEvents = 0;
+    gKeysEvents = 0;
+    gLastPrimary = "";
+    gLastKeys = array<string>();
+}
+
+void Observe(ListView list)
+{
+    list.AddSelectionChanged([](ListView source, string value) -> void {
+        gPrimaryEvents++;
+        gLastPrimary = value;
+    });
+    list.AddSelectedKeysChanged([](ListView source, array<string> value) -> void {
+        gKeysEvents++;
+        gLastKeys = value;
+    });
+}
+
+TableView MakeTable()
+{
+    TableView t = TableView::Create();
+    TableColumn col = TableColumn::Create().Key("name").Text("Name").ColumnWidth(150);
+    array<TableColumn> cols = {col};
+    t.SetColumns(cols);
+    t.Initialize();
+    return t;
+}
+
+int gComboVisCalls = 0;
+
+int RunAll()
+{
+    // GUI-01: ListView.BindVirtualData retains binding across first bind and rebinds height/overscan/factory.
+    ListView vlist = ListView::Create();
+    vlist.BindVirtualData(GetVirtualKeys, 28.0, 2, MakeVirtualItem);
+    assert(gVirtualCalls == 1 && vlist.GetItemCount() == 1, "GUI-01 initial bind");
+    gVirtualKeys.push("b");
+    vlist.VsguiSyncBoundVirtualData();
+    assert(gVirtualCalls == 2 && vlist.GetItemCount() == 2, "GUI-01 first sync");
+    gFactoryTag = 2;
+    vlist.BindVirtualData(GetVirtualKeys, 44.0, 5, MakeVirtualItem);
+    assert(vlist.GetVirtualOverscan() == 5, "GUI-01 rebind overscan");
+    assert(vlist.GetVirtualTotalHeight() == 88.0, "GUI-01 rebind total height");
+    int beforeClearCalls = gVirtualCalls;
+    vlist.ClearVirtualSource();
+    vlist.VsguiSyncBoundVirtualData();
+    assert(gVirtualCalls == beforeClearCalls && vlist.GetItemCount() == 0, "GUI-01 explicit clear unbinds");
+    vlist.BindVirtualData(GetVirtualKeys, 28.0, 2, MakeVirtualItem);
+    int beforeDisposeCalls = gVirtualCalls;
+    vlist.Dispose();
+    vlist.VsguiSyncBoundVirtualData();
+    assert(gVirtualCalls == beforeDisposeCalls, "GUI-01 disposed view ignores sync");
+
+    // GUI-02: Multi-select state and notifications (unbound, disabled/dup/invalid, and bound).
+    ListItem disabledItem = ListItem::Create().Key("c");
+    disabledItem.SetEnabled(false);
+    ListView mlist = ListView::Create().SelectionMode("multiple")[{
+        ListItem::Create().Key("a"),
+        ListItem::Create().Key("b"),
+        disabledItem
+    }];
+    mlist.Initialize();
+    Observe(mlist);
+    ResetEvents();
+    array<string> pickDup = {"b", "b", "c", "missing"};
+    mlist.SelectKeys(pickDup);
+    assert(mlist.GetActualSelectedKey() == "b" && len(mlist.GetActualSelectedKeys()) == 1, "GUI-02 pickB state");
+    assert(mlist.IsKeySelected("b") && !mlist.IsKeySelected("a") && !mlist.IsKeySelected("c"), "GUI-02 pickB flags");
+    assert(gPrimaryEvents == 1 && gKeysEvents == 1, "GUI-02 pickB events");
+    ResetEvents();
+    array<string> pickB = {"b"};
+    mlist.SelectKeys(pickB);
+    assert(gPrimaryEvents == 0 && gKeysEvents == 0, "GUI-02 repeatB emits no events");
+    ResetEvents();
+    mlist.SelectAll();
+    assert(mlist.GetActualSelectedKey() == "a" && len(mlist.GetActualSelectedKeys()) == 2, "GUI-02 selectAll state");
+    assert(mlist.IsKeySelected("a") && mlist.IsKeySelected("b") && !mlist.IsKeySelected("c"), "GUI-02 selectAll flags");
+    assert(gPrimaryEvents == 1 && gKeysEvents == 1, "GUI-02 selectAll events");
+    ResetEvents();
+    mlist.SelectAll();
+    assert(gPrimaryEvents == 0 && gKeysEvents == 0, "GUI-02 repeatAll emits no events");
+    ResetEvents();
+    mlist.ClearSelection();
+    assert(mlist.GetActualSelectedKey() == "" && len(mlist.GetActualSelectedKeys()) == 0, "GUI-02 clear state");
+    assert(gPrimaryEvents == 1 && gKeysEvents == 1, "GUI-02 clear events");
+    ResetEvents();
+    mlist.ClearSelection();
+    assert(gPrimaryEvents == 0 && gKeysEvents == 0, "GUI-02 repeatClear emits no events");
+    ResetEvents();
+    mlist.Select("b");
+    assert(mlist.GetActualSelectedKey() == "b" && gPrimaryEvents == 1 && gKeysEvents == 1, "GUI-02 selectB");
+
+    std::attribute<array<string>> binding = std::attribute<array<string>>();
+    binding.bind([]() -> array<string> { return gBoundModel; });
+    ListView blist = ListView::Create().SelectionMode("multiple").SelectedKeys(binding)[{
+        ListItem::Create().Key("a"),
+        ListItem::Create().Key("b")
+    }];
+    blist.Initialize();
+    Observe(blist);
+    assert(blist.GetActualSelectedKey() == "b" && blist.IsKeySelected("b") && !blist.IsKeySelected("a"), "GUI-02 bound initial");
+    ResetEvents();
+    blist.SelectAll();
+    assert(blist.GetActualSelectedKey() == "b" && blist.IsKeySelected("b") && !blist.IsKeySelected("a"), "GUI-02 boundAll preserves model");
+    assert(gPrimaryEvents == 1 && gKeysEvents == 1 && gLastPrimary == "a" && len(gLastKeys) == 2, "GUI-02 boundAll reports candidate");
+    ResetEvents();
+    blist.VsguiSynchronizeControl();
+    assert(blist.GetActualSelectedKey() == "b" && gPrimaryEvents == 0 && gKeysEvents == 0, "GUI-02 boundSync stable");
+    ResetEvents();
+    array<string> pickA = {"a"};
+    blist.SelectKeys(pickA);
+    assert(blist.GetActualSelectedKey() == "b" && blist.IsKeySelected("b") && !blist.IsKeySelected("a"), "GUI-02 boundA preserves model");
+    assert(gPrimaryEvents == 1 && gKeysEvents == 1 && gLastPrimary == "a", "GUI-02 boundA reports candidate");
+    ResetEvents();
+    blist.ClearSelection();
+    assert(blist.GetActualSelectedKey() == "b" && blist.IsKeySelected("b"), "GUI-02 boundClear preserves model");
+    assert(gPrimaryEvents == 1 && gKeysEvents == 1 && gLastPrimary == "", "GUI-02 boundClear reports candidate");
+
+    // GUI-03: TableView SetRows / SetVirtualRows refresh backups and filter against current data only.
+    array<string> rA = {"Old-A"};
+    array<string> rB = {"Old-B"};
+    array<string> rX = {"New-X"};
+    array<string> rY = {"New-Y"};
+    array<string> rZ = {"New-Z"};
+    array<array<string>> first = {rA, rB};
+    array<array<string>> second = {rX, rY, rZ};
+    TableView vt = MakeTable();
+    vt.SetVirtualRows(first);
+    vt.SetFilterText("Old-A");
+    assert(vt.GetFilteredRowCount() == 1, "GUI-03 virtual first filter");
+    vt.ClearFilter();
+    vt.SetVirtualRows(second);
+    assert(vt.GetFilteredRowCount() == 3, "GUI-03 virtual new");
+    vt.SetFilterText("New-Z");
+    assert(vt.GetFilteredRowCount() == 1, "GUI-03 virtual find New-Z");
+    vt.ClearFilter();
+    assert(vt.GetFilteredRowCount() == 3, "GUI-03 virtual cleared");
+
+    TableView at = MakeTable();
+    at.SetRows(first);
+    at.SetFilterText("Old-A");
+    assert(at.GetFilteredRowCount() == 1, "GUI-03 authored first filter");
+    at.SetRows(second);
+    assert(at.GetFilteredRowCount() == 0, "GUI-03 authored replaced while filtered");
+    at.ClearFilter();
+    assert(at.GetFilteredRowCount() == 3, "GUI-03 authored cleared count");
+    assert(at.GetCellText("0", "name") == "New-X", "GUI-03 authored cleared has New-X not Old-A");
+
+    // GUI-04: ComboBox preserves item visibility and visibility bindings when non-searchable and during filtering.
+    ListItem cItem = ListItem::Create().Key("choice").Text("Choice");
+    ListItem vItem = ListItem::Create().Key("visible").Text("Visible");
+    ComboBox box = ComboBox::Create()[{cItem, vItem}];
+    box.Initialize();
+    cItem.SetVisibility(Visibility::Collapsed);
+    box.Synchronize();
+    assert(cItem.GetVisibility() == Visibility::Collapsed, "GUI-04 local collapsed preserved");
+    std::attribute<Visibility> visAttr = std::attribute<Visibility>();
+    visAttr.bind([]() -> Visibility { gComboVisCalls++; return Visibility::Collapsed; });
+    cItem.SetVisibility(visAttr);
+    cItem.Synchronize();
+    assert(cItem.GetVisibility() == Visibility::Collapsed && gComboVisCalls == 1, "GUI-04 bound before");
+    box.Synchronize();
+    assert(cItem.GetVisibility() == Visibility::Collapsed, "GUI-04 bound preserved after box sync");
+    gComboVisCalls = 0;
+    cItem.Synchronize();
+    assert(cItem.GetVisibility() == Visibility::Collapsed && gComboVisCalls == 1, "GUI-04 binding still active");
+
+    // Searchable filter overlays content visibility without breaking item Visibility or bindings.
+    box.SetSearchable(true);
+    box.SetSearchText("Choice");
+    box.Synchronize();
+    assert(cItem.GetVisibility() == Visibility::Collapsed, "GUI-04 searchable filter preserves collapsed visibility");
+    assert(box.GetVisibleMatchCount() == 0, "GUI-04 collapsed match excluded from visible match count");
+    assert(vItem.GetVisibility() == Visibility::Visible, "GUI-04 non-matching item keeps Visibility::Visible");
+    assert(!vItem.__GetNativeHandle().IsContentVisible(), "GUI-04 non-matching item hidden via content-visible");
+    box.SetSearchable(false);
+    box.Synchronize();
+    assert(cItem.GetVisibility() == Visibility::Collapsed, "GUI-04 disabling search keeps collapsed item collapsed");
+    assert(vItem.__GetNativeHandle().IsContentVisible(), "GUI-04 disabling search restores content-visible");
+    gComboVisCalls = 0;
+    cItem.Synchronize();
+    assert(gComboVisCalls == 1, "GUI-04 binding survives searchable filter roundtrip");
+    return 0;
+}
+)vs",
+		    "gui-control-regressions.vs");
+		Require(Loaded.bSuccess, Loaded.Error.Message);
+		const auto RunResult = Session.CallFunction("RunAll", {});
+		Require(RunResult.bSuccess, RunResult.Error.Message);
+	}
 } // namespace
 
 int main(int Argc, char** Argv)
@@ -3114,6 +3363,10 @@ int main(int Argc, char** Argv)
 		Run("Inline", [&]
 		{
 			CheckInline(Factory);
+		});
+		Run("ControlRegressions", []
+		{
+			CheckControlRegressions();
 		});
 		Require(bMatched, "unknown GUI script scenario: " + Scenario);
 		std::cout << "GUI VS script generation, bindings and events passed\n";

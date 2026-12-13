@@ -354,32 +354,28 @@ namespace VS::Gui
 				}
 				array<string> logical = VsguiCollectLogicalKeys();
 				array<string> blocked = VsguiCollectNonSelectableKeys();
+				map<string, bool> logicalSet = map<string, bool>();
+				for (string k : logical)
+				{
+					logicalSet[k] = true;
+				}
+				map<string, bool> blockedSet = map<string, bool>();
+				for (string b : blocked)
+				{
+					blockedSet[b] = true;
+				}
+				map<string, bool> seen = map<string, bool>();
 				array<string> filtered = array<string>();
 				for (string k : nextKeys)
 				{
-					if (VsguiHasItemKey(k))
+					if (k != "" && logicalSet.has(k) && !blockedSet.has(k) && !seen.has(k))
 					{
+						seen[k] = true;
 						filtered.push(k);
 					}
 				}
 				string primary = len(filtered) > 0 ? filtered[0] : "";
-				if (!IsSelectedKeysBound())
-				{
-					SetSelectedKeys(filtered);
-				}
-				if (!IsSelectedKeyBound())
-				{
-					SetSelectedKey(primary);
-				}
-				this.__GetNativeHandle().CommitSelection(filtered, primary, primary);
-				this.__GetNativeHandle().ReconcileSelection(logical, blocked);
-				VsguiSyncMultiSelectionVisuals();
-				VsguiSelectedKeysChanged(GetActualSelectedKeys());
-				if (actualKey != primary)
-				{
-					actualKey = this.__GetNativeHandle().GetPrimarySelectedKey();
-					VsguiSelectionChanged(actualKey);
-				}
+				VsguiCommitOrRequestMultiSelection(filtered, primary, primary);
 			}
 			@ GuiMethod void ToggleSelection(string key)
 			{
@@ -415,26 +411,7 @@ namespace VS::Gui
 					return;
 				}
 				array<string> empty = array<string>();
-				if (!IsSelectedKeysBound())
-				{
-					SetSelectedKeys(empty);
-				}
-				if (!IsSelectedKeyBound())
-				{
-					SetSelectedKey("");
-				}
-				bool hadAny = this.__GetNativeHandle().GetSelectedKeyCount() > 0;
-				string prevPrimary = actualKey;
-				this.__GetNativeHandle().CommitSelection(empty, "", "");
-				VsguiSyncMultiSelectionVisuals();
-				if (hadAny)
-				{
-					VsguiSelectedKeysChanged(empty);
-				}
-				if (prevPrimary != "")
-				{
-					VsguiSelectionChanged("");
-				}
+				VsguiCommitOrRequestMultiSelection(empty, "", "");
 			}
 			@ GuiMethod void SelectAll()
 			{
@@ -457,26 +434,7 @@ namespace VS::Gui
 				}
 				string primary = len(allSelectable) > 0 ? allSelectable[0] : "";
 				string last = len(allSelectable) > 0 ? allSelectable[len(allSelectable) - 1] : "";
-				bool changed = !VsguiArraysEqual(allSelectable, GetActualSelectedKeys());
-				if (!IsSelectedKeysBound())
-				{
-					SetSelectedKeys(allSelectable);
-					this.__GetNativeHandle().CommitSelection(allSelectable, last, primary);
-					VsguiSyncMultiSelectionVisuals();
-				}
-				if (!IsSelectedKeyBound())
-				{
-					SetSelectedKey(primary);
-				}
-				if (changed)
-				{
-					VsguiSelectedKeysChanged(allSelectable);
-					if (actualKey != primary)
-					{
-						actualKey = primary;
-						VsguiSelectionChanged(primary);
-					}
-				}
+				VsguiCommitOrRequestMultiSelection(allSelectable, last, primary);
 			}
 			@ GuiMethod int64 GetItemCount() const
 			{
@@ -495,7 +453,7 @@ namespace VS::Gui
 				VsguiSetVirtualSource(source, rowHeight, factory, overscan, false);
 			}
 		protected:
-			void VsguiSetVirtualSource(array<string> source, double rowHeight, fn(string, CollectionItem) -> CollectionItem factory, int64 overscan, bool builtin)
+			void VsguiSetVirtualSource(array<string> source, double rowHeight, fn(string, CollectionItem) -> CollectionItem factory, int64 overscan, bool builtin, bool preserveVirtualBinding = false)
 			{
 				assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
 				assert(VsguiSupportsVirtualRows(), "This control does not support a virtual row source");
@@ -524,7 +482,7 @@ namespace VS::Gui
 					}
 				});
 				string previousKey = GetSelectedKey();
-				if (!VsguiClearSourceForReplacement())
+				if (!VsguiClearSourceForReplacement(preserveVirtualBinding))
 				{
 					next.Dispose();
 					return;
@@ -574,15 +532,24 @@ namespace VS::Gui
 				boundVirtualFactory = optional<fn(string, CollectionItem) -> CollectionItem>(factory);
 				boundVirtualRowHeight = rowHeight;
 				boundVirtualOverscan = overscan;
+				boundVirtualSourceDirty = true;
 				VsguiSyncBoundVirtualData();
 			}
 			void VsguiSyncBoundVirtualData()
 			{
 				if (!boundVirtualKeysGetter.has_value() || !boundVirtualFactory.has_value() || IsDisposed() || VsguiApplyingVirtualRows()) return;
-				array<string> nextKeys = boundVirtualKeysGetter.get()();
-				if (virtualRows == nullptr)
+				int64 revision = virtualSourceRevision;
+				fn() -> array<string> getter = boundVirtualKeysGetter.get();
+				fn(string, CollectionItem) -> CollectionItem factory = boundVirtualFactory.get();
+				double rowHeight = boundVirtualRowHeight;
+				int64 overscan = boundVirtualOverscan;
+				bool rebuild = boundVirtualSourceDirty || virtualRows == nullptr;
+				array<string> nextKeys = getter();
+				if (IsDisposed() || virtualSourceRevision != revision || !boundVirtualKeysGetter.has_value() || !boundVirtualFactory.has_value()) return;
+				if (rebuild)
 				{
-					VsguiSetVirtualSource(nextKeys, boundVirtualRowHeight, boundVirtualFactory.get(), boundVirtualOverscan, false);
+					boundVirtualSourceDirty = false;
+					VsguiSetVirtualSource(nextKeys, rowHeight, factory, overscan, false, true);
 				}
 				else if (!VsguiArraysEqual(virtualRows.GetKeys(), nextKeys))
 				{
@@ -597,19 +564,8 @@ namespace VS::Gui
 				assert(!VsguiApplyingVirtualRows(), "A virtual source cannot be cleared during realization");
 				boundVirtualKeysGetter = optional<fn() -> array<string>>();
 				boundVirtualFactory = optional<fn(string, CollectionItem) -> CollectionItem>();
-				virtualSourceRevision++;
-				if (virtualRows == nullptr) return;
-				VS::Gui::Internal::VirtualRows previous = virtualRows;
-				virtualRows = nullptr;
-				VsguiRemoveRetainedBindings(previous);
-				try
-				{
-					content.SetChildren(array<Widget>());
-				}
-				finally
-				{
-					previous.Dispose();
-				}
+				boundVirtualSourceDirty = false;
+				VsguiDisposeVirtualRows();
 			}
 			@ GuiMethod void RefreshVirtualItems()
 			{
@@ -807,10 +763,35 @@ namespace VS::Gui
 			}
 
 		protected:
-			bool VsguiClearSourceForReplacement()
+			void VsguiDisposeVirtualRows()
+			{
+				virtualSourceRevision++;
+				if (virtualRows == nullptr) return;
+				VS::Gui::Internal::VirtualRows previous = virtualRows;
+				virtualRows = nullptr;
+				VsguiRemoveRetainedBindings(previous);
+				try
+				{
+					content.SetChildren(array<Widget>());
+				}
+				finally
+				{
+					previous.Dispose();
+				}
+			}
+			bool VsguiClearSourceForReplacement(bool preserveVirtualBinding = false)
 			{
 				int64 revision = virtualSourceRevision + 1;
-				ClearVirtualSource();
+				if (!preserveVirtualBinding)
+				{
+					ClearVirtualSource();
+				}
+				else
+				{
+					assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+					assert(!VsguiApplyingVirtualRows(), "A virtual source cannot be cleared during realization");
+					VsguiDisposeVirtualRows();
+				}
 				// A nested replacement or even a nested clear wins over this
 				// pending operation, including authored/null-to-null changes.
 				return !IsDisposed() && virtualSourceRevision == revision;
@@ -943,6 +924,33 @@ namespace VS::Gui
 					}
 				}
 			}
+			void VsguiCommitOrRequestMultiSelection(array<string> candidate, string focusKey, string anchorKey)
+			{
+				array<string> prevKeys = GetActualSelectedKeys();
+				string prevPrimary = actualKey;
+				string candidatePrimary = len(candidate) > 0 ? candidate[0] : "";
+				bool keysChanged = !VsguiArraysEqual(prevKeys, candidate);
+				bool primaryChanged = prevPrimary != candidatePrimary;
+				if (!keysChanged && !primaryChanged) return;
+				if (!IsSelectedKeysBound())
+				{
+					this.__GetNativeHandle().CommitSelection(candidate, focusKey, anchorKey);
+					SetSelectedKeys(candidate);
+					if (!IsSelectedKeyBound())
+					{
+						SetSelectedKey(candidatePrimary);
+					}
+					VsguiSyncMultiSelectionVisuals();
+				}
+				if (keysChanged)
+				{
+					VsguiSelectedKeysChanged(candidate);
+				}
+				if (primaryChanged && !IsDisposed())
+				{
+					VsguiSelectionChanged(candidatePrimary);
+				}
+			}
 			void VsguiApplySelectionIntent(string targetKey, bool toggle, bool range)
 			{
 				array<string> logical = VsguiCollectLogicalKeys();
@@ -957,23 +965,7 @@ namespace VS::Gui
 				}
 				string candidateFocus = this.__GetNativeHandle().GetCandidateFocusedKey();
 				string candidateAnchor = this.__GetNativeHandle().GetCandidateAnchorKey();
-				string candidatePrimary = len(candidate) > 0 ? candidate[0] : "";
-				string prevPrimary = actualKey;
-				if (!IsSelectedKeysBound())
-				{
-					SetSelectedKeys(candidate);
-					this.__GetNativeHandle().CommitSelection(candidate, candidateFocus, candidateAnchor);
-					if (!IsSelectedKeyBound())
-					{
-						SetSelectedKey(candidatePrimary);
-					}
-					VsguiSyncMultiSelectionVisuals();
-				}
-				VsguiSelectedKeysChanged(candidate);
-				if (prevPrimary != candidatePrimary)
-				{
-					VsguiSelectionChanged(candidatePrimary);
-				}
+				VsguiCommitOrRequestMultiSelection(candidate, candidateFocus, candidateAnchor);
 			}
 			void OnSelectionModeChanged()
 			{
@@ -1295,6 +1287,7 @@ namespace VS::Gui
 			optional<fn(string, CollectionItem) -> CollectionItem> boundVirtualFactory = optional<fn(string, CollectionItem) -> CollectionItem>();
 			double boundVirtualRowHeight = 28.0;
 			int64 boundVirtualOverscan = 2i64;
+			bool boundVirtualSourceDirty = false;
 		};
 	}
 
@@ -1308,10 +1301,10 @@ namespace VS::Gui
 		optional<string> VsguiGetItemText(string key) const
 		{
 			string text = "";
-			if (VsguiTryGetItemText(key, ref text)) return optional<string>(text);
+			if (VsguiTryGetItemText(key, &text)) return optional<string>(text);
 			return optional<string>();
 		}
-		bool VsguiTryGetItemText(string key, ref string text) const
+		bool VsguiTryGetItemText(string key, string& text) const
 		{
 			CollectionItem item = FindItem(key);
 			if (item != nullptr)

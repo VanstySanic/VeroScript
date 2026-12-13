@@ -24,7 +24,7 @@ Core のバイトコード形式には独立したバージョンがあり、`ve
 
 ## 言語の境界
 
-現在の実装では、スクリプト ポインターのセマンティクスやスタンドアロンの C++ 概念の構文は提供されていません。可変個引数マクロの `__VA_OPT__`、ラムダ参照キャプチャ、参照の戻り、およびランタイム リフレクションはパブリック機能です。グラフィカル ユーザー インターフェイスはコア ランタイムの外部にあります。 C++ 構文が自動的に利用可能であると仮定するのではなく、実装された機能リストとバージョン ノートを信頼できるものとして扱います。
+現在の実装では、スクリプト ポインターのセマンティクスは提供されていません。後置 `requires (...)` 節、`concept` 宣言、`template<Concept T>` 略記（ドキュメント化された v1 スコープ内）、可変個引数マクロの `__VA_OPT__`、ラムダ参照キャプチャ、参照の戻り、およびランタイム リフレクションはパブリック機能です。グラフィカル ユーザー インターフェイスはコア ランタイムの外部にあります。 C++ 構文が自動的に利用可能であると仮定するのではなく、実装された機能リストとバージョン ノートを信頼できるものとして扱います。
 
 ## ホストバインディングの互換性
 
@@ -38,8 +38,8 @@ Core のバイトコード形式には独立したバージョンがあり、`ve
 
 - **外側 `.vsapp` ZIP コンテナ**: `veroscript-app.json` と `veroscript-app.files.json` で検証され、`requirements.coreVersion` の対象 Core 完全一致と依存ロック識別子を確認します。`source` エントリは対象 Core でコンパイルされ、`compiled-image`（`program/entry.bin`）は埋め込み `VSPK` イメージも検証します。
 - **埋め込み `VSPK` バイナリパッケージイメージ**: `.vslib` とコンパイル済み `.vsapp` エントリに用いる恒久固定マジック `VSPK`（`1.1`）。非互換な旧アーティファクトは読み込み前に拒否されるためソースから再ビルドしてください。
-- **管理対象 `.vsbc` 起動キャッシュ**: 恒久固定マジック `VSBC` と独立バイトコードバージョン（`0.5.1`）。古い `.vsbc` 起動キャッシュは自動的に無効化され再構築されます。
-- **ローカル `VSIC v1` ディスクインクリメンタルキャッシュ**: 任意のモジュール単位コンパイラキャッシュ（`mod_<sha256_24>.vsic`、`VEROSCRIPT_CORE_IMPLEMENTATION_ID` と SHA-256 ダイジェストで検証）。不一致・破損・警告・書き込み不可時は無音でメモリ内コンパイルへフォールバックし、`VSBC`・`VSPK`・C Interop ABI `0x102` は変更しません。
+- **管理対象 `.vsbc` 起動キャッシュ**: 恒久固定マジック `VSBC` と独立バイトコードバージョン（`0.7.1`）。古い `.vsbc` 起動キャッシュは自動的に無効化され再構築されます。
+- **ローカル `VSIC v2` ディスクインクリメンタルキャッシュ**: 任意のモジュール単位コンパイラキャッシュ（`mod_<sha256_24>.vsic`、`VEROSCRIPT_CORE_IMPLEMENTATION_ID` と SHA-256 ダイジェストで検証）。不一致・破損・警告・書き込み不可時は無音でメモリ内コンパイルへフォールバックし、`VSBC`・`VSPK`・C Interop ABI `0x102` は変更しません。
 
 <!-- docs-navigation -->
 
@@ -47,4 +47,4 @@ Core のバイトコード形式には独立したバージョンがあり、`ve
 
 [ユーザー文書](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../../en-US/language-reference/versioning.md) · [fr-FR](../../fr-FR/language-reference/versioning.md) · [ja-JP](versioning.md) · [ko-KR](../../ko-KR/language-reference/versioning.md) · [zh-CN](../../zh-CN/language-reference/versioning.md) · [zh-TW](../../zh-TW/language-reference/versioning.md)
+言語: [en-US](../../en-US/language-reference/versioning.md) · [de-DE](../../de-DE/language-reference/versioning.md) · [es-ES](../../es-ES/language-reference/versioning.md) · [fr-FR](../../fr-FR/language-reference/versioning.md) · [it-IT](../../it-IT/language-reference/versioning.md) · [ja-JP](versioning.md) · [ko-KR](../../ko-KR/language-reference/versioning.md) · [pt-BR](../../pt-BR/language-reference/versioning.md) · [ru-RU](../../ru-RU/language-reference/versioning.md) · [zh-CN](../../zh-CN/language-reference/versioning.md) · [zh-TW](../../zh-TW/language-reference/versioning.md)

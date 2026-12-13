@@ -575,6 +575,22 @@ namespace VeroScript
 				return CopyVisible(It->second);
 			}
 			if (const auto* Key = std::get_if<FObjectHandle>(&Index);
+			    Key && IsScriptStructKeyType((*MapHandle)->KeyTypeName))
+			{
+				const FMapHandle MapCopy = *MapHandle;
+				std::shared_ptr<FScriptStructMapEntry> Match;
+				if (!StructMapFind(*MapCopy, *Key, Match, {}))
+				{
+					return false;
+				}
+				if (!Match || !Match->ValueCell)
+				{
+					ReportError("map key not found");
+					return false;
+				}
+				return CopyVisible(Match->ValueCell->Value);
+			}
+			if (const auto* Key = std::get_if<FObjectHandle>(&Index);
 			    Key && ScriptKeyMatchesType(*Key, (*MapHandle)->KeyTypeName))
 			{
 				const auto* Found = VmDetail::FindScriptMapValue(**MapHandle, *Key);
@@ -713,6 +729,22 @@ namespace VeroScript
 					return false;
 				}
 				return CopyVisible(It->second);
+			}
+			if (const auto* Key = std::get_if<FObjectHandle>(&Index);
+			    Key && IsScriptStructKeyType((*OrderedMapHandle)->KeyTypeName))
+			{
+				const FOrderedMapHandle MapCopy = *OrderedMapHandle;
+				std::shared_ptr<FScriptStructMapEntry> Match;
+				if (!StructOrderedMapFind(*MapCopy, *Key, Match, {}))
+				{
+					return false;
+				}
+				if (!Match || !Match->ValueCell)
+				{
+					ReportError("ordered_map key not found");
+					return false;
+				}
+				return CopyVisible(Match->ValueCell->Value);
 			}
 			if (const auto* Key = std::get_if<FObjectHandle>(&Index);
 			    Key && ScriptKeyMatchesType(*Key, (*OrderedMapHandle)->KeyTypeName))
@@ -923,7 +955,7 @@ namespace VeroScript
 			return false;
 		}
 		FMap& Map = **Handle;
-		if (Map.ScalarEntries.index() != 0 || !Map.IntEntries.empty() || !Map.UIntEntries.empty() || !Map.Int64Entries.empty() || !Map.UInt64Entries.empty() || !Map.StrEntries.empty() || !Map.WStrEntries.empty() || !Map.EnumEntries.empty() || !Map.HostEntries.empty())
+		if (Map.ScalarEntries.index() != 0 || !Map.IntEntries.empty() || !Map.UIntEntries.empty() || !Map.Int64Entries.empty() || !Map.UInt64Entries.empty() || !Map.StrEntries.empty() || !Map.WStrEntries.empty() || !Map.EnumEntries.empty() || !Map.HostEntries.empty() || Map.ObjectEntries || Map.StructEntries)
 		{
 			return false;
 		}
@@ -1010,7 +1042,7 @@ namespace VeroScript
 			return false;
 		}
 		FSet& Set = **Handle;
-		if (Set.ScalarElements.index() != 0 || !Set.IntElements.empty() || !Set.UIntElements.empty() || !Set.Int64Elements.empty() || !Set.UInt64Elements.empty() || !Set.StrElements.empty() || !Set.WStrElements.empty() || !Set.EnumElements.empty() || !Set.HostElements.empty())
+		if (Set.ScalarElements.index() != 0 || !Set.IntElements.empty() || !Set.UIntElements.empty() || !Set.Int64Elements.empty() || !Set.UInt64Elements.empty() || !Set.StrElements.empty() || !Set.WStrElements.empty() || !Set.EnumElements.empty() || !Set.HostElements.empty() || Set.ObjectElements || Set.StructElements)
 		{
 			return false;
 		}
@@ -1471,6 +1503,17 @@ namespace VeroScript
 				return true;
 			}
 			if (const auto* Key = std::get_if<FObjectHandle>(&Index);
+			    Key && IsScriptStructKeyType((*MapHandle)->KeyTypeName))
+			{
+				const FMapHandle MapCopy = *MapHandle;
+				if (!StructMapSet(*MapCopy, *Key, Value, true, {}))
+				{
+					return false;
+				}
+				OutContainer = std::move(Container);
+				return true;
+			}
+			if (const auto* Key = std::get_if<FObjectHandle>(&Index);
 			    Key && ScriptKeyMatchesType(*Key, (*MapHandle)->KeyTypeName))
 			{
 				if (!VmDetail::AssignMapEntry((*MapHandle)->ObjectEntries.emplace(), *Key, AssignEntryValue)) return false;
@@ -1613,6 +1656,17 @@ namespace VeroScript
 			    Key && Key->TypeName == Runtime::EnumValueTypeName(*ActiveModule, (*OrderedMapHandle)->KeyTypeName))
 			{
 				if (!VmDetail::AssignMapEntry((*OrderedMapHandle)->EnumEntries, *Key, AssignEntryValue, &(*OrderedMapHandle)->EnumKeyOrder))
+				{
+					return false;
+				}
+				OutContainer = std::move(Container);
+				return true;
+			}
+			if (const auto* Key = std::get_if<FObjectHandle>(&Index);
+			    Key && IsScriptStructKeyType((*OrderedMapHandle)->KeyTypeName))
+			{
+				const FOrderedMapHandle MapCopy = *OrderedMapHandle;
+				if (!StructOrderedMapSet(*MapCopy, *Key, Value, true, {}))
 				{
 					return false;
 				}

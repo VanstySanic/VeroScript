@@ -145,7 +145,7 @@
 
 		struct FGenericTypeParameterToken
 		{
-			std::string Name, ValueType;
+			std::string Name, ValueType, ConceptConstraint;
 			bool bValue = false;
 			std::uint32_t DefinitionLine = 1;
 			std::uint32_t DefinitionColumn = 1;
@@ -154,11 +154,59 @@
 		using FGenericTypeParameterMap =
 		    std::unordered_map<std::string, FGenericTypeParameterToken>;
 
+		bool IsKnownConceptLeadName(
+		    const std::vector<FDocumentSymbol>* Symbols,
+		    const std::string_view NormalizedLead)
+		{
+			if (!Symbols || NormalizedLead.empty())
+			{
+				return false;
+			}
+			bool bLeafConcept = false;
+			bool bLeafValueType = false;
+			const bool bQualified = NormalizedLead.find('.') != std::string_view::npos;
+			for (const FDocumentSymbol& Symbol : *Symbols)
+			{
+				const std::string Stem = StripGenericArgs(Symbol.Name);
+				if (Symbol.Kind == EDocumentSymbolKind::Concept)
+				{
+					if (Stem == NormalizedLead)
+					{
+						return true;
+					}
+					if (!bQualified)
+					{
+						const std::size_t Dot = Stem.rfind('.');
+						const std::string_view Leaf = Dot == std::string::npos
+						    ? std::string_view(Stem)
+						    : std::string_view(Stem).substr(Dot + 1);
+						if (Leaf == NormalizedLead)
+						{
+							bLeafConcept = true;
+						}
+					}
+				}
+				else if (!bQualified && (Symbol.Kind == EDocumentSymbolKind::Enum || Symbol.Kind == EDocumentSymbolKind::TypeAlias))
+				{
+					const std::size_t Dot = Stem.rfind('.');
+					const std::string_view Leaf = Dot == std::string::npos
+					    ? std::string_view(Stem)
+					    : std::string_view(Stem).substr(Dot + 1);
+					if (Leaf == NormalizedLead)
+					{
+						bLeafValueType = true;
+					}
+				}
+			}
+			return bLeafConcept && !bLeafValueType;
+		}
+
 		bool ParseGenericTypeParameterList(
 		    const std::vector<FToken>& Tokens,
 		    const std::size_t OpenIndex,
 		    std::size_t& OutCloseIndex,
-		    FGenericTypeParameterMap& OutParameters)
+		    FGenericTypeParameterMap& OutParameters,
+		    const std::vector<FDocumentSymbol>* Symbols = nullptr)
 		{
 			if (OpenIndex >= Tokens.size() || Tokens[OpenIndex].Kind != ETokenKind::Symbol || Tokens[OpenIndex].Lexeme != "<")
 			{
@@ -192,16 +240,40 @@
 				Parameter.Name = std::string(Tokens[NameIndex].Lexeme);
 				Parameter.DefinitionLine = Tokens[NameIndex].Location.Line;
 				Parameter.DefinitionColumn = Tokens[NameIndex].Location.Column;
-				Parameter.bValue = NameIndex != HeadStart && Tokens[HeadStart].Lexeme != "typename" && Tokens[HeadStart].Lexeme != "class";
-				if (Parameter.bValue)
+				const bool bHasLead = NameIndex != HeadStart && Tokens[HeadStart].Lexeme != "typename" && Tokens[HeadStart].Lexeme != "class";
+				if (bHasLead)
 				{
+					std::string DisplayLead;
+					std::string NormalizedLead;
 					for (std::size_t Index = HeadStart; Index < NameIndex; ++Index)
 					{
-						if (!Parameter.ValueType.empty())
+						const auto Lex = Tokens[Index].Lexeme;
+						if (!DisplayLead.empty() && Lex != "::" && DisplayLead.back() != ':')
 						{
-							Parameter.ValueType += ' ';
+							DisplayLead += ' ';
 						}
-						Parameter.ValueType += Tokens[Index].Lexeme;
+						DisplayLead += Lex;
+						if (Lex == "::")
+						{
+							if (!NormalizedLead.empty())
+							{
+								NormalizedLead += '.';
+							}
+						}
+						else if (Tokens[Index].Kind == ETokenKind::Identifier || Tokens[Index].Kind == ETokenKind::Keyword)
+						{
+							NormalizedLead += Lex;
+						}
+					}
+					if (IsKnownConceptLeadName(Symbols, NormalizedLead))
+					{
+						Parameter.bValue = false;
+						Parameter.ConceptConstraint = std::move(DisplayLead);
+					}
+					else
+					{
+						Parameter.bValue = true;
+						Parameter.ValueType = std::move(DisplayLead);
 					}
 				}
 				HasHead = true;
@@ -275,6 +347,7 @@
 			std::size_t EndIndex = CloseIndex;
 			int ParenDepth = 0;
 			int AngleDepth = 0;
+			bool bSawTopLevelEquals = false;
 			for (std::size_t Index = CloseIndex + 1; Index < Tokens.size(); ++Index)
 			{
 				const FToken& Token = Tokens[Index];
@@ -294,6 +367,10 @@
 				{
 					AngleDepth = std::max(0, AngleDepth - 1);
 				}
+				else if (ParenDepth == 0 && AngleDepth == 0 && Token.Kind == ETokenKind::Symbol && Token.Lexeme == "=")
+				{
+					bSawTopLevelEquals = true;
+				}
 				else if (ParenDepth == 0 && AngleDepth == 0 && Token.Kind == ETokenKind::Symbol && Token.Lexeme == ";")
 				{
 					return Index;
@@ -311,10 +388,19 @@
 						}
 						else if (Tokens[BodyIndex].Kind == ETokenKind::Symbol && Tokens[BodyIndex].Lexeme == "}" && --BraceDepth == 0)
 						{
-							return BodyIndex;
+							if (!bSawTopLevelEquals)
+							{
+								return BodyIndex;
+							}
+							Index = BodyIndex;
+							EndIndex = BodyIndex;
+							break;
 						}
 					}
-					return EndIndex;
+					if (!bSawTopLevelEquals)
+					{
+						return EndIndex;
+					}
 				}
 			}
 			return EndIndex;
@@ -348,7 +434,7 @@
 		    const std::size_t CloseIndex,
 		    std::size_t& OutStartIndex)
 		{
-			if (NameIndex > 0 && Tokens[NameIndex - 1].Kind == ETokenKind::Keyword && (Tokens[NameIndex - 1].Lexeme == "class" || Tokens[NameIndex - 1].Lexeme == "struct" || Tokens[NameIndex - 1].Lexeme == "interface"))
+			if (NameIndex > 0 && ((Tokens[NameIndex - 1].Kind == ETokenKind::Keyword && (Tokens[NameIndex - 1].Lexeme == "class" || Tokens[NameIndex - 1].Lexeme == "struct" || Tokens[NameIndex - 1].Lexeme == "interface")) || (Tokens[NameIndex - 1].Kind == ETokenKind::Identifier && Tokens[NameIndex - 1].Lexeme == "concept")))
 			{
 				OutStartIndex = NameIndex + 2;
 				return true;
@@ -392,7 +478,8 @@
 
 		void CollectGenericTypeParameterTokens(
 		    const std::vector<FToken>& Tokens,
-		    std::unordered_map<std::size_t, FGenericTypeParameterToken>& Out)
+		    std::unordered_map<std::size_t, FGenericTypeParameterToken>& Out,
+		    const std::vector<FDocumentSymbol>* Symbols = nullptr)
 		{
 			for (std::size_t Index = 0; Index + 1 < Tokens.size(); ++Index)
 			{
@@ -415,7 +502,7 @@
 				std::size_t CloseIndex = Tokens.size();
 				FGenericTypeParameterMap Parameters;
 				if (!ParseGenericTypeParameterList(
-				        Tokens, OpenIndex, CloseIndex, Parameters))
+				        Tokens, OpenIndex, CloseIndex, Parameters, Symbols))
 				{
 					continue;
 				}
@@ -431,6 +518,99 @@
 				    Out);
 				Index = CloseIndex;
 			}
+		}
+
+		bool ExprContainsRequiresAt(const FExpr* Expr, const FTextPosition AstPos)
+		{
+			if (!Expr)
+			{
+				return false;
+			}
+			if (Expr->Kind == EExprKind::Requires)
+			{
+				return Expr->Location.Line == AstPos.Line && Expr->Location.Column == AstPos.Column;
+			}
+			switch (Expr->Kind)
+			{
+			case EExprKind::Unary:
+				return ExprContainsRequiresAt(static_cast<const FUnaryExpr*>(Expr)->Operand.get(), AstPos);
+			case EExprKind::Binary:
+				{
+					const auto* Bin = static_cast<const FBinaryExpr*>(Expr);
+					return ExprContainsRequiresAt(Bin->Left.get(), AstPos) || ExprContainsRequiresAt(Bin->Right.get(), AstPos);
+				}
+			case EExprKind::Conditional:
+				{
+					const auto* Cond = static_cast<const FConditionalExpr*>(Expr);
+					return ExprContainsRequiresAt(Cond->Condition.get(), AstPos)
+					    || ExprContainsRequiresAt(Cond->ThenExpr.get(), AstPos)
+					    || ExprContainsRequiresAt(Cond->ElseExpr.get(), AstPos);
+				}
+			default:
+				return false;
+			}
+		}
+
+		bool IsContextualConstraintKeyword(
+		    const FProgram& Program,
+		    const std::string_view FileLabel,
+		    const std::string_view TokenText,
+		    const FTextPosition AstPos)
+		{
+			const auto MatchesLocation = [&](const FSourceLocation& Loc)
+			{
+				return Loc.Line == AstPos.Line && Loc.Column == AstPos.Column &&
+				    (Loc.FileLabel == FileLabel || PathUtil::Equal(std::string(Loc.FileLabel), std::string(FileLabel)));
+			};
+			if (TokenText == "concept")
+			{
+				for (const FConceptDecl& Concept : Program.Concepts)
+				{
+					if (MatchesLocation(Concept.Location))
+					{
+						return true;
+					}
+				}
+				return false;
+			}
+			if (TokenText == "requires")
+			{
+				for (const FConceptDecl& Concept : Program.Concepts)
+				{
+					if ((Concept.ModulePath == FileLabel || PathUtil::Equal(Concept.ModulePath, std::string(FileLabel))) &&
+					    ExprContainsRequiresAt(Concept.Constraint.get(), AstPos))
+					{
+						return true;
+					}
+				}
+				for (const FFunctionDecl& Function : Program.Functions)
+				{
+					if (Function.RequiresClause.Condition && MatchesLocation(Function.RequiresClause.Location))
+					{
+						return true;
+					}
+				}
+				const auto CheckTypeRequires = [&](const auto& Types)
+				{
+					for (const auto& Type : Types)
+					{
+						if (Type.RequiresClause.Condition && MatchesLocation(Type.RequiresClause.Location))
+						{
+							return true;
+						}
+						for (const FMethodDecl& Method : Type.Methods)
+						{
+							if (Method.RequiresClause.Condition && MatchesLocation(Method.RequiresClause.Location))
+							{
+								return true;
+							}
+						}
+					}
+					return false;
+				};
+				return CheckTypeRequires(Program.Structs) || CheckTypeRequires(Program.Classes) || CheckTypeRequires(Program.Interfaces);
+			}
+			return false;
 		}
 
 		FSymbolQueryResult QueryLoaded(
@@ -623,8 +803,11 @@
 						break;
 					}
 					const auto Kind = Tokens[Index - 1].Lexeme;
+					const bool bIsConceptDeclName = Tokens[Index - 1].Kind == ETokenKind::Identifier && Kind == "concept" &&
+					    Index + 1 < Tokens.size() && Tokens[Index + 1].Kind == ETokenKind::Symbol &&
+					    (Tokens[Index + 1].Lexeme == "=" || Tokens[Index + 1].Lexeme == "<");
 					bool bIsTypeDeclName = Kind == "class" || Kind == "struct" || Kind == "interface" || Kind == "enum" ||
-					    Kind == "using";
+					    Kind == "using" || bIsConceptDeclName;
 					std::size_t Begin = Index - 1;
 					if (!bIsTypeDeclName && Index + 1 < Tokens.size() &&
 					    Tokens[Index + 1].Kind == ETokenKind::Symbol && Tokens[Index + 1].Lexeme == ";")
@@ -655,9 +838,9 @@
 						CollectHits(SymbolsResult.Symbols, Result.TokenText, {}, Result.Definitions,
 						    &DeclarationPosition, FileLabel, true);
 						Result.Definitions.erase(std::remove_if(Result.Definitions.begin(), Result.Definitions.end(),
-						                             [](const auto& Hit)
+						                             [bIsConceptDeclName](const auto& Hit)
 						{
-							return !IsTypeSymbolKind(Hit.Kind);
+							return bIsConceptDeclName ? (Hit.Kind != EDocumentSymbolKind::Concept) : !IsTypeSymbolKind(Hit.Kind);
 						}),
 						    Result.Definitions.end());
 						if (!Result.Definitions.empty())
@@ -726,6 +909,13 @@
 			}
 
 			// A contextual operation cannot resolve to a same-named declaration.
+			if ((Result.TokenText == "concept" || Result.TokenText == "requires") &&
+			    IsContextualConstraintKeyword(Program, FileLabel, Result.TokenText,
+			        PhysicalToAstPosition(LineMap, {Result.TokenLine, Result.TokenColumn})))
+			{
+				Result.bContextualKeyword = true;
+				return Result;
+			}
 			if (IsCoroutineWord(Result.TokenText))
 			{
 				std::optional<FCallableQueryScope> LocalScope;
@@ -761,7 +951,7 @@
 				FQueryLexer Lexer(Source, FileLabel);
 				const std::vector<FToken>& Tokens = Lexer.Tokenize();
 				std::unordered_map<std::size_t, FGenericTypeParameterToken> GenericTokens;
-				CollectGenericTypeParameterTokens(Tokens, GenericTokens);
+				CollectGenericTypeParameterTokens(Tokens, GenericTokens, &SymbolsResult.Symbols);
 				for (std::size_t TokenIndex = 0; TokenIndex < Tokens.size(); ++TokenIndex)
 				{
 					const FToken& Token = Tokens[TokenIndex];
@@ -777,7 +967,11 @@
 					FSymbolQueryHit Hit;
 					Hit.Kind = Generic->second.bValue ? EDocumentSymbolKind::Constant : EDocumentSymbolKind::TypeAlias;
 					Hit.Name = Generic->second.Name;
-					Hit.Detail = Generic->second.bValue ? "template value parameter (" + Generic->second.ValueType + ")" : "generic type parameter";
+					Hit.Detail = Generic->second.bValue
+					    ? "template value parameter (" + Generic->second.ValueType + ")"
+					    : (Generic->second.ConceptConstraint.empty()
+					            ? std::string("generic type parameter")
+					            : "generic type parameter (" + Generic->second.ConceptConstraint + ")");
 					Hit.FileLabel = std::string(FileLabel);
 					Hit.DefLine = Generic->second.DefinitionLine;
 					Hit.DefColumn = Generic->second.DefinitionColumn;
@@ -1011,7 +1205,7 @@
 				{
 					const std::string Qualified = QualifiedIdentifierAt(
 					    Source, FileLabel, Result.TokenLine, Result.TokenColumn);
-					if (MemberContext.bPostfixReceiver || Qualified.find('.') == std::string::npos) return;
+					if (MemberContext.bPostfixReceiver || MemberContext.bQualifiedAncestor || Qualified.find('.') == std::string::npos) return;
 					if (CollectNamespaceQueryHits(Program, SymbolsResult.Symbols, Source,
 							FileLabel, AstPosition, ActiveNamespace, Result.TokenText, Result.TokenLine,
 							Result.TokenColumn, Result.Definitions))

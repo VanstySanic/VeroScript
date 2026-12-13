@@ -203,4 +203,4 @@ Cursor は `VS::Gui::Cursor` 型です。ML では `Cursor="pointer"`、CSS で�
 
 [GUI](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-[en-US](../../en-US/Reference/Markup.md) · [fr-FR](../../fr-FR/Reference/Markup.md) · [ja-JP](Markup.md) · [ko-KR](../../ko-KR/Reference/Markup.md) · [zh-CN](../../zh-CN/Reference/Markup.md) · [zh-TW](../../zh-TW/Reference/Markup.md)
+[en-US](../../en-US/Reference/Markup.md) · [de-DE](../../de-DE/Reference/Markup.md) · [es-ES](../../es-ES/Reference/Markup.md) · [fr-FR](../../fr-FR/Reference/Markup.md) · [it-IT](../../it-IT/Reference/Markup.md) · [ja-JP](Markup.md) · [ko-KR](../../ko-KR/Reference/Markup.md) · [pt-BR](../../pt-BR/Reference/Markup.md) · [ru-RU](../../ru-RU/Reference/Markup.md) · [zh-CN](../../zh-CN/Reference/Markup.md) · [zh-TW](../../zh-TW/Reference/Markup.md)

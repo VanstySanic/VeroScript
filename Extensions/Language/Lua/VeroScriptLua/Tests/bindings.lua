@@ -46,7 +46,7 @@ assert(session:load_source([[
 	int quality() { return lua_quality(LuaQuality::High); }
 	int local_add(int x) { return x + 3; }
 	int nested() { return lua_scale(7); }
-	int update() { int value = 2; lua_update(ref value); return value; }
+	int update() { int value = 2; lua_update(&value); return value; }
 	int pin_test(int input) { return lua_check_in_use(input); }
 	int fail() { return lua_error(); }
 	uint64 wide() { return lua_typed(); }

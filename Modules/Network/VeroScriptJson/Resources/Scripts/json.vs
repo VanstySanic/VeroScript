@@ -31,7 +31,7 @@ namespace VS::Json
 		static bool encode(const T const& input, VS::Json::value & output, VS::Json::mapping_context context)
 		{
 			VS::Json::value candidate = VS::Json::value();
-			bool success = context.callback_result(VS::Json::Internal::mapping_encode<int>(ref input, ref candidate, context));
+			bool success = context.callback_result(VS::Json::Internal::mapping_encode<int>(&input, &candidate, context));
 			if (success)
 			{
 				output = candidate;
@@ -40,7 +40,7 @@ namespace VS::Json
 		}
 		static bool decode(VS::Json::value input, T & output, VS::Json::mapping_context context)
 		{
-			return context.callback_result(VS::Json::Internal::mapping_decode<int>(input, ref output, context));
+			return context.callback_result(VS::Json::Internal::mapping_decode<int>(input, &output, context));
 		}
 		static VS::Json::value schema_nested(VS::Json::mapping_context context)
 		{
@@ -50,7 +50,7 @@ namespace VS::Json
 		{
 			VS::Json::mapping_context context = VS::Json::mapping_context_create_with_options(options);
 			VS::Json::value candidate = VS::Json::value();
-			bool success = context.callback_result(VS::Json::Internal::mapping_encode<int>(ref input, ref candidate, context));
+			bool success = context.callback_result(VS::Json::Internal::mapping_encode<int>(&input, &candidate, context));
 			error = context.error();
 			if (success)
 			{
@@ -60,29 +60,29 @@ namespace VS::Json
 		}
 		static bool try_write(const T const& input, VS::Json::value & output, VS::Json::error & error)
 		{
-			return VS::Json::converter<T>::try_write_with_options(ref input, ref output, ref error, VS::Json::mapping_options());
+			return VS::Json::converter<T>::try_write_with_options(&input, &output, &error, VS::Json::mapping_options());
 		}
 		static VS::Json::value write_with_options(const T const& input, VS::Json::mapping_options options)
 		{
 			VS::Json::mapping_context context = VS::Json::mapping_context_create_with_options(options);
 			VS::Json::value output = VS::Json::value();
-			context.require(VS::Json::Internal::mapping_encode<int>(ref input, ref output, context));
+			context.require(VS::Json::Internal::mapping_encode<int>(&input, &output, context));
 			return output;
 		}
 		static VS::Json::value write(const T const& input)
 		{
-			return VS::Json::converter<T>::write_with_options(ref input, VS::Json::mapping_options());
+			return VS::Json::converter<T>::write_with_options(&input, VS::Json::mapping_options());
 		}
 		static bool try_read_with_options(VS::Json::value input, T & output, VS::Json::error & error, VS::Json::mapping_options options)
 		{
 			VS::Json::mapping_context context = VS::Json::mapping_context_create_with_options(options);
-			bool success = context.callback_result(VS::Json::Internal::mapping_decode<int>(input, ref output, context));
+			bool success = context.callback_result(VS::Json::Internal::mapping_decode<int>(input, &output, context));
 			error = context.error();
 			return success;
 		}
 		static bool try_read(VS::Json::value input, T & output, VS::Json::error & error)
 		{
-			return VS::Json::converter<T>::try_read_with_options(input, ref output, ref error, VS::Json::mapping_options());
+			return VS::Json::converter<T>::try_read_with_options(input, &output, &error, VS::Json::mapping_options());
 		}
 		static T read_with_options(VS::Json::value input, VS::Json::mapping_options options)
 		{
@@ -90,7 +90,7 @@ namespace VS::Json
 			context.require(VS::Json::Internal::mapping_validate<int>(type<T>(), input, context));
 			T result = VS::Json::Internal::mapping_initial<int>(type<T>(), input, context);
 			context.use_fresh(type<T>().qualified_name);
-			context.require(VS::Json::Internal::mapping_decode<int>(input, ref result, context));
+			context.require(VS::Json::Internal::mapping_decode<int>(input, &result, context));
 			return result;
 		}
 		static T read(VS::Json::value input)
@@ -121,7 +121,7 @@ namespace VS::Json
 		{
 			VS::Json::value candidate = VS::Json::value();
 			const T adapter_input = input;
-			bool success = context.callback_result(Adapter::encode(ref adapter_input, ref candidate, context));
+			bool success = context.callback_result(Adapter::encode(&adapter_input, &candidate, context));
 			if (success)
 			{
 				output = candidate;
@@ -131,7 +131,7 @@ namespace VS::Json
 		static bool decode(VS::Json::value input, T & output, VS::Json::mapping_context context)
 		{
 			T candidate = Adapter::create(input, context);
-			bool success = context.callback_result(Adapter::decode(input, ref candidate, context));
+			bool success = context.callback_result(Adapter::decode(input, &candidate, context));
 			if (success)
 			{
 				output = candidate;
@@ -147,7 +147,7 @@ namespace VS::Json
 			VS::Json::mapping_context context = VS::Json::mapping_context_create_with_options(options);
 			VS::Json::value candidate = VS::Json::value();
 			const T adapter_input = input;
-			bool success = context.callback_result(Adapter::encode(ref adapter_input, ref candidate, context));
+			bool success = context.callback_result(Adapter::encode(&adapter_input, &candidate, context));
 			error = context.error();
 			if (success)
 			{
@@ -157,25 +157,25 @@ namespace VS::Json
 		}
 		static bool try_write(const T const& input, VS::Json::value & output, VS::Json::error & error)
 		{
-			return VS::Json::custom_converter<T, Adapter>::try_write_with_options(ref input, ref output, ref error, VS::Json::mapping_options());
+			return VS::Json::custom_converter<T, Adapter>::try_write_with_options(&input, &output, &error, VS::Json::mapping_options());
 		}
 		static VS::Json::value write_with_options(const T const& input, VS::Json::mapping_options options)
 		{
 			VS::Json::mapping_context context = VS::Json::mapping_context_create_with_options(options);
 			VS::Json::value output = VS::Json::value();
 			const T adapter_input = input;
-			context.require(Adapter::encode(ref adapter_input, ref output, context));
+			context.require(Adapter::encode(&adapter_input, &output, context));
 			return output;
 		}
 		static VS::Json::value write(const T const& input)
 		{
-			return VS::Json::custom_converter<T, Adapter>::write_with_options(ref input, VS::Json::mapping_options());
+			return VS::Json::custom_converter<T, Adapter>::write_with_options(&input, VS::Json::mapping_options());
 		}
 		static bool try_read_with_options(VS::Json::value input, T & output, VS::Json::error & error, VS::Json::mapping_options options)
 		{
 			VS::Json::mapping_context context = VS::Json::mapping_context_create_with_options(options);
 			T candidate = Adapter::create(input, context);
-			bool success = context.callback_result(Adapter::decode(input, ref candidate, context));
+			bool success = context.callback_result(Adapter::decode(input, &candidate, context));
 			error = context.error();
 			if (success)
 			{
@@ -185,13 +185,13 @@ namespace VS::Json
 		}
 		static bool try_read(VS::Json::value input, T & output, VS::Json::error & error)
 		{
-			return VS::Json::custom_converter<T, Adapter>::try_read_with_options(input, ref output, ref error, VS::Json::mapping_options());
+			return VS::Json::custom_converter<T, Adapter>::try_read_with_options(input, &output, &error, VS::Json::mapping_options());
 		}
 		static T read_with_options(VS::Json::value input, VS::Json::mapping_options options)
 		{
 			VS::Json::mapping_context context = VS::Json::mapping_context_create_with_options(options);
 			T holder = Adapter::create(input, context);
-			context.require(Adapter::decode(input, ref holder, context));
+			context.require(Adapter::decode(input, &holder, context));
 			return holder;
 		}
 		static T read(VS::Json::value input)
@@ -223,7 +223,7 @@ namespace VS::Json::Internal
 		{
 			if (!context.push(to_string(index))) return false;
 			VS::Json::value value = VS::Json::value();
-			bool success = VS::Json::Internal::mapping_encode<int>(ref item, ref value, context);
+			bool success = VS::Json::Internal::mapping_encode<int>(&item, &value, context);
 			context.pop();
 			if (!success) return false;
 			builder.push(value);
@@ -252,7 +252,7 @@ namespace VS::Json::Internal
 			}
 			T holder = VS::Json::Internal::mapping_initial<int>(type<T>(), input.at(index), context);
 			context.use_fresh(type<T>().qualified_name);
-			bool success = VS::Json::Internal::mapping_decode<int>(input.at(index), ref holder, context);
+			bool success = VS::Json::Internal::mapping_decode<int>(input.at(index), &holder, context);
 			context.pop();
 			if (!success) return false;
 			result.push(holder);

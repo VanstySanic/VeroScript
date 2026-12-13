@@ -65,6 +65,8 @@ namespace VeroScript::Tooling::Detail
 		// A user, imported, or standard-library namespace. Kept distinct from a
 		// module import so LSP clients can classify namespace path segments exactly.
 		Namespace,
+		// A named compile-time constraint (`concept Name = ...;`).
+		Concept,
 	};
 
 	/**

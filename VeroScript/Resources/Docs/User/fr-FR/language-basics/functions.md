@@ -104,7 +104,7 @@ Lorsqu'une fonction est appelée, le compilateur sélectionne une surcharge en u
 
 ## Paramètres de référence
 
-Les paramètres de référence permettent à une fonction de modifier un objet appartenant à son appelant. Les exemples publics préfèrent `T&` ; `ref T` est l'orthographe équivalente de style mot-clé :
+Les paramètres de référence permettent à une fonction de modifier un objet appartenant à son appelant en utilisant `&` en suffixe (`T&`, `const T&`). Les appelants passent normalement les arguments directement ; le compilateur lie la référence automatiquement, et `&value` peut être écrit explicitement pour lever l'ambiguïté entre surcharges :
 
 ```VeroScript
 void increment(int& value)
@@ -115,11 +115,11 @@ void increment(int& value)
 int main()
 {
 	int value = 1;
-	increment(&value);
+	increment(value);
 }
 ```
 
-L'argument utilise le marqueur `&` ou `ref` correspondant sur le site d'appel. VeroScript n'a pas de type de pointeur de script à usage général et les références ne prennent pas en charge l'arithmétique des pointeurs.
+VeroScript n'a pas de type de pointeur de script à usage général et les références ne prennent pas en charge l'arithmétique des pointeurs. Voir [Références](references.md) pour le `const` à deux niveaux, la désambiguïsation explicite `&x` et le classement de surcharge.
 
 ## Paramètres variadiques
 
@@ -162,4 +162,4 @@ int main()
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/language-basics/functions.md) · [fr-FR](functions.md) · [ja-JP](../../ja-JP/language-basics/functions.md) · [ko-KR](../../ko-KR/language-basics/functions.md) · [zh-CN](../../zh-CN/language-basics/functions.md) · [zh-TW](../../zh-TW/language-basics/functions.md)
+Langue: [en-US](../../en-US/language-basics/functions.md) · [de-DE](../../de-DE/language-basics/functions.md) · [es-ES](../../es-ES/language-basics/functions.md) · [fr-FR](functions.md) · [it-IT](../../it-IT/language-basics/functions.md) · [ja-JP](../../ja-JP/language-basics/functions.md) · [ko-KR](../../ko-KR/language-basics/functions.md) · [pt-BR](../../pt-BR/language-basics/functions.md) · [ru-RU](../../ru-RU/language-basics/functions.md) · [zh-CN](../../zh-CN/language-basics/functions.md) · [zh-TW](../../zh-TW/language-basics/functions.md)

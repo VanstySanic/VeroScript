@@ -1,0 +1,20 @@
+{
+  "diag.i18n_invalid_argument": "Argumento i18n inválido: {0}",
+  "diag.i18n_invalid_configuration": "Configuração i18n inválida: {0}",
+  "diag.i18n_invalid_state": "Estado i18n inválido: {0}",
+  "diag.i18n_missing_resolver": "Resolvedor de recursos ausente: {0}",
+  "diag.i18n_missing_message": "Mensagem não encontrada: {0}",
+  "diag.i18n_unsupported_format": "Formato não suportado: {0}",
+  "diag.i18n_missing_argument": "Parâmetro nomeado ausente: {0}",
+  "diag.i18n_argument_type": "Tipo de parâmetro inválido: {0}",
+  "diag.i18n_numeric_conversion": "Conversão numérica inexata ou fora do intervalo: {0}",
+  "diag.i18n_invalid_pattern": "Padrão de formato inválido: {0}",
+  "diag.i18n_unsupported_option": "Opção de formato não suportada: {0}",
+  "diag.i18n_provider_failure": "Resultado de provedor inválido: {0}",
+  "diag.i18n_resource_limit": "Limite de saída excedido: {0}",
+  "diag.i18n_out_of_memory": "Falha de alocação: {0}",
+  "diag.i18n_interrupted": "Operação interrompida: {0}",
+  "diag.i18n_reentrant_operation": "Operação i18n recursiva: {0}",
+  "diag.stdlib_native_limit": "A tabela de funções nativas do host excede a capacidade incluindo as vinculações padrão principais",
+  "diag.stdlib_reserved_binding": "As vinculações principais da biblioteca padrão não podem ser substituídas"
+}

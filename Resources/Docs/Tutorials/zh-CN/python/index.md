@@ -15,4 +15,4 @@ Python 运行时 SDK 与 Python AOT 是不同的执行方案。
 
 [教程](../index.md)
 
-语言: [en-US](../../en-US/python/index.md) · [fr-FR](../../fr-FR/python/index.md) · [ja-JP](../../ja-JP/python/index.md) · [ko-KR](../../ko-KR/python/index.md) · [zh-CN](index.md) · [zh-TW](../../zh-TW/python/index.md)
+语言: [en-US](../../en-US/python/index.md) · [de-DE](../../de-DE/python/index.md) · [es-ES](../../es-ES/python/index.md) · [fr-FR](../../fr-FR/python/index.md) · [it-IT](../../it-IT/python/index.md) · [ja-JP](../../ja-JP/python/index.md) · [ko-KR](../../ko-KR/python/index.md) · [pt-BR](../../pt-BR/python/index.md) · [ru-RU](../../ru-RU/python/index.md) · [zh-CN](index.md) · [zh-TW](../../zh-TW/python/index.md)

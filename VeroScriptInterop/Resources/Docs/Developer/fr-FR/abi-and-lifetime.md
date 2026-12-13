@@ -143,4 +143,4 @@ Les contrôles CMake comprennent `VeroScriptInteropTests`, `VeroScriptInteropExt
 
 [Documentation développeur](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/fr-FR/index.md)
 
-Langue: [en-US](../en-US/abi-and-lifetime.md) · [fr-FR](abi-and-lifetime.md) · [ja-JP](../ja-JP/abi-and-lifetime.md) · [ko-KR](../ko-KR/abi-and-lifetime.md) · [zh-CN](../zh-CN/abi-and-lifetime.md) · [zh-TW](../zh-TW/abi-and-lifetime.md)
+Langue: [en-US](../en-US/abi-and-lifetime.md) · [de-DE](../de-DE/abi-and-lifetime.md) · [es-ES](../es-ES/abi-and-lifetime.md) · [fr-FR](abi-and-lifetime.md) · [it-IT](../it-IT/abi-and-lifetime.md) · [ja-JP](../ja-JP/abi-and-lifetime.md) · [ko-KR](../ko-KR/abi-and-lifetime.md) · [pt-BR](../pt-BR/abi-and-lifetime.md) · [ru-RU](../ru-RU/abi-and-lifetime.md) · [zh-CN](../zh-CN/abi-and-lifetime.md) · [zh-TW](../zh-TW/abi-and-lifetime.md)

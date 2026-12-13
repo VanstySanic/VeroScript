@@ -83,5 +83,7 @@
   "diag.hostbinding_function_metadata_requires_a_public_function": "les métadonnées de fonction hôte nécessitent une fonction publique",
   "diag.hostbinding_generic_cast_has_invalid_signature": "la conversion générique d'objet hôte possède une signature non valide",
   "diag.hostbinding_param_metadata_count_mismatch": "le nombre de métadonnées des paramètres de liaison hôte doit correspondre au nombre de types de paramètres",
-  "diag.hostbinding_function_metadata_registration_failed": "l'enregistrement des métadonnées de fonction hôte a échoué"
+  "diag.hostbinding_function_metadata_registration_failed": "l'enregistrement des métadonnées de fonction hôte a échoué",
+  "diag.hostbinding_struct_key_maps_unsupported": "les maps à clé struct de script ne sont pas prises en charge à travers les frontières hôtes natives",
+  "diag.hostbinding_struct_key_sets_unsupported": "les sets à clé struct de script ne sont pas pris en charge à travers les frontières hôtes natives"
 }

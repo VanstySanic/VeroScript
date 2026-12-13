@@ -24,7 +24,7 @@ C ABI 提供 `vs_interop_application_services_create/destroy`、`vs_interop_sess
 
 启动器至多委托一次，转发参数、输出和退出码；`--check` 不执行入口。单文件内容需在 Authenticode 签名前加入；其他平台封装由提供者负责。`VeroScriptSession::ReloadApplication` 同步暂存代码和内容环境，失败一起回滚；原生绑定目录改变时使用新的应用生命周期。取消不能强行中断阻塞的宿主回调。
 
-SDK 使用 `find_package(VeroScriptApplication 0.6.1 EXACT CONFIG REQUIRED)` 并链接 `VeroScript::VeroScriptApplication`；Build、PackageRuntime 和环境适配器分别导出。真实目标包含 Core 构建身份、OS、CPU、环境和 ABI，不能只按文件后缀判断平台。
+SDK 使用 `find_package(VeroScriptApplication 0.7.1 EXACT CONFIG REQUIRED)` 并链接 `VeroScript::VeroScriptApplication`；Build、PackageRuntime 和环境适配器分别导出。真实目标包含 Core 构建身份、OS、CPU、环境和 ABI，不能只按文件后缀判断平台。
 
 重新组装已签名应用时，必须显式指定新产物的签名策略。
 
@@ -76,4 +76,4 @@ veroscript-runtime --path /absolute/export-dir /absolute/ext-locked.vsapp -- arg
 
 [用户文档](../../../../../Resources/Docs/User/zh-CN/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](index.md) · [zh-TW](../zh-TW/index.md)

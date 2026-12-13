@@ -89,4 +89,4 @@ pack 不覆寫既有輸出。再次封裝前，先將練習的舊封存移到其
 
 [教學](../index.md)
 
-語言: [en-US](../../en-US/toolchain/21-package-manager.md) · [fr-FR](../../fr-FR/toolchain/21-package-manager.md) · [ja-JP](../../ja-JP/toolchain/21-package-manager.md) · [ko-KR](../../ko-KR/toolchain/21-package-manager.md) · [zh-CN](../../zh-CN/toolchain/21-package-manager.md) · [zh-TW](21-package-manager.md)
+語言: [en-US](../../en-US/toolchain/21-package-manager.md) · [de-DE](../../de-DE/toolchain/21-package-manager.md) · [es-ES](../../es-ES/toolchain/21-package-manager.md) · [fr-FR](../../fr-FR/toolchain/21-package-manager.md) · [it-IT](../../it-IT/toolchain/21-package-manager.md) · [ja-JP](../../ja-JP/toolchain/21-package-manager.md) · [ko-KR](../../ko-KR/toolchain/21-package-manager.md) · [pt-BR](../../pt-BR/toolchain/21-package-manager.md) · [ru-RU](../../ru-RU/toolchain/21-package-manager.md) · [zh-CN](../../zh-CN/toolchain/21-package-manager.md) · [zh-TW](21-package-manager.md)

@@ -722,21 +722,22 @@ assert(OverloadHost::factory(1).echo("b")=="b" && OverloadHost::factory("x").ech
 	}
 	if (!Run(R, R"VS(
 import "callable.vs";
-class Derived : OverloadHost{public: int first(){return native_read(8);}string second(){return Super.echo("base");}};
+class Derived : OverloadHost{public: int first(){return native_read(8);}string second(){return Super::echo("base");}};
 int calc(){return pick(1)+pick(2.0)+pick("x");}
-void main(){assert(calc()==66);assert(Ns.pick(1)==11 && Ns.pick("x")==33);
+void main(){assert(calc()==66);assert(Ns::pick(1)==11 && Ns::pick("x")==33);
 assert(structured(1)==7 && structured("x")==7);assert(arity()==3 && arity(1,"x")==4);
 array<int> ints={1};array<string> strings={"x"};assert(container(ints)==1 && container(strings)==2);
 assert(echo(7)==7 && echo("ok")=="ok");int x=1;string s="x";
-assert(bump(ref x)==2 && x==2);assert(bump(ref s)==2 && s=="x!");
-auto increment_capture=[&value=x]()->int{return bump(ref value);};
+assert(bump(&x)==2 && x==2);assert(bump(&s)==2 && s=="x!");
+auto increment_capture=[&value=x]()->int{return bump(&value);};
 assert(increment_capture()==3 && x==3);
-auto append_capture=[&value=s]()->int{return bump(ref value);};
+auto append_capture=[&value=s]()->int{return bump(&value);};
 assert(append_capture()==2 && s=="x!!");
-assert(bump(1)==2 && bump("copy")==2);
+int auto_x=1;string auto_s="a";
+assert(bump(auto_x)==2 && auto_x==2 && bump(auto_s)==2 && auto_s=="a!");
 OverloadHost h=OverloadHost();assert(h.echo(8)==8 && h.echo("hi")=="hi");
 assert(OverloadHost::make(9)==9 && OverloadHost::make("bye")=="bye");
-assert(OverloadHost.make(10)==10 && h.make("instance")=="instance");
+assert(OverloadHost::make(10)==10 && h.make("instance")=="instance");
 auto a=h.echo("type");assert(a=="type");auto b=echo("infer");assert(b=="infer");}
 )VS",
 	        Backend))
@@ -745,7 +746,7 @@ auto a=h.echo("type");assert(a=="type");auto b=echo("infer");assert(b=="infer");
 	}
 	if (!Run(R, R"VS(
 import "callable.vs";
-class Derived : OverloadHost{public: int first(){return native_read(8);}string second(){return Super.echo("base");}};
+class Derived : OverloadHost{public: int first(){return native_read(8);}string second(){return Super::echo("base");}};
 void main(){Derived d=Derived();assert(d.first()==11 && d.second()=="base");
 assert(create(1).echo("created")=="created" && create("x").echo(2)==2);
 OverloadHost h=OverloadHost();auto a=std::bind_method<fn(int)->int>(h,"echo");
@@ -772,7 +773,7 @@ public:
 int constant() const {
 auto bare=[&]()->int{return qualified();};
 auto direct=[=]()->int{return this.qualified();};
-auto base=[&]()->int{return Super.qualified();};
+auto base=[&]()->int{return Super::qualified();};
 auto nested=[=]()->int{auto inner=[&]()->int{return qualified();};return inner();};
 return bare()+direct()+base()+nested();}
 int mutable_value(){auto call=[&]()->int{return qualified();};return call();}
@@ -795,10 +796,10 @@ assert(OverloadHost::mixed(1)==2 && OverloadHost::mixed_reverse(1)==2);}
 		return 1;
 	}
 	if (!Run(R, R"VS(
-class ReadChild : OverloadHost {public:int read(){const int x=8;return Super.constant_read(ref x);}int implicit(){const int x=9;return constant_read(ref x);}};
-void main(){int x=5;assert(ref_choice(x)==11 && x==5);assert(ref_choice(ref x)==6 && x==6);
-const int y=7;assert(ref_choice(ref y)==7 && constant_input(ref y)==7);
-const OverloadHost h=OverloadHost(ref y);assert(h.constant_read(ref y)==7 && OverloadHost::constant_make(ref y)==7);
+class ReadChild : OverloadHost {public:int read(){const int x=8;return Super::constant_read(&x);}int implicit(){const int x=9;return constant_read(&x);}};
+void main(){int x=5;assert(ref_choice(x)==11 && x==5);assert(ref_choice(&x)==6 && x==6);
+const int y=7;assert(ref_choice(&y)==7 && constant_input(&y)==7);
+const OverloadHost h=OverloadHost(&y);assert(h.constant_read(&y)==7 && OverloadHost::constant_make(&y)==7);
 ReadChild child=ReadChild();assert(child.read()==8 && child.implicit()==9);}
 )VS",
 	        Backend))
@@ -808,7 +809,7 @@ ReadChild child=ReadChild();assert(child.read()==8 && child.implicit()==9);}
 	if (!Run(R, R"VS(
 using namespace Only;
 namespace Only { int read(){return ns_pick(1);} }
-void main(){assert(ns_pick(1)==11 && ns_pick("x")==33 && Only.read()==11);}
+void main(){assert(ns_pick(1)==11 && ns_pick("x")==33 && Only::read()==11);}
 )VS",
 	        Backend))
 	{
@@ -819,7 +820,7 @@ void main(){assert(ns_pick(1)==11 && ns_pick("x")==33 && Only.read()==11);}
 		Stage = "compiler extension overloads";
 		if (!Run(R, R"VS(
 import "callable.vs";
-class Child : OverloadHost {public:string native_read(int value){return "child";}int base(){return Super.native_read(1);}};
+class Child : OverloadHost {public:string native_read(int value){return "child";}int base(){return Super::native_read(1);}};
 void main(){Child child=Child();auto value=child.native_read(1);assert(value=="child" && child.base()==11);
 auto callback=std::bind_method<fn(int)->string>(child,"native_read");assert(callback(1)=="child");}
 )VS",
@@ -963,9 +964,9 @@ assert(echo("compiler")=="compiler");OverloadHost h=OverloadHost();assert(h.echo
 	}
 	for (const auto* Source : {"void main(){pick();}", "void main(){pick(map<int,int>());}",
 	         "void main(){OverloadHost h=OverloadHost();h.echo();}", "void main(){OverloadHost::echo(1);}",
-	         "void main(){int64 x=1;mutable_input(ref x);}", "void main(){const int x=1;mutable_input(ref x);}",
+	         "void main(){int64 x=1;mutable_input(&x);}", "void main(){const int x=1;mutable_input(&x);}",
 	         "class C:OverloadHost{public:int read()const{auto f=[&]()->int{return native_read(1);};return f();}};void main(){}",
-	         "class C:OverloadHost{public:int read()const{auto f=[&]()->int{return Super.native_read(1);};return f();}};void main(){}"})
+	         "class C:OverloadHost{public:int read()const{auto f=[&]()->int{return Super::native_read(1);};return f();}};void main(){}"})
 	{
 		auto Result = VeroScriptCompile::CompileSource(Source, "invalid-overload.vs", O);
 		if (Result.bSuccess)

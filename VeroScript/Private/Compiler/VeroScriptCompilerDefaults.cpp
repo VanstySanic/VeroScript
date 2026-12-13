@@ -724,7 +724,7 @@ namespace VeroScript
 		}
 		else if (Runtime::IsMultiSetTypeName(TypeName) || Runtime::IsOrderedMultiSetTypeName(TypeName))
 		{
-			if (!Runtime::ParseMultiSetElementType(TypeName, ElementType) || !IsAllowedMapOrSetKeyTypeForCompile(ElementType))
+			if (!ParseMultiSetElementTypeForCompile(TypeName, ElementType))
 			{
 				ReportError("invalid multiset type: " + TypeName, Location);
 				return false;

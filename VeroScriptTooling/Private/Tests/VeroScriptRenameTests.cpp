@@ -917,5 +917,182 @@ void g() { int beta = 2; print(beta); }
 			return EXIT_FAILURE;
 		}
 	}
+
+	// TOOL-03: Rename must not break or introduce virtual method overrides.
+	{
+		FTextPosition Position;
+
+		// 1. Base virtual method with implicit derived override -> refused with 0 edits.
+		constexpr const char* ImplicitOverride =
+		    "class A {public: virtual int foo(){return 1;} };\n"
+		    "class B : public A {public: int foo(){return 2;} };\n"
+		    "void main(){ A x=B(); print(x.foo()); }\n";
+		if (!Expect(FindPosition(ImplicitOverride, "foo(){return 1", Position), "TOOL-03: locate A.foo"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto BaseBreak = VeroScriptRename::PrepareAtSource(
+		    ImplicitOverride, Position, "newFoo", "<tool03-base>");
+		if (!Expect(BaseBreak.bSuccess && !BaseBreak.bCanRename && BaseBreak.Edits.empty(),
+		        "TOOL-03: renaming base virtual method with implicit override must be refused with 0 edits"))
+		{
+			std::cerr << "baseBreak canRename=" << BaseBreak.bCanRename << " reason=" << BaseBreak.Reason << '\n';
+			return EXIT_FAILURE;
+		}
+
+		// 2. Derived implicit override -> refused with 0 edits.
+		if (!Expect(FindPosition(ImplicitOverride, "foo(){return 2", Position), "TOOL-03: locate B.foo"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto DerivedBreak = VeroScriptRename::PrepareAtSource(
+		    ImplicitOverride, Position, "newFoo", "<tool03-derived>");
+		if (!Expect(DerivedBreak.bSuccess && !DerivedBreak.bCanRename && DerivedBreak.Edits.empty(),
+		        "TOOL-03: renaming derived implicit override alone must be refused with 0 edits"))
+		{
+			std::cerr << "derivedBreak canRename=" << DerivedBreak.bCanRename << " reason=" << DerivedBreak.Reason << '\n';
+			return EXIT_FAILURE;
+		}
+
+		// 3. Explicit override -> refused with 0 edits.
+		constexpr const char* ExplicitOverride =
+		    "class A {public: virtual int foo(){return 1;} };\n"
+		    "class B : public A {public: int foo() override {return 2;} };\n"
+		    "void main(){ A x=B(); print(x.foo()); }\n";
+		if (!Expect(FindPosition(ExplicitOverride, "foo(){return 1", Position), "TOOL-03: locate explicit A.foo"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto ExplicitBreak = VeroScriptRename::PrepareAtSource(
+		    ExplicitOverride, Position, "newFoo", "<tool03-explicit>");
+		if (!Expect(ExplicitBreak.bSuccess && !ExplicitBreak.bCanRename && ExplicitBreak.Edits.empty(),
+		        "TOOL-03: renaming base virtual method with explicit override must be refused"))
+		{
+			return EXIT_FAILURE;
+		}
+
+		// 4. Newly introduced override (renaming B.bar -> foo when A.foo is virtual) -> refused.
+		constexpr const char* IntroduceOverride =
+		    "class A {public: virtual int foo(){return 1;} };\n"
+		    "class B : public A {public: int bar(){return 2;} };\n"
+		    "void main(){ A x=B(); print(x.foo()); }\n";
+		if (!Expect(FindPosition(IntroduceOverride, "bar(){return 2", Position), "TOOL-03: locate B.bar"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto IntroFromDerived = VeroScriptRename::PrepareAtSource(
+		    IntroduceOverride, Position, "foo", "<tool03-intro-derived>");
+		if (!Expect(IntroFromDerived.bSuccess && !IntroFromDerived.bCanRename && IntroFromDerived.Edits.empty(),
+		        "TOOL-03: renaming derived method to collide with base virtual must be refused"))
+		{
+			return EXIT_FAILURE;
+		}
+
+		// 5. Newly introduced override from base (renaming A.foo -> bar when B.bar exists) -> refused.
+		if (!Expect(FindPosition(IntroduceOverride, "foo(){return 1", Position), "TOOL-03: locate A.foo for base2"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto IntroFromBase = VeroScriptRename::PrepareAtSource(
+		    IntroduceOverride, Position, "bar", "<tool03-intro-base>");
+		if (!Expect(IntroFromBase.bSuccess && !IntroFromBase.bCanRename && IntroFromBase.Edits.empty(),
+		        "TOOL-03: renaming base virtual to collide with derived method must be refused"))
+		{
+			return EXIT_FAILURE;
+		}
+
+		// 6. Multi-level inheritance chain (A -> Mid -> B) -> refused.
+		constexpr const char* ChainOverride =
+		    "class A {public: virtual int foo(){return 1;} };\n"
+		    "class Mid : public A { };\n"
+		    "class B : public Mid {public: int foo(){return 2;} };\n"
+		    "void main(){ A x=B(); print(x.foo()); }\n";
+		if (!Expect(FindPosition(ChainOverride, "foo(){return 1", Position), "TOOL-03: locate chain A.foo"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto ChainBreak = VeroScriptRename::PrepareAtSource(
+		    ChainOverride, Position, "newFoo", "<tool03-chain>");
+		if (!Expect(ChainBreak.bSuccess && !ChainBreak.bCanRename && ChainBreak.Edits.empty(),
+		        "TOOL-03: multi-level virtual override break must be refused"))
+		{
+			return EXIT_FAILURE;
+		}
+
+		// 7. Cross-file inheritance with unsaved overlay -> refused.
+		constexpr const char* BaseFileSrc =
+		    "export class A { public: virtual int foo() { return 1; } };\n";
+		constexpr const char* DerivedFileSrc =
+		    "import \"base_v071.vs\";\n"
+		    "class B : public A { public: int foo() { return 2; } };\n"
+		    "void main() { A x = B(); print(x.foo()); }\n";
+		FRenameOptions CrossOptions;
+		CrossOptions.SourceOverlays.push_back(FDocumentOverlay{"base_v071.vs", BaseFileSrc});
+		CrossOptions.SourceOverlays.push_back(FDocumentOverlay{"derived_v071.vs", DerivedFileSrc});
+		if (!Expect(FindPosition(BaseFileSrc, "foo()", Position), "TOOL-03: locate cross-file A.foo"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto CrossBreak = VeroScriptRename::PrepareAtSource(
+		    BaseFileSrc, Position, "newFoo", "base_v071.vs", CrossOptions);
+		if (!Expect(CrossBreak.bSuccess && !CrossBreak.bCanRename && CrossBreak.Edits.empty(),
+		        "TOOL-03: cross-file virtual override break must be refused"))
+		{
+			std::cerr << "crossBreak canRename=" << CrossBreak.bCanRename << " reason=" << CrossBreak.Reason << '\n';
+			return EXIT_FAILURE;
+		}
+
+		// 8. Safe controls: non-virtual, unrelated class, and non-matching overload MUST succeed.
+		constexpr const char* NonVirtual =
+		    "class A {public: int foo(){return 1;} };\n"
+		    "class B : public A {public: int foo(){return 2;} };\n"
+		    "void main(){ A x=B(); print(x.foo()); }\n";
+		if (!Expect(FindPosition(NonVirtual, "foo(){return 1", Position), "TOOL-03: locate non-virtual A.foo"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto NonVirtualOk = VeroScriptRename::PrepareAtSource(
+		    NonVirtual, Position, "newFoo", "<tool03-nonvirtual>");
+		if (!Expect(NonVirtualOk.bSuccess && NonVirtualOk.bCanRename && !NonVirtualOk.Edits.empty(),
+		        "TOOL-03: non-virtual method rename must still succeed"))
+		{
+			std::cerr << "nonVirtual reason=" << NonVirtualOk.Reason << '\n';
+			return EXIT_FAILURE;
+		}
+
+		constexpr const char* UnrelatedClasses =
+		    "class A {public: virtual int foo(){return 1;} };\n"
+		    "class B {public: int foo(){return 2;} };\n"
+		    "void main(){ A x=A(); B y=B(); print(x.foo()); print(y.foo()); }\n";
+		if (!Expect(FindPosition(UnrelatedClasses, "foo(){return 1", Position), "TOOL-03: locate unrelated A.foo"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto UnrelatedOk = VeroScriptRename::PrepareAtSource(
+		    UnrelatedClasses, Position, "newFoo", "<tool03-unrelated>");
+		if (!Expect(UnrelatedOk.bSuccess && UnrelatedOk.bCanRename && !UnrelatedOk.Edits.empty(),
+		        "TOOL-03: virtual method rename in unrelated classes must still succeed"))
+		{
+			std::cerr << "unrelated reason=" << UnrelatedOk.Reason << '\n';
+			return EXIT_FAILURE;
+		}
+
+		constexpr const char* SafeOverload =
+		    "class A {public: virtual int foo(){return 1;} };\n"
+		    "class B : public A {public: int bar(int v){return v + 2;} };\n"
+		    "void main(){ A x=B(); B y=B(); print(x.foo()); print(y.bar(3)); }\n";
+		if (!Expect(FindPosition(SafeOverload, "bar(int", Position), "TOOL-03: locate safe overload B.bar"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto SafeOverloadOk = VeroScriptRename::PrepareAtSource(
+		    SafeOverload, Position, "foo", "<tool03-safe-overload>");
+		if (!Expect(SafeOverloadOk.bSuccess && SafeOverloadOk.bCanRename && !SafeOverloadOk.Edits.empty(),
+		        "TOOL-03: valid non-overriding overload rename in derived class must still succeed"))
+		{
+			std::cerr << "safeOverload reason=" << SafeOverloadOk.Reason << '\n';
+			return EXIT_FAILURE;
+		}
+	}
 	return EXIT_SUCCESS;
 }

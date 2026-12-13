@@ -12,4 +12,4 @@ make_tls_options fournit set_trust_pem/use_system_trust/set_certificate_pem/set_
 
 [Network](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-[en-US](../../en-US/Reference/tls.md) · [fr-FR](tls.md) · [ja-JP](../../ja-JP/Reference/tls.md) · [ko-KR](../../ko-KR/Reference/tls.md) · [zh-CN](../../zh-CN/Reference/tls.md) · [zh-TW](../../zh-TW/Reference/tls.md)
+[en-US](../../en-US/Reference/tls.md) · [de-DE](../../de-DE/Reference/tls.md) · [es-ES](../../es-ES/Reference/tls.md) · [fr-FR](tls.md) · [it-IT](../../it-IT/Reference/tls.md) · [ja-JP](../../ja-JP/Reference/tls.md) · [ko-KR](../../ko-KR/Reference/tls.md) · [pt-BR](../../pt-BR/Reference/tls.md) · [ru-RU](../../ru-RU/Reference/tls.md) · [zh-CN](../../zh-CN/Reference/tls.md) · [zh-TW](../../zh-TW/Reference/tls.md)

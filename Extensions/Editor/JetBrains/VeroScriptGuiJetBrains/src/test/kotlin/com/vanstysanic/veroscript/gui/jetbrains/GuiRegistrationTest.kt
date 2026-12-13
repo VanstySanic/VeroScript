@@ -46,8 +46,8 @@ class GuiRegistrationTest {
 		assertEquals(listOf("Widget", "Text"), nested.openTags(nested.tags.last().range.startOffset).map { it.name })
 	}
 
-	@Test fun allSixBundlesHaveMatchingKeysAndWorkingMessageArguments() {
-		val locales = listOf("", "_zh_CN", "_zh_TW", "_ja_JP", "_ko_KR", "_fr_FR")
+	@Test fun allOfficialBundlesHaveMatchingKeysAndWorkingMessageArguments() {
+		val locales = listOf("", "_de_DE", "_es_ES", "_fr_FR", "_it_IT", "_ja_JP", "_ko_KR", "_pt_BR", "_ru_RU", "_zh_CN", "_zh_TW")
 		val bundles = locales.map { suffix -> Properties().apply {
 			requireNotNull(this@GuiRegistrationTest.javaClass.getResourceAsStream("/Localization/messages/VeroScriptGuiBundle$suffix.properties"))
 				.bufferedReader(Charsets.UTF_8).use { load(it) }

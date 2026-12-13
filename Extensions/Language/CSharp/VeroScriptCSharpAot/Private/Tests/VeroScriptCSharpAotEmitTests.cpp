@@ -720,8 +720,8 @@ int main(int Argc, char** Argv)
 
 	std::string GenericRefDelegateCSharp;
 	if (!Expect(VeroScript::EmitCSharpFromSource(
-	                "T invoke<T>(fn(ref T)->T callback, ref T value) { "
-	                "return callback(ref value); } void main() {}",
+	                "T invoke<T>(fn(T&)->T callback, T& value) { "
+	                "return callback(&value); } void main() {}",
 	                "generic-ref-delegate.vs", GenericRefDelegateCSharp, Error),
 	        "generic ref delegate lowering succeeds") ||
 	    !Expect(GenericRefDelegateCSharp.find(
@@ -862,9 +862,9 @@ int main(int Argc, char** Argv)
 	BindingOptions.Bindings = &Bindings;
 	VeroScript::FCodegenResult BindingResult;
 	const std::string BindingSource =
-	    "void main() { Counter counter = Counter(4); int seed = 5; Counter other = Counter(ref seed); "
+	    "void main() { Counter counter = Counter(4); int seed = 5; Counter other = Counter(&seed); "
 	    "counter.value += 2; print(counter.add(3)); "
-	    "print(HostMath.twice(counter.value)); }";
+	    "print(HostMath::twice(counter.value)); }";
 	if (!Expect(Backend.EmitFromSource(BindingSource, "host-bindings.vs",
 	                BindingOptions, BindingResult) &&
 	            BindingResult.bSuccess,
@@ -956,7 +956,7 @@ int main(int Argc, char** Argv)
 	VeroScript::FCodegenResult InvalidRefResult;
 	if (!Expect(!Backend.EmitFromSource(
 	                "void main() { Counter counter = Counter(1); array<int> values = {2}; "
-	                "counter.bump(ref values[0]); }",
+	                "counter.bump(&values[0]); }",
 	                "host-ref-index.vs", BindingOptions, InvalidRefResult),
 	        "writable host ref List index is rejected before invalid C# is emitted") ||
 	    !Expect(InvalidRefResult.Error.find("local or global variable") != std::string::npos,
@@ -968,7 +968,7 @@ int main(int Argc, char** Argv)
 
 	VeroScript::FCodegenResult SideEffectHostResult;
 	if (!Expect(!Backend.EmitFromSource(
-	                "void main() { Counter.get().value += 1; }",
+	                "void main() { Counter::get().value += 1; }",
 	                "host-property-side-effect.vs", BindingOptions, SideEffectHostResult),
 	        "side-effecting host-property receiver is rejected instead of evaluated twice") ||
 	    !Expect(SideEffectHostResult.Error.find("local or global receiver") != std::string::npos,
@@ -981,8 +981,8 @@ int main(int Argc, char** Argv)
 	std::string RefFunctionCSharp;
 	if (!Expect(VeroScript::EmitCSharpFromSource(
 	                "int read(const int& value) { return value; } void bump(int& value) { value++; } "
-	                "void main() { array<int> values = {1}; print(read(ref values[0])); "
-	                "int value = 2; bump(ref value); }",
+	                "void main() { array<int> values = {1}; print(read(&values[0])); "
+	                "int value = 2; bump(&value); bump(value); print(read(value + 1)); }",
 	                "script-ref-lowering.vs", RefFunctionCSharp, Error),
 	        "const and mutable script ref parameters lower to valid C# shapes") ||
 	    !Expect(RefFunctionCSharp.find("in int") != std::string::npos,
@@ -996,12 +996,12 @@ int main(int Argc, char** Argv)
 
 	std::string CollisionCSharp;
 	if (!Expect(VeroScript::EmitCSharpFromSource(
-	                "export int collision_M_collision_2Evs(ref int value) { return 1; } "
-	                "int collision(ref int value) { return 2; } "
+	                "export int collision_M_collision_2Evs(int& value) { return 1; } "
+	                "int collision(int& value) { return 2; } "
 	                "export int state_M_collision_2Evs = 1; int state = 2; "
 	                "void main() { int value = 0; "
-	                "assert(collision_M_collision_2Evs(ref value) == 1); "
-	                "assert(collision(ref value) == 2); "
+	                "assert(collision_M_collision_2Evs(&value) == 1); "
+	                "assert(collision(&value) == 2); "
 	                "assert(state_M_collision_2Evs == 1); assert(state == 2); }",
 	                "collision.vs", CollisionCSharp, Error),
 	        "generated C# identities cannot be forged by script symbols") ||
@@ -1068,7 +1068,7 @@ int main(int Argc, char** Argv)
 	                "class LambdaBox<T> { public: T value; LambdaBox(T v) { value = v; } "
 	                "fn()->T getter() { return fn()->T => value; } } "
 	                "class LambdaStatics { public: static int value = 7; "
-	                "static fn()->int getter() { return fn()->int => LambdaStatics.value; } } "
+	                "static fn()->int getter() { return fn()->int => LambdaStatics::value; } } "
 	                "void main() {}",
 	                "receiver-captures.vs", ReceiverCaptureCSharp, Error),
 	        "class and struct receiver lambda lowering succeeds") ||
@@ -1117,7 +1117,7 @@ int main(int Argc, char** Argv)
 	}
 
 	if (!Expect(!VeroScript::EmitCSharpFromSource(
-	                "class RefShape { public: int read(ref int value) { return value; } "
+	                "class RefShape { public: int read(int& value) { return value; } "
 	                "int read(const int& value) { return value; } } void main() {}",
 	                "unsupported-member-ref-overload.vs", Unsupported, Error),
 	        "member ref-direction-only overloads are rejected") ||
@@ -1253,7 +1253,7 @@ int main(int Argc, char** Argv)
 	}
 
 	if (!Expect(!VeroScript::EmitCSharpFromSource(
-	                "fn()->int retain_ref(ref int value) { return [&]() -> int => value; } void main() {}",
+	                "fn()->int retain_ref(int& value) { return [&]() -> int => value; } void main() {}",
 	                "unsupported-ref-parameter-capture.vs", Unsupported, Error),
 	        "escaping reference capture of a ref parameter is rejected") ||
 	    !Expect(Error.find("escaping reference capture of ref parameter 'value'") != std::string::npos, "ref-parameter capture diagnostic is actionable"))
@@ -1263,10 +1263,10 @@ int main(int Argc, char** Argv)
 	}
 
 	if (!Expect(VeroScript::EmitCSharpFromSource(
-	                "fn()->int shadow_ref(ref int value) { return [&]()->int { "
+	                "fn()->int shadow_ref(int& value) { return [&]()->int { "
 	                "int value = 2; return value; }; } "
-	                "fn()->fn(ref int)->int shadow_nested(ref int value) { "
-	                "return [&]()->fn(ref int)->int => fn(ref int value)->int => value; } "
+	                "fn()->fn(int&)->int shadow_nested(int& value) { "
+	                "return [&]()->fn(int&)->int => fn(int& value)->int => value; } "
 	                "void main() {}",
 	                "shadowed-ref-captures.vs", Unsupported, Error),
 	        "shadowed ref names are not mistaken for escaping captures"))
@@ -1304,7 +1304,7 @@ int main(int Argc, char** Argv)
 	if (!Expect(VeroScript::EmitCSharpFromSource(
 	                "void operator1(int& n, int delta = 4) { n += delta; } "
 	                "class F { public: static void operator_helper(int& n) { n++; } }; "
-	                "void main() { int n = 2; F::operator_helper(ref n); operator1(ref n); print(n); }",
+	                "void main() { int n = 2; F::operator_helper(&n); operator1(&n); F::operator_helper(n); operator1(n); std::print(n); }",
 	                "ordinary-operator-prefix.vs", Unsupported, Error),
 	        "ordinary names with operator prefix retain reference parameter support"))
 	{

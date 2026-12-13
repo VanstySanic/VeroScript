@@ -1,6 +1,6 @@
 # 제네릭
 
-제네릭을 사용하면 유형이나 함수가 선언에 유형 매개변수를 사용하고 사용 위치에서 구체적인 유형을 대체할 수 있습니다. VeroScript는 `where` 유형 제약 조건과 함께 일반 구조체, 클래스, 인터페이스 및 함수를 지원합니다.
+제네릭을 사용하면 타입이나 함수가 선언에 타입 및 값 매개변수를 사용하고 사용 위치에서 구체적인 인수를 대입할 수 있습니다. VeroScript는 `where` 인터페이스 제약, 후행 `requires (...)` 컴파일 타임 제약, 재사용 가능한 `concept` 선언과 함께 제네릭 구조체, 클래스, 인터페이스 및 함수를 지원합니다.
 
 ## 일반 유형
 
@@ -81,6 +81,97 @@ T describe<T>(T value) where T : IReadable, IName
 
 인터페이스 형식 별칭이나 별칭 체인도 제약 조건으로 사용할 수 있습니다. `using Readable = IReadable;` 선언 후 `where T : Readable`을 쓸 수 있습니다. `IBox<int>` 같은 구체적인 제네릭 인터페이스의 별칭도 지원합니다. 별칭은 선언이 속한 모듈에서 해석되며, 구체적인 형식은 해석된 인터페이스를 구현해야 합니다.
 
+## 컴파일 타임 제약 (`requires`), `concept` 및 `if constexpr`
+
+VeroScript는 인터페이스 제약, 컴파일 타임 부울 제약, 재사용 가능한 구조적 컨셉, 그리고 본문 수준의 컴파일 타임 분기를 구분합니다.
+
+| 구문 | 역할 | 예시 |
+| --- | --- | --- |
+| `template<...>` 또는 이름 뒤 `<...>` | 타입 및 값 템플릿 매개변수 선언 | `template<T, int N>` 또는 `readBlock<T, int N>` |
+| `template<Concept T>` | 단일 매개변수 컨셉 제약 단축 구문 | `template<Addable T>` 또는 `combine<Addable T>` |
+| `where` | 인터페이스 준수 요구 | `where T : IReader` |
+| `requires (...)` | 컴파일 타임 `bool` 식으로 후보 필터링 | `requires (N > 0 && N <= 64)` |
+| `concept` | 재사용 가능한 컴파일 타임 제약 또는 식 검사에 이름 부여 | `concept Readable<T> = requires(T x) { x.read(); };` |
+| `if constexpr (...)` | 이미 선택된 본문 내부에서 컴파일 타임 분기 선택 | `if constexpr (std::Hashable<T>) { ... }` |
+
+### 후행 `requires (...)` 절
+
+제네릭 자유 함수, 메서드 템플릿, 제네릭 클래스, 구조체 및 인터페이스는 `where` 뒤(그리고 메서드 한정자나 상속 목록 뒤)에 선택적 후행 `requires` 절을 받을 수 있습니다.
+
+```VeroScript
+interface IReader
+{
+	virtual int read(int size) = 0;
+};
+
+class Reader : public IReader
+{
+public:
+	int read(int size) override
+	{
+		return size;
+	}
+};
+
+template<T, int N>
+int readBlock(T input)
+	where T : IReader
+	requires (N > 0 && N <= 64)
+{
+	return input.read(N);
+}
+
+int main()
+{
+	print(readBlock<Reader, 16>(Reader())); // 16
+	return 0;
+}
+```
+
+- 조건식은 컴파일 타임 `bool`로 평가되어야 합니다(정수는 암묵적으로 변환되지 않습니다). 표준 단락 평가(`&&`, `||`, `!`)가 적용되므로 `requires (N != 0 && 64 / N > 0)`는 `N == 0`일 때 안전하게 `false`로 평가됩니다.
+- 조건 전체가 단일 컨셉 참조일 때는 바깥 괄호를 생략할 수 있습니다(`requires Readable<T>`).
+- 제약은 `where` 먼저, 그다음 매개변수 목록의 컨셉 단축 구문을 왼쪽에서 오른쪽으로, 마지막으로 후행 `requires` 순서로 검사합니다. 제약이 `false`이면 본문을 인스턴스화하지 않고 후보에서 제외하므로 다른 유효한 오버로드가 선택될 수 있습니다.
+- **v1 범위 경계**: 독립형 전위 `requires` 절, 별칭 템플릿 제약, 비템플릿 선언의 제약, 그리고 다른 `requires` 절로만 구분되는 동일한 시그니처의 두 오버로드 선언은 0.7.1에서 지원되지 않습니다.
+
+### `concept` 선언과 `requires(T x) { ... }` 검사
+
+타입이나 값 매개변수에 대한 재사용 가능한 제약에 이름을 붙이려면 `concept`를 사용합니다. `requires(params) { ... }` 식은 식의 유효성을 검사하고 선택적으로 `{ expr } -> ExpectedType;`으로 정확한 결과 타입을 검사합니다.
+
+```VeroScript
+template<T>
+concept Addable = requires(T a, T b)
+{
+	a + b;
+};
+
+template<T>
+concept ClosedAddable = requires(T a, T b)
+{
+	{ a + b } -> T;
+};
+
+template<Addable T>
+T sum_two(T a, T b)
+{
+	return a + b;
+}
+
+int main()
+{
+	print(sum_two(20, 22)); // 42
+	if constexpr (ClosedAddable<int>)
+	{
+		print("closed");
+	}
+	return 0;
+}
+```
+
+- `template<T> concept Name = ...;`와 `concept Name<T> = ...;` 모두 지원됩니다.
+- `concept`와 `requires`는 문맥적 키워드입니다. 제약 위치 밖에서는 `concept`나 `requires`라는 이름의 일반 함수, 변수, 타입이 계속 유효합니다.
+- 컨셉 프로브는 생성자, 메서드 또는 호스트 콜백을 실행하지 않고 식의 유효성과 접근성만 검사합니다.
+- 내장 컨테이너 키 컨셉(`std::Equatable<T>` 및 `std::Hashable<K>`)은 [컨테이너](containers.md)를 참조하세요.
+
 ## 일반 멤버 및 인터페이스
 
 제네릭 유형은 인터페이스 또는 제네릭 기본 유형을 상속할 수 있으며 인터페이스 자체에는 유형 매개변수가 있을 수 있습니다.
@@ -133,4 +224,4 @@ public:
 
 [사용자 문서](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../../en-US/language-basics/generics.md) · [fr-FR](../../fr-FR/language-basics/generics.md) · [ja-JP](../../ja-JP/language-basics/generics.md) · [ko-KR](generics.md) · [zh-CN](../../zh-CN/language-basics/generics.md) · [zh-TW](../../zh-TW/language-basics/generics.md)
+언어: [en-US](../../en-US/language-basics/generics.md) · [de-DE](../../de-DE/language-basics/generics.md) · [es-ES](../../es-ES/language-basics/generics.md) · [fr-FR](../../fr-FR/language-basics/generics.md) · [it-IT](../../it-IT/language-basics/generics.md) · [ja-JP](../../ja-JP/language-basics/generics.md) · [ko-KR](generics.md) · [pt-BR](../../pt-BR/language-basics/generics.md) · [ru-RU](../../ru-RU/language-basics/generics.md) · [zh-CN](../../zh-CN/language-basics/generics.md) · [zh-TW](../../zh-TW/language-basics/generics.md)

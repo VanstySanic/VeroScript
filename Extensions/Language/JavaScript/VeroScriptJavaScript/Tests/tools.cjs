@@ -405,3 +405,60 @@ test('standalone AOT discards void call results like the VM', { skip: !aotCompil
 		assert.equal(require(output).run().exitCode, success(session.run()).exitCode);
 	});
 });
+
+test('known array indexing emits integer indices, validates dynamic numbers and rejects invalid accesses', () => {
+	const positive = {
+		read: 'return a[0];',
+		write: 'a[0] = 3; return a[0];',
+		compound: 'a[1] += 7; return a[1];',
+		variable: '/** @type {number} */ let i = 1;\nreturn a[i];',
+	};
+	const expected = { read: 1, write: 3, compound: 9, variable: 2 };
+	for (const [name, body] of Object.entries(positive)) {
+		const source = '/** @returns {number} */\nexport function run() {\n  /** @type {number[]} */ let a = [1, 2];\n  ' + body + '\n}';
+		const reference = new Function(source.replace('export ', '') + '\nreturn run();')();
+		assert.equal(reference, expected[name]);
+		const emitted = tools.transpileSource(source, options);
+		assert.doesNotMatch(emitted.source, /\[0\.0\]|\[1\.0\]/u);
+		withSession(session => {
+			success(session.loadSource(emitted.source));
+			assert.equal(session.call('run').value, reference, name);
+		});
+	}
+	const evalOrder = [
+		'/** @type {number} */ let trace = 0;',
+		'/** @param {number[]} target @returns {number[]} */ function pick(target) { trace = trace * 10 + 1; return target; }',
+		'/** @returns {number} */ function idx() { trace = trace * 10 + 2; return 1; }',
+		'/** @returns {number} */ function rhs() { trace = trace * 10 + 3; return 5; }',
+		'/** @returns {number} */ export function checkOrder() {',
+		'  trace = 0;',
+		'  /** @type {number[]} */ let a = [10, 20];',
+		'  pick(a)[idx()] += rhs();',
+		'  return trace * 100 + a[1];',
+		'}',
+	].join('\n');
+	const orderRef = new Function(evalOrder.replace('export ', '') + '\nreturn checkOrder();')();
+	withSession(session => {
+		success(session.loadSource(tools.transpileSource(evalOrder, options).source));
+		assert.equal(session.call('checkOrder').value, orderRef);
+	});
+	for (const bad of [
+		'/** @returns {number} */ function f() {\n/** @type {number[]} */\nlet a = [1, 2];\nreturn a[1.5];\n}',
+		'/** @returns {number} */ function f() {\n/** @type {number[]} */\nlet a = [1, 2];\nreturn a[-1];\n}',
+		'/** @returns {number} */ function f() {\n/** @type {string} */\nlet s = "ab";\nreturn s[0];\n}',
+	]) {
+		assert.throws(() => tools.transpileSource(bad, { ...options, fileName: 'bad-index.js' }),
+			error => error.code === 'VJS2005' && error.location.file === 'bad-index.js');
+	}
+	const runtimeBad = [
+		'/** @param {number} i @returns {number} */ export function at(i) {\n/** @type {number[]} */\nlet a = [1, 2];\nreturn a[i];\n}',
+		'/** @param {number} i @returns {number} */ export function put(i) {\n/** @type {number[]} */\nlet a = [1, 2];\na[i] = 9;\nreturn a[0];\n}',
+	].join('\n');
+	withSession(session => {
+		success(session.loadSource(tools.transpileSource(runtimeBad, options).source));
+		assert.throws(() => session.call('at', 1.5));
+		assert.throws(() => session.call('at', -1));
+		assert.throws(() => session.call('at', 5));
+		assert.throws(() => session.call('put', 5));
+	});
+});

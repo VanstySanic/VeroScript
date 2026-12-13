@@ -155,8 +155,8 @@ RefOwner ref_owner = RefOwner();
 RefOwner read_ref_owner() { return ref_owner; }
 void release_ref_owner() { ref_owner = nullptr; }
 int read_ref_owner_destroyed() { return ref_owner_destroyed; }
-int hold_field(ref int field) { yield; field++; return field; }
-int hold_reference() { return hold_field(ref ref_owner.value); }
+int hold_field(int& field) { yield; field++; return field; }
+int hold_reference() { return hold_field(&ref_owner.value); }
 struct YieldSnapshot
 {
 	int value = 1;

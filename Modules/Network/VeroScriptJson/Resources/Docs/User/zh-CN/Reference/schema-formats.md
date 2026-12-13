@@ -65,4 +65,4 @@ IDNA 数据固定为 Unicode 17 / python-idna 3.12；只有生成后的 C++ 表�
 
 [JSON](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-[en-US](../../en-US/Reference/schema-formats.md) · [fr-FR](../../fr-FR/Reference/schema-formats.md) · [ja-JP](../../ja-JP/Reference/schema-formats.md) · [ko-KR](../../ko-KR/Reference/schema-formats.md) · [zh-CN](schema-formats.md) · [zh-TW](../../zh-TW/Reference/schema-formats.md)
+[en-US](../../en-US/Reference/schema-formats.md) · [de-DE](../../de-DE/Reference/schema-formats.md) · [es-ES](../../es-ES/Reference/schema-formats.md) · [fr-FR](../../fr-FR/Reference/schema-formats.md) · [it-IT](../../it-IT/Reference/schema-formats.md) · [ja-JP](../../ja-JP/Reference/schema-formats.md) · [ko-KR](../../ko-KR/Reference/schema-formats.md) · [pt-BR](../../pt-BR/Reference/schema-formats.md) · [ru-RU](../../ru-RU/Reference/schema-formats.md) · [zh-CN](schema-formats.md) · [zh-TW](../../zh-TW/Reference/schema-formats.md)

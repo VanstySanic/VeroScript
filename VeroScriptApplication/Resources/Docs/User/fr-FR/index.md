@@ -12,7 +12,7 @@ L’inventaire vérifie taille, SHA-256 et permissions de chaque fichier. Les ch
 
 L’adaptateur libsodium facultatif fournit XChaCha20-Poly1305 IETF et Ed25519 ; le ZIP externe reste lisible. Le consommateur définit les clés fiables et le seuil de signataires indépendants. Un échec ne provoque aucun repli en clair. Les répertoires et exécutables autonomes utilisent une signature du contenu ; la signature native reste une étape distincte. Ne distribuez jamais les fichiers de clés.
 
-La délégation au Runtime a lieu au plus une fois et transmet arguments, sorties et code de retour. `VeroScriptSession::ReloadApplication` remplace code et environnement ensemble, avec restauration en cas d’échec. Respectez le thread propriétaire et les durées de vie ; l’annulation ne peut interrompre un rappel natif bloquant. SDK : `find_package(VeroScriptApplication 0.6.1 EXACT CONFIG REQUIRED)`.
+La délégation au Runtime a lieu au plus une fois et transmet arguments, sorties et code de retour. `VeroScriptSession::ReloadApplication` remplace code et environnement ensemble, avec restauration en cas d’échec. Respectez le thread propriétaire et les durées de vie ; l’annulation ne peut interrompre un rappel natif bloquant. SDK : `find_package(VeroScriptApplication 0.7.1 EXACT CONFIG REQUIRED)`.
 
 La recomposition d’une application signée exige une politique de signature explicite pour le nouveau contenu.
 
@@ -68,4 +68,4 @@ veroscript-runtime --path /absolute/export-dir /absolute/ext-locked.vsapp -- arg
 
 [Documentation utilisateur](../../../../../Resources/Docs/User/fr-FR/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

@@ -21,6 +21,9 @@
 			bool bMethodReturn = false;
 			std::string MethodName;
 			bool bNamespacePrefix = false;
+			bool bScopeOperator = false;
+			bool bQualifiedAncestor = false;
+			std::string AncestorTypeName;
 			std::uint32_t ReplaceLine = 1;
 			std::uint32_t ReplaceStartColumn = 1;
 			std::uint32_t ReplaceEndColumn = 1;
@@ -2477,7 +2480,7 @@
 
 				auto CompleteNamespacePrefix = [&]()
 				{
-					if (MemberContext.bPostfixReceiver)
+					if (MemberContext.bPostfixReceiver || !MemberContext.bScopeOperator)
 					{
 						return false;
 					}
@@ -2720,7 +2723,7 @@
 				std::unordered_map<std::string, FInheritedMemberCompletion> MembersByLabel;
 				std::string AccessContext =
 				    VeroScriptSymbolQuery::ResolveEnclosingTypeName(Program, AstPosition);
-				// `this.` / `Super.` completions use the enclosing type's access domain.
+				// `this.` / `Super::` completions use the enclosing type's access domain.
 				if (AccessContext.empty() && (MemberContext.ReceiverName == "this" || MemberContext.ReceiverName == "Super") && !TypeName.empty())
 				{
 					AccessContext = MemberContext.ReceiverName == "this"
@@ -2731,6 +2734,88 @@
 						AccessContext = TypeName;
 					}
 				}
+				if (MemberContext.bQualifiedAncestor)
+				{
+					if (TypeName.empty())
+					{
+						return Result;
+					}
+					std::string AncestorType = ResolveTypeAlias(Program, StripGenericArgs(MemberContext.AncestorTypeName));
+					if (AncestorType.empty())
+					{
+						AncestorType = StripGenericArgs(MemberContext.AncestorTypeName);
+					}
+					std::vector<std::string> Hierarchy;
+					CollectTypeHierarchy(Program, TypeName, Hierarchy);
+					const std::string ResolvedAncestor = ResolveTypeAlias(Program, AncestorType);
+					std::string MatchedAncestor;
+					for (const std::string& Entry : Hierarchy)
+					{
+						const std::string EntryHead = StripGenericArgs(Entry);
+						if (EntryHead == AncestorType || EntryHead == ResolvedAncestor
+						    || SymbolNameMatchesIdent(EntryHead, AncestorType))
+						{
+							MatchedAncestor = Entry;
+							break;
+						}
+					}
+					if (MatchedAncestor.empty())
+					{
+						return Result;
+					}
+					AppendCompletionMembersAlongHierarchy(
+					    Program,
+					    SymbolsResult.Symbols,
+					    MatchedAncestor,
+					    Result.Prefix,
+					    MembersByLabel,
+					    AccessContext,
+					    CallableAccess);
+					for (auto It = MembersByLabel.begin(); It != MembersByLabel.end();)
+					{
+						const auto& Member = It->second;
+						if (Member.Kind != EDocumentSymbolKind::Method || Member.bIsStatic)
+						{
+							It = MembersByLabel.erase(It);
+						}
+						else
+						{
+							++It;
+						}
+					}
+					std::unordered_map<std::string, FCompletionItem> Items;
+					for (auto& Pair : MembersByLabel)
+					{
+						FCompletionItem Item;
+						Item.Kind = Pair.second.Kind;
+						Item.Label = Pair.second.Label;
+						Item.Detail = std::move(Pair.second.Detail);
+						Item.InsertText = Pair.second.Label;
+						Item.bSoftBuiltin = Pair.second.bSoftBuiltin;
+						Items.insert_or_assign(Pair.first, std::move(Item));
+					}
+					ApplyContextualSnippets(KeywordMode, Items);
+					MergeCallableOverloadItems(Items);
+					FinishSortedItems(Items, ECompletionRankContext::Member);
+					return Result;
+				}
+				const bool bSuperShadowedByLocal = MemberContext.ReceiverName == "Super" && std::any_of(
+				    ReceiverLocals.begin(),
+				    ReceiverLocals.end(),
+				    [](const FSymbolQueryHit& Hit)
+				{
+					return Hit.Name == "Super";
+				});
+				const bool bSpecialSuper = MemberContext.ReceiverName == "Super" && !bSuperShadowedByLocal;
+				if (bSpecialSuper && !MemberContext.bScopeOperator)
+				{
+					return Result;
+				}
+				const bool bValueReceiver = bKnownValueReceiver || MemberContext.bPostfixReceiver || MemberContext.bIndexElement || MemberContext.bMethodReturn;
+				if (MemberContext.bScopeOperator && bValueReceiver && !bTypeApplicationReceiver && !bSpecialSuper)
+				{
+					return Result;
+				}
 				AppendCompletionMembersAlongHierarchy(
 				    Program,
 				    SymbolsResult.Symbols,
@@ -2740,12 +2825,30 @@
 				    AccessContext,
 				    CallableAccess);
 				AppendSoftContainerMembers(TypeName, Result.Prefix, MembersByLabel, &Program);
-				if (bTypeApplicationReceiver)
+				const bool bScopeOnType = MemberContext.bScopeOperator && !bSpecialSuper && !TypeName.empty();
+				if (bTypeApplicationReceiver || bScopeOnType)
 				{
+					bool bAllowQualifiedInstanceMethods = false;
+					if (bScopeOnType && !AccessContext.empty())
+					{
+						std::vector<std::string> EnclosingHierarchy;
+						CollectTypeHierarchy(Program, AccessContext, EnclosingHierarchy);
+						const std::string TargetHead = StripGenericArgs(TypeName);
+						for (const std::string& Entry : EnclosingHierarchy)
+						{
+							if (StripGenericArgs(Entry) == TargetHead)
+							{
+								bAllowQualifiedInstanceMethods = true;
+								break;
+							}
+						}
+					}
 					for (auto It = MembersByLabel.begin(); It != MembersByLabel.end();)
 					{
 						const auto& Member = It->second;
-						if ((Member.Kind == EDocumentSymbolKind::Field || Member.Kind == EDocumentSymbolKind::Method) && !Member.bIsStatic)
+						const bool bInstanceField = Member.Kind == EDocumentSymbolKind::Field && !Member.bIsStatic;
+						const bool bInstanceMethod = Member.Kind == EDocumentSymbolKind::Method && !Member.bIsStatic;
+						if (bInstanceField || (bInstanceMethod && !bAllowQualifiedInstanceMethods))
 						{
 							It = MembersByLabel.erase(It);
 						}
@@ -2876,6 +2979,10 @@
 					Item.Kind = Pair.second.Kind;
 					Item.Label = Pair.second.Label;
 					Item.Detail = std::move(Pair.second.Detail);
+					if (Pair.second.bIsStatic && !MemberContext.bScopeOperator && Item.Detail.find("static ") == std::string::npos && Item.Detail != "static")
+					{
+						Item.Detail = Item.Detail.empty() ? std::string("static") : ("static " + Item.Detail);
+					}
 					Item.InsertText = Pair.second.Label;
 					Item.bSoftBuiltin = Pair.second.bSoftBuiltin;
 					Items.insert_or_assign(Pair.first, std::move(Item));

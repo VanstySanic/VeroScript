@@ -378,7 +378,7 @@ void main() {
 				"CallNative must not stamp Array metadata onto the host's shared array");
 	}
 
-	// Mutable ref shares the handle; by-value / const ref keep isolation.
+	// Mutable shares& the handle; by-value / keep const& isolation.
 	if (!ArrayRegistry.RegisterNative(
 				"bump_first",
 				ENativeType::Void,
@@ -470,7 +470,7 @@ void main() {
 			{NativeParamFlagRef}))
 	{
 		std::cerr << ErrorId << '\n';
-		return Fail("RegisterNative ref on Int should succeed");
+		return Fail("RegisterNative on& Int should succeed");
 	}
 	if (!ArrayRegistry.RegisterNative(
 				"set_blue",
@@ -494,7 +494,7 @@ void main() {
 				ErrorId))
 	{
 		std::cerr << ErrorId << '\n';
-		return Fail("structured native enum ref registration should succeed");
+		return Fail("structured native enum registration& should succeed");
 	}
 	if (!ArrayRegistry.RegisterNative(
 				"echo_color",
@@ -554,11 +554,11 @@ void main() {
 			{"int"},
 			{NativeParamFlagConstRef}))
 	{
-		return Fail("RegisterNative const-ref without ref bit should fail");
+		return Fail("RegisterNative const-without& ref bit should fail");
 	}
 	if (ErrorId != "diag.hostbinding_param_flags_const_ref_requires_ref")
 	{
-		return Fail("const-ref without ref bit should report the dedicated diagnostic");
+		return Fail("const-without& ref bit should report the dedicated diagnostic");
 	}
 
 	// Direct native tables bypass FHostBindingRegistry, so both compile and
@@ -659,13 +659,13 @@ void main() {
 	RawNatives[0].ParamFlags = {NativeParamFlagConstRef};
 	if (NativeParamFlagsAreValid(RawNatives[0]))
 	{
-		return Fail("direct native const-ref without ref should be invalid");
+		return Fail("direct native const-without& ref should be invalid");
 	}
 	RawNatives[0].ParamTypes = {ENativeType::Int};
 	RawNatives[0].ParamFlags = {NativeParamFlagRef};
 	if (!NativeParamFlagsAreValid(RawNatives[0]))
 	{
-		return Fail("direct native ref on scalar should be valid");
+		return Fail("direct native on& scalar should be valid");
 	}
 	RawNatives[0].ParamFlags = {0, 0};
 	if (NativeParamFlagsAreValid(RawNatives[0]))
@@ -680,7 +680,7 @@ void main() {
 enum class Color { Red = 1, Blue = 2 }
 void main() {
 	Color color = Color::Red;
-	set_blue(ref color);
+	set_blue(&color);
 	Color echoed = echo_color(color);
 	if (color != Color::Blue || echoed != Color::Blue) {
 		int zero = 0;
@@ -688,17 +688,17 @@ void main() {
 	}
 
 	int scalar = 5;
-	bump_ref_int(ref scalar);
+	bump_ref_int(&scalar);
 	expect_eq(scalar, 12);
 
 	array<int> a = array<int>();
 	a.push(10);
-	bump_first(ref a);
+	bump_first(&a);
 	expect_eq(a[0], 11);
 
 	array<int> b = array<int>();
 	b.push(10);
-	bump_first_const(ref b);
+	bump_first_const(&b);
 	expect_eq(b[0], 10);
 
 	array<int> c = array<int>();
@@ -711,8 +711,8 @@ void main() {
 			RefOptions);
 	if (!RefCompile.bSuccess || !RefCompile.Module)
 	{
-		std::cerr << "array ref ABI compile failed: " << RefCompile.Error.Message << '\n';
-		return Fail("Array ref CallNative script should compile");
+		std::cerr << "array ABI& compile failed: " << RefCompile.Error.Message << '\n';
+		return Fail("Array CallNative& script should compile");
 	}
 	VeroScriptVm RefVm(std::cout);
 		VeroScript::Test::Configure(RefVm);
@@ -722,8 +722,8 @@ void main() {
 			{},
 				&ArrayRegistry.GetNativeFunctions()))
 	{
-		std::cerr << "array ref ABI run failed: " << RefVm.GetError().Message << '\n';
-		return Fail("Array ref CallNative round-trip should run");
+		std::cerr << "array ABI& run failed: " << RefVm.GetError().Message << '\n';
+		return Fail("Array CallNative& round-trip should run");
 	}
 
 	{
@@ -732,7 +732,7 @@ void main() {
 void main() {
 	array<int> a = array<int>();
 	a.push(1);
-	sum_ints(ref a);
+	sum_ints(&a);
 }
 )",
 				"<native_array_ref_reject>",
@@ -1755,7 +1755,7 @@ void inspect(Widget widget) {
 			R"(
 void main() {
 	map<int,int> m = map<int,int>();
-	map_put_ref(ref m, 1, 42);
+	map_put_ref(&m, 1, 42);
 	expect_eq(m[1], 42);
 
 	map<int,int> n = map<int,int>();
@@ -1764,7 +1764,7 @@ void main() {
 	expect_eq(n[2], 7);
 
 	set<int> s = set<int>();
-	set_add_ref(ref s, 5);
+	set_add_ref(&s, 5);
 	expect_eq(s.has(5) ? 1 : 0, 1);
 
 	map<char,int> charMap = {'A': 7};
@@ -1776,7 +1776,7 @@ void main() {
 	array<int> row = array<int>();
 	row.push(1);
 	nested.push(row);
-	bump_nested(ref nested);
+	bump_nested(&nested);
 	expect_eq(nested[0][0], 11);
 
 	array<array<int>> nested2 = array<array<int>>();
@@ -1787,12 +1787,12 @@ void main() {
 	expect_eq(nested2[0][0], 1);
 
 	multiset<int> bag = {2, 2};
-	touch_multiset_ref(ref bag);
+	touch_multiset_ref(&bag);
 	bag.add(2);
 	expect_eq(bag.count(2), 3);
 
 	ordered_multiset<int> orderedBag = {3, 3};
-	touch_ordered_multiset_ref(ref orderedBag);
+	touch_ordered_multiset_ref(&orderedBag);
 	orderedBag.add(3);
 	expect_eq(orderedBag.count(3), 3);
 
@@ -1852,12 +1852,12 @@ void main() {
 	}
 
 	const FCompileResult CorruptRefCompile = VeroScriptCompile::CompileSource(
-			"void main() { map<int,int> m = map<int,int>(); corrupt_map_ref(ref m); }\n",
+			"void main() { map<int,int> m = map<int,int>(); corrupt_map_ref(&m); }\n",
 			"<native_corrupt_mutable_ref>",
 			MapOptions);
 	if (!CorruptRefCompile.bSuccess || !CorruptRefCompile.Module)
 	{
-		return Fail("mutable-ref corruption fixture should compile");
+		return Fail("mutable-corruption& fixture should compile");
 	}
 	VeroScriptVm CorruptRefVm(std::cout);
 		VeroScript::Test::Configure(CorruptRefVm);
@@ -1872,7 +1872,7 @@ void main() {
 	if (CorruptRefVm.GetError().Message.find("corrupted mutable-ref container")
 			== std::string::npos)
 	{
-		return Fail("mutable-ref corruption should report a clear boundary error");
+		return Fail("mutable-corruption& should report a clear boundary error");
 	}
 
 	{

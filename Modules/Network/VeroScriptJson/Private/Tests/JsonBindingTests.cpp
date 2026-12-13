@@ -82,7 +82,7 @@ int main()
 	if (a.get("answer").as_int64() != 42) return 1;
 	if (b.get("answer").as_int64() != 7) return 2;
 	VS::Json::error e = VS::Json::error();
-	if (VS::Json::try_parse("{", ref a, ref e)) return 3;
+	if (VS::Json::try_parse("{", &a, &e)) return 3;
 	if (e.code() == 0) return 4;
 	if (a.get("answer").as_int64() != 42) return 5;
 	if (!VS::Json::from_number("1.0").equals(VS::Json::from_int(1))) return 6;
@@ -132,39 +132,39 @@ int main()
 	other_options.set_duplicate_keys(0);
 	if (options.duplicate_keys() != 2 || other_options.duplicate_keys() != 0) return 26;
 	if (VS::Json::parse_with_options("{\"x\":1,\"x\":2}", options).get("x").as_int64() != 2) return 27;
-	if (VS::Json::try_parse_with_options("{\"x\":1,\"x\":2}", ref a, ref e, other_options)) return 28;
+	if (VS::Json::try_parse_with_options("{\"x\":1,\"x\":2}", &a, &e, other_options)) return 28;
 	VS::Json::limits limits = options.limits();
 	limits.set_input_bytes(2);
 	options.set_limits(limits);
-	if (VS::Json::try_parse_with_options("null", ref a, ref e, options) || e.code() == 0) return 29;
+	if (VS::Json::try_parse_with_options("null", &a, &e, options) || e.code() == 0) return 29;
 	if (options.limits().input_bytes() != 2 || other_options.limits().input_bytes() == 2) return 30;
 	VS::Json::write_options output_options = VS::Json::write_options();
 	output_options.set_sort_keys(true);
 	string encoded = "unchanged";
-	if (!VS::Json::try_write_with_options(VS::Json::parse("{\"b\":1,\"a\":2}"), ref encoded, ref e, output_options)) return 31;
+	if (!VS::Json::try_write_with_options(VS::Json::parse("{\"b\":1,\"a\":2}"), &encoded, &e, output_options)) return 31;
 	if (encoded != "{\"a\":2,\"b\":1}" || e.code() != 0) return 32;
 	if (VS::Json::parse(encoded).write_with_options(output_options) != encoded) return 33;
 	limits.set_output_bytes(1);
 	output_options.set_limits(limits);
-	if (VS::Json::try_write_with_options(a, ref encoded, ref e, output_options) || encoded != "{\"a\":2,\"b\":1}") return 34;
+	if (VS::Json::try_write_with_options(a, &encoded, &e, output_options) || encoded != "{\"a\":2,\"b\":1}") return 34;
 	VS::Json::value number = VS::Json::from_int(77);
-	if (VS::Json::try_number("+1", ref number, ref e) || number.as_int64() != 77) return 35;
-	if (!VS::Json::try_number("1.0", ref number, ref e) || e.code() != 0) return 36;
+	if (VS::Json::try_number("+1", &number, &e) || number.as_int64() != 77) return 35;
+	if (!VS::Json::try_number("1.0", &number, &e) || e.code() != 0) return 36;
 	int64 integer = 123;
-	if (!VS::Json::try_as_int64(number, ref integer, ref e) || integer != 1) return 37;
-	if (VS::Json::try_as_int64(VS::Json::from_number("1.5"), ref integer, ref e) || integer != 1) return 38;
+	if (!VS::Json::try_as_int64(number, &integer, &e) || integer != 1) return 37;
+	if (VS::Json::try_as_int64(VS::Json::from_number("1.5"), &integer, &e) || integer != 1) return 38;
 	double floating = 99.0;
-	if (VS::Json::try_as_double_exact(VS::Json::from_number("0.1"), ref floating, ref e) || floating != 99.0) return 39;
-	if (!VS::Json::try_as_double(VS::Json::from_number("0.1"), ref floating, ref e)) return 40;
+	if (VS::Json::try_as_double_exact(VS::Json::from_number("0.1"), &floating, &e) || floating != 99.0) return 39;
+	if (!VS::Json::try_as_double(VS::Json::from_number("0.1"), &floating, &e)) return 40;
 	bool boolean = false;
-	if (!VS::Json::try_as_bool(VS::Json::from_bool(true), ref boolean, ref e) || !boolean) return 41;
-	if (!VS::Json::try_as_string(VS::Json::from_string("ok"), ref encoded, ref e) || encoded != "ok") return 42;
-	if (!VS::Json::try_resolve(d, "/answer", ref number, ref e) || number.as_int64() != 42) return 43;
-	if (VS::Json::try_resolve(d, "/absent", ref number, ref e) || number.as_int64() != 42) return 44;
-	if (!VS::Json::try_patch(d, VS::Json::parse("[]"), ref p, ref e) || !p.has_value()) return 45;
-	if (VS::Json::try_patch(d, VS::Json::parse("[{\"op\":\"remove\",\"path\":\"/absent\"}]"), ref p, ref e)) return 46;
+	if (!VS::Json::try_as_bool(VS::Json::from_bool(true), &boolean, &e) || !boolean) return 41;
+	if (!VS::Json::try_as_string(VS::Json::from_string("ok"), &encoded, &e) || encoded != "ok") return 42;
+	if (!VS::Json::try_resolve(d, "/answer", &number, &e) || number.as_int64() != 42) return 43;
+	if (VS::Json::try_resolve(d, "/absent", &number, &e) || number.as_int64() != 42) return 44;
+	if (!VS::Json::try_patch(d, VS::Json::parse("[]"), &p, &e) || !p.has_value()) return 45;
+	if (VS::Json::try_patch(d, VS::Json::parse("[{\"op\":\"remove\",\"path\":\"/absent\"}]"), &p, &e)) return 46;
 	if (p.get().get("answer").as_int64() != 42 || e.patch_operation() != 0) return 47;
-	if (!VS::Json::try_merge_patch(a, VS::Json::parse("null"), ref number, ref e) || number.kind() != 0) return 48;
+	if (!VS::Json::try_merge_patch(a, VS::Json::parse("null"), &number, &e) || number.kind() != 0) return 48;
 	options.set_duplicate_keys(3);
 	limits.set_input_bytes(1024);
 	options.set_limits(limits);
@@ -186,7 +186,7 @@ int main()
 	zero_token_opts.set_limits(zero_token_limits);
 	VS::Json::value zero_val = VS::Json::from_int(7);
 	VS::Json::error zero_err = VS::Json::error();
-	if (VS::Json::try_parse_with_options("0", ref zero_val, ref zero_err, zero_token_opts) || zero_err.code() == 0 || zero_val.as_int64() != 7) return 61;
+	if (VS::Json::try_parse_with_options("0", &zero_val, &zero_err, zero_token_opts) || zero_err.code() == 0 || zero_val.as_int64() != 7) return 61;
 	VS::Json::reader zero_reader = VS::Json::make_reader_with_options(zero_token_opts);
 	if (zero_reader.feed("0", true) != 0 || zero_reader.state() != 3 || zero_reader.error().code() == 0) return 62;
 	output_options = VS::Json::write_options();
@@ -205,8 +205,8 @@ R"(
 	if (!schema.compiled() || !schema.is_valid(VS::Json::from_int(1)) || schema.is_valid(VS::Json::from_number("9007199254740993.0"))) return 51;
 	VS::Json::schema_report report = schema.validate(VS::Json::from_string("bad"));
 	if (report.valid() || report.truncated() || report.size() != 1 || report.issue(0).get("keyword").as_string() != "type") return 52;
-	if (VS::Json::try_compile_schema(VS::Json::parse("{\"type\":12}"), ref schema, ref e) || e.message_id() != "json.schema" || !schema.compiled()) return 53;
-	if (!VS::Json::try_validate_schema(schema, VS::Json::from_number("1.0"), ref report, ref e) || !report.valid() || e.code() != 0) return 54;
+	if (VS::Json::try_compile_schema(VS::Json::parse("{\"type\":12}"), &schema, &e) || e.message_id() != "json.schema" || !schema.compiled()) return 53;
+	if (!VS::Json::try_validate_schema(schema, VS::Json::from_number("1.0"), &report, &e) || !report.valid() || e.code() != 0) return 54;
 	VS::Json::schema_options schema_options = VS::Json::schema_options();
 	schema_options.set_retrieval_uri("https://example.test/root.json");
 	VS::Json::schema_options schema_options_copy = schema_options;
@@ -321,7 +321,7 @@ class PrivateFactory {public:static PkgNeeds create(VS::Json::value input,VS::Js
  PkgBox<int> box=VS::Json::converter<PkgBox<int>>::read(VS::Json::parse("{\"payload\":31}"));assert(box.payload==31);
  PkgValueBox<string,7,true> value_box=VS::Json::converter<PkgValueBox<string,7,true>>::read(VS::Json::parse("{\"payload\":\"library\"}"));
  assert(value_box.payload=="library" && value_box.count==7 && value_box.enabled);
- VS::Json::value value_box_data=VS::Json::converter<PkgValueBox<string,7,true>>::write(ref value_box);
+ VS::Json::value value_box_data=VS::Json::converter<PkgValueBox<string,7,true>>::write(&value_box);
  assert(VS::Json::converter<PkgValueBox<string,7,true>>::schema().kind()==5 && value_box_data.get("count").as_int64()==7);
  PkgLexical::Item nested=PkgLexical::Item();assert(nested.value==17);
  PkgScope::Record scoped=VS::Json::converter<PkgScope::Record>::read(VS::Json::parse("{\"count\":33,\"role\":\"Write\"}"));assert(scoped.count==33 && scoped.role==PkgScope::Role::Write);
@@ -331,7 +331,7 @@ class PrivateFactory {public:static PkgNeeds create(VS::Json::value input,VS::Js
 R"(
  VS::Json::schema value_box_schema=VS::Json::compile_schema(VS::Json::converter<PkgValueBox<string,7,true>>::schema());
  assert(value_box_schema.is_valid(value_box_data));
- VS::Json::schema scoped_schema=VS::Json::compile_schema(VS::Json::converter<PkgScope::Record>::schema());assert(scoped_schema.is_valid(VS::Json::converter<PkgScope::Record>::write(ref scoped)));
+ VS::Json::schema scoped_schema=VS::Json::compile_schema(VS::Json::converter<PkgScope::Record>::schema());assert(scoped_schema.is_valid(VS::Json::converter<PkgScope::Record>::write(&scoped)));
 )"
 #endif
 ;
@@ -341,7 +341,7 @@ R"(
 				R"(PkgNeeds needs=VS::Json::converter<PkgNeeds>::read(VS::Json::parse("{\"n\":41}"));assert(needs.n==41);)";
 			Checks += R"(
 ImportedBase polymorphic=ImportedChild();
-VS::Json::value envelope=VS::Json::converter<ImportedBase>::write(ref polymorphic);
+VS::Json::value envelope=VS::Json::converter<ImportedBase>::write(&polymorphic);
 ImportedBase restored=VS::Json::converter<ImportedBase>::read(envelope);
 assert(restored.marker==12 && envelope.get("kind").as_string()=="child");
 assert(VS::Json::converter<ImportedBase>::schema().kind()==5);
@@ -445,7 +445,7 @@ static bool ModuleBudget()
 		}
 		Source += "import \"" + Name + "\";\n";
 	}
-	Source += "int main(){Budget79 input=Budget79();VS::Json::value value=VS::Json::converter<Budget79>::write(ref input);"
+	Source += "int main(){Budget79 input=Budget79();VS::Json::value value=VS::Json::converter<Budget79>::write(&input);"
 			  "Budget79 output=VS::Json::converter<Budget79>::read(value);if(output.value!=79)return 1;return 0;}";
 	if (!Run(Json::QueryModule, {}, Source, false, PathUtil::ToUtf8(Root / "main.vs")))
 	{
@@ -534,7 +534,7 @@ int main()
 	VS::Json::error error = VS::Json::error();
 	auto parse = [&output = parsed, &failure = error]() -> bool
 	{
-		return VS::Json::try_parse("42", ref output, ref failure);
+		return VS::Json::try_parse("42", &output, &failure);
 	};
 	assert(parse() && parsed.as_int64() == 42);
 	VS::Json::value first = remember(7);

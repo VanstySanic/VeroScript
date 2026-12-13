@@ -62,4 +62,4 @@
 
 [開発者文書](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/ja-JP/index.md)
 
-言語: [en-US](../en-US/jit-and-concurrency.md) · [fr-FR](../fr-FR/jit-and-concurrency.md) · [ja-JP](jit-and-concurrency.md) · [ko-KR](../ko-KR/jit-and-concurrency.md) · [zh-CN](../zh-CN/jit-and-concurrency.md) · [zh-TW](../zh-TW/jit-and-concurrency.md)
+言語: [en-US](../en-US/jit-and-concurrency.md) · [de-DE](../de-DE/jit-and-concurrency.md) · [es-ES](../es-ES/jit-and-concurrency.md) · [fr-FR](../fr-FR/jit-and-concurrency.md) · [it-IT](../it-IT/jit-and-concurrency.md) · [ja-JP](jit-and-concurrency.md) · [ko-KR](../ko-KR/jit-and-concurrency.md) · [pt-BR](../pt-BR/jit-and-concurrency.md) · [ru-RU](../ru-RU/jit-and-concurrency.md) · [zh-CN](../zh-CN/jit-and-concurrency.md) · [zh-TW](../zh-TW/jit-and-concurrency.md)

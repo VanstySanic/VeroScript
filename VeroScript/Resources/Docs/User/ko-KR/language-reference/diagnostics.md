@@ -10,7 +10,7 @@ VeroScript 문제는 일반적으로 컴파일 진단 및 런타임 오류에 �
 veroscript --check script.vs
 ```
 
-확인 모드는 `main`을 호출하지 않으므로 저장 시간 편집기 확인, CI 유효성 검사 및 사전 패키지 확인에 적합합니다. 진단에는 일반적으로 파일, 행 및 열 정보, 설명이 포함됩니다. 하나의 근본 원인으로 인해 여러 가지 관련 진단이 생성될 수 있으므로 가장 빠른 오류를 먼저 수정하세요.
+확인 모드는 `main`을 호출하지 않으므로 저장 시간 편집기 확인, CI 유효성 검사 및 사전 패키지 확인에 적합합니다. 진단에는 파일, 행 및 열 정보가 포함되며, 깔끔한 소스 이름(내부 링크 표식 없이 오버로드 시그니처, 범위, 제네릭 인수, 참조/`const` 계층 보존)을 렌더링하고 잘못된 `.` / `::` 접근 구분자를 정확히 가리킵니다. 하나의 근본 원인으로 인해 여러 가지 관련 진단이 생성될 수 있으므로 가장 빠른 오류를 먼저 수정하세요.
 
 ## 런타임 오류
 
@@ -56,4 +56,4 @@ veroscript --lang en --check script.vs
 
 [사용자 문서](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../../en-US/language-reference/diagnostics.md) · [fr-FR](../../fr-FR/language-reference/diagnostics.md) · [ja-JP](../../ja-JP/language-reference/diagnostics.md) · [ko-KR](diagnostics.md) · [zh-CN](../../zh-CN/language-reference/diagnostics.md) · [zh-TW](../../zh-TW/language-reference/diagnostics.md)
+언어: [en-US](../../en-US/language-reference/diagnostics.md) · [de-DE](../../de-DE/language-reference/diagnostics.md) · [es-ES](../../es-ES/language-reference/diagnostics.md) · [fr-FR](../../fr-FR/language-reference/diagnostics.md) · [it-IT](../../it-IT/language-reference/diagnostics.md) · [ja-JP](../../ja-JP/language-reference/diagnostics.md) · [ko-KR](diagnostics.md) · [pt-BR](../../pt-BR/language-reference/diagnostics.md) · [ru-RU](../../ru-RU/language-reference/diagnostics.md) · [zh-CN](../../zh-CN/language-reference/diagnostics.md) · [zh-TW](../../zh-TW/language-reference/diagnostics.md)

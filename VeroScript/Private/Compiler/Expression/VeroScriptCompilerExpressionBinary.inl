@@ -279,7 +279,7 @@
 					else if (Runtime::IsMultiSetTypeName(ContainerType)
 							|| Runtime::IsOrderedMultiSetTypeName(ContainerType))
 					{
-						if (!Runtime::ParseMultiSetElementType(
+						if (!ParseMultiSetElementTypeForCompile(
 									ContainerType,
 									ExpectedKeyType))
 						{

@@ -188,7 +188,7 @@ public final class SdkTests {
 			session.register(new Bindings.Function("javaNested", NativeType.INT32, (context, result) -> {
 				try (Value nested = context.invoke("scriptAnswer")) { result.assign(nested); }
 			}));
-			session.loadSource("int scriptAnswer(){return 42;} int main(){int x=1;javaRef(ref x);return javaAdd(x)+javaNested();}").orThrow();
+			session.loadSource("int scriptAnswer(){return 42;} int main(){int x=1;javaRef(&x);return javaAdd(x)+javaNested();}").orThrow();
 			Result hostRun = session.run().orThrow();
 			check(hostRun.exitCode() == 86, "host calls, ref and nested invocation: " + hostRun);
 			check(savedCopy.get().getInt32() == 42, "retained independent callback value");
@@ -204,7 +204,7 @@ public final class SdkTests {
 					closeArgument.run();
 					replacement.set(integer(1234));
 				}));
-				session.loadSource("int change(ref int a){dropArg();a=19;return a;}").orThrow();
+				session.loadSource("int change(int& a){dropArg();a=19;return a;}").orThrow();
 				try (Value result = session.call("change", argument)) {
 					check(result.getInt32() == 19, "Call completes after argument closes");
 					fails(IllegalStateException.class, argument::getInt32);
@@ -287,8 +287,8 @@ public final class SdkTests {
 				throw new VeroScriptExitException(99);
 			}));
 			session.loadSource("""
-				int nestedExit(ref int value) { value = 55; exit(13); return 1; }
-				int nestedMutate(ref int value) { value = 91; return value; }
+				int nestedExit(int& value) { value = 55; exit(13); return 1; }
+				int nestedMutate(int& value) { value = 91; return value; }
 				int mustNotRun() { exit(99); return 2; }
 				int callExit() { return hostNestedExit(); }
 				int callReturn() { return hostNestedReturn(); }
@@ -909,9 +909,9 @@ public final class SdkTests {
 
 	private static void persistentBackend(Configuration.Backend backend, String path) throws Exception {
 		Path source = Files.createTempFile("veroscript-java-jit-reload-", ".vs");
-		String program = "class Counter{public:int value=0;int add(ref int seen){" +
+		String program = "class Counter{public:int value=0;int add(int& seen){" +
 			"++seen;value+=javaStep();return value+seen;}};Counter root=Counter();" +
-			"int tick(ref int seen){return root.add(ref seen);}int plain(int n){return n+1;}void main(){}";
+			"int tick(int& seen){return root.add(&seen);}int plain(int n){return n+1;}void main(){}";
 		try (Session session = session(); Value input = integer(41); Value seen = integer(0)) {
 			session.configure(config().backend(backend).build());
 			session.jitBackend(path);

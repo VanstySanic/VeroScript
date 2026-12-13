@@ -592,7 +592,7 @@ namespace VeroScript
 		{
 			if (Undo.Target != nullptr)
 			{
-				if (Undo.Target->ObjectElements)
+				if (Undo.Target->ObjectElements || Undo.Target->StructElements)
 				{
 					Discarded.emplace_back(std::make_shared<FSet>(std::move(*Undo.Target)));
 				}
@@ -814,6 +814,18 @@ namespace VeroScript
 						Self(Self, Entry);
 					}
 				}
+				if ((*MapHandle)->StructEntries)
+				{
+					for (const auto& Bucket : (*MapHandle)->StructEntries->Buckets)
+					{
+						for (const auto& Entry : Bucket.second)
+						{
+							if (!Entry) continue;
+							if (Entry->Key) Self(Self, FValue{Entry->Key});
+							if (Entry->ValueCell) Self(Self, Entry->ValueCell->Value);
+						}
+					}
+				}
 				return;
 			}
 			if (const auto* OrderedMap = std::get_if<FOrderedMapHandle>(&Value))
@@ -862,15 +874,37 @@ namespace VeroScript
 						Self(Self, Entry);
 					}
 				}
+				if ((*OrderedMap)->StructEntries)
+				{
+					for (const auto& Entry : (*OrderedMap)->StructEntries->Order)
+					{
+						if (!Entry) continue;
+						if (Entry->Key) Self(Self, FValue{Entry->Key});
+						if (Entry->ValueCell) Self(Self, Entry->ValueCell->Value);
+					}
+				}
 				return;
 			}
 			if (const auto* Set = std::get_if<FSetHandle>(&Value))
 			{
-				if (*Set && (*Set)->ObjectElements && KeepHandles.insert(Set->get()).second)
+				if (*Set && ((*Set)->ObjectElements || (*Set)->StructElements) && KeepHandles.insert(Set->get()).second)
 				{
-					for (const auto& Key : *(*Set)->ObjectElements)
+					if ((*Set)->ObjectElements)
 					{
-						Self(Self, FValue{Key});
+						for (const auto& Key : *(*Set)->ObjectElements)
+						{
+							Self(Self, FValue{Key});
+						}
+					}
+					if ((*Set)->StructElements)
+					{
+						for (const auto& Bucket : (*Set)->StructElements->Buckets)
+						{
+							for (const auto& Key : Bucket.second)
+							{
+								if (Key) Self(Self, FValue{Key});
+							}
+						}
 					}
 				}
 				return;

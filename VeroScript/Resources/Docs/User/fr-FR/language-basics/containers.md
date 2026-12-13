@@ -36,6 +36,7 @@ Les opérations courantes comprennent :
 | Opération | Descriptif |
 | --- | --- |
 | `m[key]` | Lire ou écrire la valeur d'une clé |
+| `key in m` | Tester si une clé existe (opérateur d'appartenance ; fonctionne aussi sur les ensembles) |
 | `m.has(key)` | Tester si une clé existe |
 | `m.remove(key)` | Supprimer une clé et indiquer si elle a été supprimée |
 | `m.keys()` | Renvoyez les clés sous `array<K>` |
@@ -47,6 +48,83 @@ Les opérations courantes comprennent :
 `map` n’est pas ordonné ; l’ordre des clés renvoyées par `keys()` n'est pas spécifiée. `ordered_map` conserve l’ordre de première insertion des clés distinctes. La mise à jour d'une clé existante ne la déplace pas.
 
 Une classe de script peut servir de clé dans une table ou d’élément dans un ensemble, y compris dans les variantes ordonnées et multiples. Le conteneur conserve une référence forte à ces objets et les compare par identité. Deux instances distinctes restent distinctes même si leurs champs ont les mêmes valeurs. Une référence de script nulle ne possède pas d’identité de clé.
+
+## Éligibilité des clés, concepts standard et clés de `struct` de script
+
+Les sept conteneurs associatifs (`map`, `ordered_map`, `multimap`, `ordered_multimap`, `set`, `multiset`, `ordered_multiset`) partagent une vérification unifiée d'éligibilité des clés. Les alias de types déclarés avec `using` ou `typedef` (par exemple `using Index = int;`) se résolvent de manière transparente aussi bien dans les déclarations directes (`map<Index, int>`, `set<Index>`) que dans les instanciations génériques.
+
+### Catégories de clés prises en charge
+
+| Catégorie de clé | Règle d'égalité et de stockage |
+| --- | --- |
+| Scalaires intégrés et chaînes | `char`, `int`, `unsigned int`, `int64`, `uint64`, `string`, `wstring` (et leurs alias) sont comparés par valeur. |
+| Énumérations | Les énumérations portées et les énumérations hôtes éligibles préservent l'identité du type d'énumération et sont comparées par valeur. |
+| Classes de script, classes hôtes, `shared<T>` / `handle<T>` | Détenus fortement et comparés par **identité d'instance ou de wrapper**, en ignorant les champs et tout `operator==` ou `hash()` défini par l'utilisateur. Les handles nuls ou invalides sont rejetés. |
+| Structures hôtes | Stockées par copie lorsque l'hôte enregistre les callbacks de clonage, d'égalité et de hachage pour le type. |
+| Structures de script | Stockées sous forme d'**instantanés par valeur indépendants** et comparées par valeur lorsque la structure satisfait le contrat de clé par valeur v1 ci-dessous. |
+| Types rejetés | `bool`, `float`, `double`, `variant`, les interfaces, `weak<T>` et les conteneurs dynamiques ne peuvent pas être des clés. |
+
+### `std::Equatable<T>`, `std::Hashable<K>`, `std::hash` et `std::key_equal`
+
+L'espace de noms `std` fournit deux concepts indépendants à un paramètre et deux fonctions de protocole de clé :
+
+- `std::Equatable<T>` : satisfait lorsque `requires(const T a, const T b) { { a == b } -> bool; }` est vérifié.
+- `std::Hashable<K>` : satisfait lorsque `K` dispose d'un protocole complet de clé de conteneur. Une classe avec un `operator==` supprimé satisfait toujours `std::Hashable<K>` (par identité) tout en échouant à `std::Equatable<K>` ; une structure dotée uniquement de `operator==` satisfait `std::Equatable<T>` mais pas `std::Hashable<T>`.
+- `std::hash(k) -> uint64` et `std::key_equal(a, b) -> bool` : invoquent le protocole exact de clé utilisé par les conteneurs associatifs (avec emprunt automatique en lecture seule ; les formes explicites `std::hash<K>(k)` / `std::key_equal<K>(a, b)` sont également prises en charge).
+
+### Clés par valeur de `struct` de script (contrat v1)
+
+Pour utiliser une `struct K` de script comme clé de carte ou élément d'ensemble :
+
+1. **Méthodes requises** : `K` doit déclarer un `bool operator==(const K& other) const` public, non supprimé et non modèle (pouvant être `= default`) ainsi qu'un `uint64 hash() const`. L'égalité membre par membre implicite ne suffit pas à elle seule.
+2. **Champs de valeur copiables** : `K` doit être copiable membre par membre (constructeur de copie implicite ou `= default` ; les constructeurs normaux personnalisés sont autorisés et un constructeur par défaut n'est pas requis). Les champs d'instance et de base peuvent être des entiers, `char`, `bool`, `string`, des énumérations ou des structures de script imbriquées copiables. Les champs de référence, champs `mutable`, champs flottants (`float`/`double`), handles de classe, wrappers, conteneurs et constructeurs de copie ou destructeurs définis par l'utilisateur sont rejetés pour les clés de structure en v1.
+3. **Obligation de cohérence du hachage** : `operator==` doit être réflexif, symétrique et transitif, et `std::key_equal(a, b)` doit impliquer `std::hash(a) == std::hash(b)`. Les deux méthodes doivent être stables et exemptes d'effets de bord observables. Les valeurs de hachage ne sont pas garanties stables entre processus, architectures ou versions.
+4. **Instantané, mutation et réentrance** : l'insertion d'une clé de structure stocke un instantané indépendant ; muter la variable de l'appelant ou une copie renvoyée par `keys()` / `entries()` ne modifie pas les clés stockées. L'itération directe sur les entrées de carte (`pair<K, V>&`) interdit de muter `.first`. La réentrance dans le même conteneur pendant l'exécution du `hash()` ou de `operator==` de sa clé est rejetée, et les exceptions laissent l'état du conteneur inchangé.
+
+```VeroScript
+struct Key
+{
+	int id = 0;
+
+	Key(int n)
+	{
+		id = n;
+	}
+
+	bool operator==(const Key& other) const = default;
+
+	uint64 hash() const
+	{
+		return cast<uint64>(id & 1); // collision de hachage volontaire pour 1 et 3
+	}
+};
+
+template<std::Hashable K>
+bool containsKey(std::map<K, int> m, K k)
+{
+	return k in m;
+}
+
+int main()
+{
+	Key a = Key(1);
+	Key b = Key(1);
+	Key c = Key(3);
+	print(std::hash(a) == std::hash(c)); // true (collision)
+	print(std::key_equal(a, c));         // false
+
+	std::map<Key, int> m = std::map<Key, int>();
+	m[a] = 10;
+	m[c] = 30;
+	m[b] = 11;
+	a.id = 9;
+	print(len(m));              // 2
+	print(m[b]);                // 11
+	print(m[c]);                // 30
+	print(containsKey(m, a));   // false
+	return 0;
+}
+```
 
 ## `multimap` et `ordered_multimap`
 
@@ -142,4 +220,4 @@ Les longueurs et nombres d’éléments, dont `multiset.count(value)`, renvoient
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/language-basics/containers.md) · [fr-FR](containers.md) · [ja-JP](../../ja-JP/language-basics/containers.md) · [ko-KR](../../ko-KR/language-basics/containers.md) · [zh-CN](../../zh-CN/language-basics/containers.md) · [zh-TW](../../zh-TW/language-basics/containers.md)
+Langue: [en-US](../../en-US/language-basics/containers.md) · [de-DE](../../de-DE/language-basics/containers.md) · [es-ES](../../es-ES/language-basics/containers.md) · [fr-FR](containers.md) · [it-IT](../../it-IT/language-basics/containers.md) · [ja-JP](../../ja-JP/language-basics/containers.md) · [ko-KR](../../ko-KR/language-basics/containers.md) · [pt-BR](../../pt-BR/language-basics/containers.md) · [ru-RU](../../ru-RU/language-basics/containers.md) · [zh-CN](../../zh-CN/language-basics/containers.md) · [zh-TW](../../zh-TW/language-basics/containers.md)

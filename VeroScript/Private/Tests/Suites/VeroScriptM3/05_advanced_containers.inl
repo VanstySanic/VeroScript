@@ -859,12 +859,12 @@
 	}
 
 	if (!ExpectOutput(
-			"void bump(ref int value) { value += 1; }\n"
+			"void bump(int& value) { value += 1; }\n"
 			"struct Cache { int value = 0; }\n"
 			"struct Counter {\n"
 			"    mutable Cache cache = Cache();\n"
 			"    mutable int reads = 0;\n"
-			"    int read() const { cache.value += 1; bump(ref reads); return cache.value + reads; }\n"
+			"    int read() const { cache.value += 1; bump(&reads); return cache.value + reads; }\n"
 			"}\n"
 			"void main() {\n"
 			"    const Counter counter = Counter();\n"
@@ -969,32 +969,32 @@
 		}
 	}
 
-	// v1.24: ref parameter aliases caller local
+	// v1.24: parameter& aliases caller local
 	if (!ExpectOutput(
-			"void bump(ref int x) { x = x + 1; }\n"
+			"void bump(int& x) { x = x + 1; }\n"
 			"void main() {\n"
 			"    int n = 10;\n"
-			"    bump(ref n);\n"
+			"    bump(&n);\n"
 			"    print(n);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
 			"11\n",
-			"ref param mutates caller"))
+			"param& mutates caller"))
 	{
 		return EXIT_FAILURE;
 	}
 
 	if (!ExpectOutput(
 			"struct Point { int x = 0; }\n"
-			"void move(ref Point p) { p.x = 7; }\n"
+			"void move(Point& p) { p.x = 7; }\n"
 			"void main() {\n"
 			"    Point p = Point();\n"
-			"    move(ref p);\n"
+			"    move(&p);\n"
 			"    print(p.x);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
 			"7\n",
-			"ref struct param"))
+			"struct& param"))
 	{
 		return EXIT_FAILURE;
 	}
@@ -1006,7 +1006,7 @@
 			"    array<Point> pts = array<Point>();\n"
 			"    pts.push(Point());\n"
 			"    pts.push(Point());\n"
-			"    for (ref Point p : pts) { p.x = p.x + 3; }\n"
+			"    for (Point& p : pts) { p.x = p.x + 3; }\n"
 			"    for (Point p : pts) { print(p.x); }\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
@@ -1016,11 +1016,11 @@
 		return EXIT_FAILURE;
 	}
 
-	// Native T[N] is a value type: ref foreach must alias the local, not a CloneStruct copy.
+	// Native T[N] is a value type: foreach& must alias the local, not a CloneStruct copy.
 	if (!ExpectOutput(
 			"void main() {\n"
 			"    int xs[2] = {1, 2};\n"
-			"    for (ref int x : xs) { x = x + 10; }\n"
+			"    for (int& x : xs) { x = x + 10; }\n"
 			"    print(xs[0]);\n"
 			"    print(xs[1]);\n"
 			"}\n",
@@ -1033,17 +1033,17 @@
 
 	// Native multi-dim T[N][M]: nested FNativeArray, IndexRef chains, row foreach.
 	if (!ExpectOutput(
-			"void bump(ref int v) { v = v + 1; }\n"
+			"void bump(int& v) { v = v + 1; }\n"
 			"void main() {\n"
 			"    int grid[2][3] = { {1, 2, 3}, {4, 5, 6} };\n"
 			"    print(len(grid));\n"
 			"    print(len(grid[0]));\n"
 			"    print(grid[1][2]);\n"
 			"    grid[0][1] = 9;\n"
-			"    bump(ref grid[1][0]);\n"
+			"    bump(&grid[1][0]);\n"
 			"    print(grid[0][1]);\n"
 			"    print(grid[1][0]);\n"
-			"    for (ref int row[3] : grid) { row[2] = row[2] + 10; }\n"
+			"    for (int[3]& row : grid) { row[2] = row[2] + 10; }\n"
 			"    print(grid[0][2]);\n"
 			"    print(grid[1][2]);\n"
 			"}\n",
@@ -1054,13 +1054,13 @@
 		return EXIT_FAILURE;
 	}
 	if (!ExpectOutput(
-			"void fill(ref int m[2][2]) {\n"
+			"void fill(int& m[2][2]) {\n"
 			"    m[0][0] = 1; m[0][1] = 2;\n"
 			"    m[1][0] = 3; m[1][1] = 4;\n"
 			"}\n"
 			"void main() {\n"
 			"    int m[2][2];\n"
-			"    fill(ref m);\n"
+			"    fill(&m);\n"
 			"    print(m[1][1]);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
@@ -1088,11 +1088,11 @@
 	// Struct/class field multi-dim: public MakeFieldRef seeds GetIndexRef into object field storage.
 	if (!ExpectOutput(
 			"struct S { int cells[2][2] = { {1, 2}, {3, 4} }; }\n"
-			"void bump(ref int v) { v = v + 1; }\n"
+			"void bump(int& v) { v = v + 1; }\n"
 			"void main() {\n"
 			"    S s = S();\n"
 			"    s.cells[1][0] = 9;\n"
-			"    bump(ref s.cells[0][1]);\n"
+			"    bump(&s.cells[0][1]);\n"
 			"    print(s.cells[1][0]);\n"
 			"    print(s.cells[0][1]);\n"
 			"}\n",
@@ -1104,9 +1104,9 @@
 	}
 	if (!ExpectOutput(
 			"int g[2][2] = { {1, 2}, {3, 4} };\n"
-			"void bump(ref int v) { v = v + 10; }\n"
+			"void bump(int& v) { v = v + 10; }\n"
 			"void main() {\n"
-			"    bump(ref g[1][0]);\n"
+			"    bump(&g[1][0]);\n"
 			"    g[0][1] += 5;\n"
 			"    print(g[1][0]);\n"
 			"    print(g[0][1]);\n"
@@ -1121,16 +1121,16 @@
 	// ref xs[i] call argument
 	if (!ExpectOutput(
 			"struct Point { int x = 0; }\n"
-			"void bump(ref Point p) { p.x = p.x + 1; }\n"
+			"void bump(Point& p) { p.x = p.x + 1; }\n"
 			"void main() {\n"
 			"    array<Point> pts = array<Point>();\n"
 			"    pts.push(Point());\n"
-			"    bump(ref pts[0]);\n"
+			"    bump(&pts[0]);\n"
 			"    print(pts[0].x);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
 			"1\n",
-			"ref index argument"))
+			"index& argument"))
 	{
 		return EXIT_FAILURE;
 	}
@@ -1139,17 +1139,17 @@
 
 	// Chained GetIndexRef: ref a[i][j] and nested assign write-through.
 	if (!ExpectOutput(
-			"void bump(ref int v) { v = v + 1; }\n"
+			"void bump(int& v) { v = v + 1; }\n"
 			"void main() {\n"
 			"    array<array<int>> xs = { {1, 2}, {3, 4} };\n"
-			"    bump(ref xs[1][0]);\n"
+			"    bump(&xs[1][0]);\n"
 			"    xs[0][1] = 9;\n"
 			"    print(xs[1][0]);\n"
 			"    print(xs[0][1]);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
 			"4\n9\n",
-			"chained ref index and nested assign"))
+			"chained index& and nested assign"))
 	{
 		return EXIT_FAILURE;
 	}
@@ -1157,24 +1157,24 @@
 	// Global / global-nested GetIndexRef (MakeGlobalRef seed + BindLocal).
 	if (!ExpectOutput(
 			"array<array<int>> g = { {1, 2}, {3, 4} };\n"
-			"void bump(ref int v) { v = v + 1; }\n"
+			"void bump(int& v) { v = v + 1; }\n"
 			"void main() {\n"
-			"    bump(ref g[1][0]);\n"
+			"    bump(&g[1][0]);\n"
 			"    g[0][1] += 5;\n"
 			"    print(g[1][0]);\n"
 			"    print(g[0][1]);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
 			"4\n7\n",
-			"global chained ref index and nested compound"))
+			"global chained index& and nested compound"))
 	{
 		return EXIT_FAILURE;
 	}
 	if (!ExpectOutput(
 			"int g[2] = {1, 2};\n"
-			"void bump(ref int v) { v = v + 10; }\n"
+			"void bump(int& v) { v = v + 10; }\n"
 			"void main() {\n"
-			"    bump(ref g[0]);\n"
+			"    bump(&g[0]);\n"
 			"    print(g[0]);\n"
 			"    print(g[1]);\n"
 			"}\n",
@@ -1185,12 +1185,12 @@
 		return EXIT_FAILURE;
 	}
 	if (!ExpectOutput(
-			"void bump(ref int v) { v = v + 1; }\n"
+			"void bump(int& v) { v = v + 1; }\n"
 			"class Holder {\n"
 			"    public:\n"
 			"    array<array<int>> xs = { {1, 2}, {3, 4} };\n"
 			"    void run() {\n"
-			"        bump(ref xs[1][0]);\n"
+			"        bump(&xs[1][0]);\n"
 			"        print(xs[1][0]);\n"
 			"    }\n"
 			"}\n"
@@ -1207,38 +1207,38 @@
 
 	// Native T[N] row as value type: nested IndexRef write-back via local row alias.
 	if (!ExpectOutput(
-			"void bump(ref int v) { v = v + 10; }\n"
+			"void bump(int& v) { v = v + 10; }\n"
 			"void main() {\n"
 			"    int row[2] = {1, 2};\n"
-			"    bump(ref row[0]);\n"
+			"    bump(&row[0]);\n"
 			"    print(row[0]);\n"
 			"    print(row[1]);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
 			"11\n2\n",
-			"native T[N] ref index still works"))
+			"native T[N] index& still works"))
 	{
 		return EXIT_FAILURE;
 	}
 	if (!ExpectOutput(
-			"void bump(ref int x) { x = x + 1; }\n"
+			"void bump(int& x) { x = x + 1; }\n"
 			"void main() {\n"
 			"    array<int> xs = array<int>();\n"
 			"    xs.push(10);\n"
 			"    unsigned u = 0;\n"
-			"    bump(ref xs[u]);\n"
+			"    bump(&xs[u]);\n"
 			"    print(xs[0]);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
 			"11\n",
-			"ref index with unsigned"))
+			"index& with unsigned"))
 	{
 		return EXIT_FAILURE;
 	}
 
 	// `&` is a synonym for `ref` (prefix, trailing Type&, and call-site &x).
 	if (!ExpectOutput(
-			"void bump(& int x) { x = x + 1; }\n"
+			"void bump(int& x) { x = x + 1; }\n"
 			"void bump2(int& y) { y = y + 10; }\n"
 			"int read(const int& value) { return value; }\n"
 			"void main() {\n"
@@ -1283,7 +1283,7 @@
 			"void main() {\n"
 			"    set<int> s = set<int>();\n"
 			"    s.add(1);\n"
-			"    for (ref int x : s) { x = 2; }\n"
+			"    for (int& x : s) { x = 2; }\n"
 			"}\n",
 			"<test>",
 			Output,
@@ -1295,13 +1295,13 @@
 		}
 	}
 
-	// v2.38: map/ordered_map MapEntryRef + value ref foreach; deque ref foreach
+	// v2.38: map/ordered_map MapEntryRef + value ref foreach; deque foreach
 	if (!ExpectOutput(
-			"void bump(ref int x) { x = x + 1; }\n"
+			"void bump(int& x) { x = x + 1; }\n"
 			"void main() {\n"
 			"    map<string,int> m = map<string,int>();\n"
 			"    m[\"a\"] = 40;\n"
-			"    bump(ref m[\"a\"]);\n"
+			"    bump(&m[\"a\"]);\n"
 			"    bump(&m[\"a\"]);\n"
 			"    print(m[\"a\"]);\n"
 			"}\n",
@@ -1317,7 +1317,7 @@
 			"    ordered_map<string,int> m = ordered_map<string,int>();\n"
 			"    m[\"x\"] = 10;\n"
 			"    m[\"y\"] = 20;\n"
-			"    for (ref int v : m) { v = v + 1; }\n"
+			"    for (int& v : m) { v = v + 1; }\n"
 			"    print(m[\"x\"]);\n"
 			"    print(m[\"y\"]);\n"
 			"}\n",
@@ -1329,14 +1329,14 @@
 	}
 
 	if (!ExpectOutput(
-			"void bump_nested(ref int x) { x = x + 10; }\n"
+			"void bump_nested(int& x) { x = x + 10; }\n"
 			"void main() {\n"
 			"    map<string,array<int>> m = map<string,array<int>>();\n"
 			"    array<int> row = array<int>();\n"
 			"    row.push(1);\n"
 			"    row.push(2);\n"
 			"    m[\"r\"] = row;\n"
-			"    bump_nested(ref m[\"r\"][1]);\n"
+			"    bump_nested(&m[\"r\"][1]);\n"
 			"    print(m[\"r\"][1]);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
@@ -1351,7 +1351,7 @@
 			"    deque<int> d = deque<int>();\n"
 			"    d.push_back(1);\n"
 			"    d.push_back(2);\n"
-			"    for (ref int x : d) { x = x + 10; }\n"
+			"    for (int& x : d) { x = x + 10; }\n"
 			"    print(d[0]);\n"
 			"    print(d[1]);\n"
 			"}\n",
@@ -1368,7 +1368,7 @@
 		const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
 			"void main() {\n"
 			"    map<string,int> m = {\"a\": 1};\n"
-			"    for (ref int v : m.values()) { v = 2; }\n"
+			"    for (int& v : m.values()) { v = 2; }\n"
 			"}\n",
 			"<test>",
 			Output,
@@ -1525,7 +1525,7 @@
 		const FDiagExpectation DiagExpectations[] = {
 			{"null reserved literal migration", "void main() { int null = 7; }\n", "reserved literal"},
 			{"readonly<T> migration", "void main() { readonly<int> v = readonly<int>(1); }\n", "readonly<T> was removed"},
-			{"std.readonly<T> migration", "void main() { std.readonly<int> v = 1; }\n", "readonly<T> was removed"},
+			{"std.readonly<T> migration", "void main() { std::readonly<int> v = 1; }\n", "readonly<T> was removed"},
 			{"const C in array<const C> mutating call", "class C { public: void set() {} }; void main() { array<const C> a = {C()}; a[0].set(); }\n", "const"},
 			{"const C in shared<const C> mutating call", "class C { public: void set() {} }; void main() { shared<const C> b = shared<const C>(C()); b.set(); }\n", "const"},
 		};
@@ -1811,7 +1811,7 @@
 		const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
 			"void main() {\n"
 			"    const array<int> xs = array<int>();\n"
-			"    for (ref int x : xs) { x = 1; }\n"
+			"    for (int& x : xs) { x = 1; }\n"
 			"}\n",
 			"<test>",
 			Output,
@@ -1824,14 +1824,14 @@
 	}
 
 	if (!ExpectOutput(
-			"void bump(ref int x) { x = x + 1; }\n"
+			"void bump(int& x) { x = x + 1; }\n"
 			"void main() {\n"
 			"    map<string,int> m = map<string,int>();\n"
 			"    m[\"a\"] = 1;\n"
 			"    for (pair<string,int> p : m.entries()) {\n"
 			"        print(p.first);\n"
 			"        print(p.second);\n"
-			"        bump(ref m[p.first]);\n"
+			"        bump(&m[p.first]);\n"
 			"    }\n"
 			"    print(m[\"a\"]);\n"
 			"}\n",
@@ -1861,13 +1861,13 @@
 	}
 
 	if (!ExpectOutput(
-			"void bump(ref int x) { x = x + 1; }\n"
+			"void bump(int& x) { x = x + 1; }\n"
 			"void main() {\n"
 			"    ordered_map<string,int> m = ordered_map<string,int>();\n"
 			"    m[\"a\"] = 10;\n"
 			"    m[\"b\"] = 20;\n"
-			"    for (ref pair<string,int> p : m) {\n"
-			"        bump(ref p.second);\n"
+			"    for (pair<string,int>& p : m) {\n"
+			"        bump(&p.second);\n"
 			"        print(p.first);\n"
 			"        print(p.second);\n"
 			"    }\n"
@@ -1876,7 +1876,7 @@
 			"}\n",
 			VeroScript::ERunMode::Script,
 			"a\n11\nb\n21\n11\n21\n",
-			"for (ref Pair : ordered_map) entry view write-through"))
+			"for (&Pair : ordered_map) entry view write-through"))
 	{
 		return EXIT_FAILURE;
 	}
@@ -1902,35 +1902,35 @@
 			"    row.push(1);\n"
 			"    row.push(2);\n"
 			"    m[\"r\"] = row;\n"
-			"    for (ref pair<string,array<int>> p : m) {\n"
+			"    for (pair<string,array<int>>& p : m) {\n"
 			"        p.second[1] = 42;\n"
 			"    }\n"
 			"    print(m[\"r\"][1]);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
 			"42\n",
-			"for (ref Pair) nested p.second[i] write-through"))
+			"for (&Pair) nested p.second[i] write-through"))
 	{
 		return EXIT_FAILURE;
 	}
 
 	if (!ExpectOutput(
 			"struct Point { int x = 0; int y = 0; }\n"
-			"void bump(ref int v) { v = v + 1; }\n"
+			"void bump(int& v) { v = v + 1; }\n"
 			"void main() {\n"
 			"    map<string,Point> m = map<string,Point>();\n"
 			"    m[\"o\"] = Point();\n"
-			"    for (ref pair<string,Point> p : m) {\n"
+			"    for (pair<string,Point>& p : m) {\n"
 			"        p.second.x = 3;\n"
 			"        p.second.y += 10;\n"
-			"        bump(ref p.second.y);\n"
+			"        bump(&p.second.y);\n"
 			"    }\n"
 			"    print(m[\"o\"].x);\n"
 			"    print(m[\"o\"].y);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
 			"3\n11\n",
-			"for (ref Pair) nested p.second.field write-through"))
+			"for (&Pair) nested p.second.field write-through"))
 	{
 		return EXIT_FAILURE;
 	}
@@ -1941,14 +1941,14 @@
 			"void main() {\n"
 			"    map<string,Outer> m = map<string,Outer>();\n"
 			"    m[\"o\"] = Outer();\n"
-			"    for (ref pair<string,Outer> p : m) {\n"
+			"    for (pair<string,Outer>& p : m) {\n"
 			"        p.second.inner.n = 7;\n"
 			"    }\n"
 			"    print(m[\"o\"].inner.n);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
 			"7\n",
-			"for (ref Pair) nested p.second.a.b write-through"))
+			"for (&Pair) nested p.second.a.b write-through"))
 	{
 		return EXIT_FAILURE;
 	}
@@ -1958,14 +1958,14 @@
 			"void main() {\n"
 			"    map<string,Cell> m = map<string,Cell>();\n"
 			"    m[\"c\"] = Cell();\n"
-			"    for (ref pair<string,Cell> p : m) {\n"
+			"    for (pair<string,Cell>& p : m) {\n"
 			"        p.second.cells[1] = 9;\n"
 			"    }\n"
 			"    print(m[\"c\"].cells[1]);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
 			"9\n",
-			"for (ref Pair) nested p.second.field[i] write-through"))
+			"for (&Pair) nested p.second.field[i] write-through"))
 	{
 		return EXIT_FAILURE;
 	}
@@ -2023,7 +2023,7 @@
 		const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
 			"void main() {\n"
 			"    map<string,int> m = {\"a\": 1};\n"
-			"    for ((ref string k, ref int v) : m) { v = 2; }\n"
+			"    for ((string& k, int& v) : m) { v = 2; }\n"
 			"}\n",
 			"<test>",
 			Output,
@@ -2042,7 +2042,7 @@
 			"void main() {\n"
 			"    array<int> a = array<int>();\n"
 			"    a.push(1);\n"
-			"    for ((int k, ref int v) : a) { v = 2; }\n"
+			"    for ((int k, int& v) : a) { v = 2; }\n"
 			"}\n",
 			"<test>",
 			Output,
@@ -2060,7 +2060,7 @@
 		const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
 			"void main() {\n"
 			"    map<string,int> m = {\"a\": 1};\n"
-			"    for (ref pair<string,int> p : m) { p.first = \"b\"; }\n"
+			"    for (pair<string,int>& p : m) { p.first = \"b\"; }\n"
 			"}\n",
 			"<test>",
 			Output,
@@ -2078,7 +2078,7 @@
 		const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
 			"void main() {\n"
 			"    map<string,int> m = {\"a\": 1};\n"
-			"    for (ref pair<string,int> p : m) { p = pair<string,int>(); }\n"
+			"    for (pair<string,int>& p : m) { p = pair<string,int>(); }\n"
 			"}\n",
 			"<test>",
 			Output,
@@ -2096,7 +2096,7 @@
 		const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
 			"void main() {\n"
 			"    map<string,int> m = {\"a\": 1};\n"
-			"    for (ref pair<string,int> p : m) { p += pair<string,int>(); }\n"
+			"    for (pair<string,int>& p : m) { p += pair<string,int>(); }\n"
 			"}\n",
 			"<test>",
 			Output,
@@ -2132,7 +2132,7 @@
 		const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
 			"void main() {\n"
 			"    map<string,int> m = {\"a\": 1};\n"
-			"    for (ref pair<string,int> p : m.entries()) { print(p.first); }\n"
+			"    for (pair<string,int>& p : m.entries()) { print(p.first); }\n"
 			"}\n",
 			"<test>",
 			Output,
@@ -2353,7 +2353,7 @@
 			"void main() {\n"
 			"    map<string,Counter> m = map<string,Counter>();\n"
 			"    m[\"a\"] = Counter(0);\n"
-			"    for (ref pair<string,Counter> p : m) { ++p.second; }\n"
+			"    for (pair<string,Counter>& p : m) { ++p.second; }\n"
 			"    print(m[\"a\"].n);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
@@ -2396,7 +2396,7 @@
 			"    map<string,int> inner = map<string,int>();\n"
 			"    inner[\"k\"] = 1;\n"
 			"    m[\"o\"] = inner;\n"
-			"    for (ref pair<string,map<string,int>> p : m) { p.second[\"k\"] = 2; }\n"
+			"    for (pair<string,map<string,int>>& p : m) { p.second[\"k\"] = 2; }\n"
 			"}\n",
 			"<test>",
 			Output,
@@ -2409,54 +2409,54 @@
 	}
 
 	if (!ExpectOutput(
-			"int read(const ref int x) { return x; }\n"
+			"int read(const int& x) { return x; }\n"
 			"void main() {\n"
 			"    int n = 5;\n"
-			"    print(read(ref n));\n"
+			"    print(read(&n));\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
 			"5\n",
-			"const ref read"))
+			"read const&"))
 	{
 		return EXIT_FAILURE;
 	}
 
-	// Mutable `ref T` must match `const ref T` even when a value overload also exists.
+	// Mutable `ref T` must match `T const&` even when a value overload also exists.
 	if (!ExpectOutput(
-			"void f(const ref int x) { print(x); }\n"
+			"void f(const int& x) { print(x); }\n"
 			"void f(int x) { print(x + 100); }\n"
 			"void main() {\n"
 			"    int n = 5;\n"
-			"    f(ref n);\n"
+			"    f(&n);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
 			"5\n",
-			"ref arg selects const-ref overload over by-value"))
+			"arg& selects const-overload& over by-value"))
 	{
 		return EXIT_FAILURE;
 	}
 
 	if (!ExpectOutput(
-			"void f(ref int x) { print(1); }\n"
-			"void f(const ref int x) { print(2); }\n"
+			"void f(int& x) { print(1); }\n"
+			"void f(const int& x) { print(2); }\n"
 			"void main() {\n"
 			"    int n = 5;\n"
-			"    f(ref n);\n"
+			"    f(&n);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
 			"1\n",
-			"mutable ref overload preferred over const-ref"))
+			"mutable overload& preferred over const-ref"))
 	{
 		return EXIT_FAILURE;
 	}
 
-	// Const operand must score as "const ref T" so mutable-ref overloads lose.
+	// Const operand must score as "T const&" so mutable-overloads& lose.
 	if (!ExpectOutput(
-			"void f(ref int x) { print(1); }\n"
-			"void f(const ref int x) { print(2); }\n"
+			"void f(int& x) { print(1); }\n"
+			"void f(const int& x) { print(2); }\n"
 			"void main() {\n"
 			"    const int n = 5;\n"
-			"    f(ref n);\n"
+			"    f(&n);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
 			"2\n",
@@ -2466,16 +2466,16 @@
 	}
 
 	if (!ExpectOutput(
-			"void g(ref int x) { print(1); }\n"
-			"void g(const ref int x) { print(2); }\n"
-			"void forward(const ref int x) { g(ref x); }\n"
+			"void g(int& x) { print(1); }\n"
+			"void g(const int& x) { print(2); }\n"
+			"void forward(const int& x) { g(&x); }\n"
 			"void main() {\n"
 			"    int n = 5;\n"
-			"    forward(ref n);\n"
+			"    forward(&n);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
 			"2\n",
-			"forwarded const-ref selects const-ref overload"))
+			"forwarded const-selects& const-ref overload"))
 	{
 		return EXIT_FAILURE;
 	}
@@ -2487,13 +2487,13 @@
 			"void main() {\n"
 			"    array<int> xs = array<int>();\n"
 			"    xs.push(1);\n"
-			"    for (const ref int x : xs) { x = 2; }\n"
+			"    for (const int& x : xs) { x = 2; }\n"
 			"}\n",
 			"<test>",
 			Output,
 			Errors,
 			VeroScript::ERunMode::Script);
-		if (!Expect(!Result.bSuccess, "const ref range-for element assign should fail"))
+		if (!Expect(!Result.bSuccess, "range const&-for element assign should fail"))
 		{
 			return EXIT_FAILURE;
 		}
@@ -2503,13 +2503,29 @@
 		std::ostringstream Output;
 		std::ostringstream Errors;
 		const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
-			"void bump(ref int x) { x = 1; }\n"
-			"void main() { int n = 0; bump(n); }\n",
+			"void bump(int& x) { x = 1; }\n"
+			"void main() { int n = 0; bump(n); print(n); }\n",
 			"<test>",
 			Output,
 			Errors,
 			VeroScript::ERunMode::Script);
-		if (!Expect(!Result.bSuccess, "missing ref on argument should fail"))
+		if (!Expect(Result.bSuccess && Output.str() == "1\n", "unmarked lvalue binds automatically to ref parameter under LANG-01"))
+		{
+			return EXIT_FAILURE;
+		}
+	}
+
+	{
+		std::ostringstream Output;
+		std::ostringstream Errors;
+		const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
+			"void bump(int& x) { x = 1; }\n"
+			"void main() { bump(1); }\n",
+			"<test>",
+			Output,
+			Errors,
+			VeroScript::ERunMode::Script);
+		if (!Expect(!Result.bSuccess, "rvalue cannot bind to non-const ref parameter"))
 		{
 			return EXIT_FAILURE;
 		}
@@ -2520,12 +2536,12 @@
 		std::ostringstream Errors;
 		const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
 			"void bump(int x) { x = 1; }\n"
-			"void main() { int n = 0; bump(ref n); }\n",
+			"void main() { int n = 0; bump(&n); }\n",
 			"<test>",
 			Output,
 			Errors,
 			VeroScript::ERunMode::Script);
-		if (!Expect(!Result.bSuccess, "ref on non-ref param should fail"))
+		if (!Expect(!Result.bSuccess, "on& non-param& should fail"))
 		{
 			return EXIT_FAILURE;
 		}
@@ -2535,13 +2551,13 @@
 		std::ostringstream Output;
 		std::ostringstream Errors;
 		const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
-			"void write(const ref int x) { x = 1; }\n"
-			"void main() { int n = 0; write(ref n); }\n",
+			"void write(const int& x) { x = 1; }\n"
+			"void main() { int n = 0; write(&n); }\n",
 			"<test>",
 			Output,
 			Errors,
 			VeroScript::ERunMode::Script);
-		if (!Expect(!Result.bSuccess, "const ref write should fail"))
+		if (!Expect(!Result.bSuccess, "write const& should fail"))
 		{
 			return EXIT_FAILURE;
 		}

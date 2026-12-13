@@ -137,7 +137,7 @@ int main()
 }
 ```
 
-`parameter_type(j)`은 `ref` 또는 `const ref`를 제거한 후 기본 유형을 반환합니다. 도구가 전체 매개변수 의미 체계를 재구성해야 하는 경우 `parameter_is_ref(j)` 및 `parameter_is_const(j)`를 별도로 확인하세요.
+`parameter_type(j)`는 후행 `&`를 제거한 대상 타입을 반환합니다. 도구가 전체 매개변수 의미 체계를 재구성해야 하는 경우 `parameter_is_ref(j)` 및 `parameter_is_const(j)`를 별도로 확인하세요.
 
 ## 5단계: 모듈 표면 검사
 
@@ -245,4 +245,4 @@ int main()
 
 [튜토리얼](../index.md)
 
-언어: [en-US](../../en-US/advanced/13-reflection.md) · [fr-FR](../../fr-FR/advanced/13-reflection.md) · [ja-JP](../../ja-JP/advanced/13-reflection.md) · [ko-KR](13-reflection.md) · [zh-CN](../../zh-CN/advanced/13-reflection.md) · [zh-TW](../../zh-TW/advanced/13-reflection.md)
+언어: [en-US](../../en-US/advanced/13-reflection.md) · [de-DE](../../de-DE/advanced/13-reflection.md) · [es-ES](../../es-ES/advanced/13-reflection.md) · [fr-FR](../../fr-FR/advanced/13-reflection.md) · [it-IT](../../it-IT/advanced/13-reflection.md) · [ja-JP](../../ja-JP/advanced/13-reflection.md) · [ko-KR](13-reflection.md) · [pt-BR](../../pt-BR/advanced/13-reflection.md) · [ru-RU](../../ru-RU/advanced/13-reflection.md) · [zh-CN](../../zh-CN/advanced/13-reflection.md) · [zh-TW](../../zh-TW/advanced/13-reflection.md)

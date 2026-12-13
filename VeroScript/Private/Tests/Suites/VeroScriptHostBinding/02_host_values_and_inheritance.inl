@@ -131,7 +131,7 @@
 	FCompileOptions CatalogRoundtripOptions = VeroScript::Test::MakeCompileOptions();
 	CatalogRoundtripOptions.Bindings = &Imported;
 	const FCompileResult Compile = VeroScriptCompile::CompileSource(
-			"void main() { int x = host_add(1, 2); Color c = Color.Red; }\n",
+			"void main() { int x = host_add(1, 2); Color c = Color::Red; }\n",
 			"<catalog_roundtrip>",
 			CatalogRoundtripOptions);
 	if (!Compile.bSuccess)
@@ -1179,7 +1179,7 @@ void main() {
 				"}\n"
 				"class Derived : Base {\n"
 				"public:\n"
-				"\tint Value() override { return Super.Value() + 10; }\n"
+				"\tint Value() override { return Super::Value() + 10; }\n"
 				"\tint Qualified() { return Super::Value() + 100; }\n"
 				"}\n"
 				"void main() {\n"
@@ -1188,7 +1188,7 @@ void main() {
 				"\texpect_eq(d.Qualified(), 101);\n"
 				"}\n",
 				"<super_script_base>",
-				"Super.Method() should call the overridden script base method")
+				"Super::Method() should call the overridden script base method")
 					!= EXIT_SUCCESS)
 	{
 		return EXIT_FAILURE;
@@ -1198,7 +1198,7 @@ void main() {
 				"class HostWrite : AActor {\n"
 				"public:\n"
 				"\tint WriteImplicit(int V) { Tag = V; return Tag; }\n"
-				"\tint WriteSuper(int V) { Super.Tag = V; return Super.Tag; }\n"
+				"\tint WriteSuper(int V) { Super::Tag = V; return Super::Tag; }\n"
 				"}\n"
 				"void main() {\n"
 				"\tHostWrite h = HostWrite();\n"
@@ -1216,9 +1216,9 @@ void main() {
 				"class HostCompound : AActor {\n"
 				"public:\n"
 				"\tint AddImplicit(int V) { Tag = 10; Tag += V; return Tag; }\n"
-				"\tint AddSuper(int V) { Super.Tag = 10; Super.Tag += V; return Super.Tag; }\n"
+				"\tint AddSuper(int V) { Super::Tag = 10; Super::Tag += V; return Super::Tag; }\n"
 				"\tint PostIncImplicit() { Tag = 4; return Tag++; }\n"
-				"\tint PreIncSuper() { Super.Tag = 4; return ++Super.Tag; }\n"
+				"\tint PreIncSuper() { Super::Tag = 4; return ++Super::Tag; }\n"
 				"\tint AfterPostInc() { Tag = 4; Tag++; return Tag; }\n"
 				"}\n"
 				"void main() {\n"
@@ -1243,9 +1243,9 @@ void main() {
 				"}\n"
 				"class CompoundDerived : CompoundBase {\n"
 				"public:\n"
-				"\tint Bump(int V) { Super.Count += V; return Super.Count; }\n"
-				"\tint BumpPost() { return Super.Count++; }\n"
-				"\tint Read() { return Super.Count; }\n"
+				"\tint Bump(int V) { Super::Count += V; return Super::Count; }\n"
+				"\tint BumpPost() { return Super::Count++; }\n"
+				"\tint Read() { return Super::Count; }\n"
 				"}\n"
 				"void main() {\n"
 				"\tCompoundDerived d = CompoundDerived();\n"
@@ -1256,14 +1256,14 @@ void main() {
 				"\texpect_eq(p.Read(), 2);\n"
 				"}\n",
 				"<super_script_field_compound_assign>",
-				"Super.Field compound assign should update the flattened base field")
+				"Super::Field compound assign should update the flattened base field")
 					!= EXIT_SUCCESS)
 	{
 		return EXIT_FAILURE;
 	}
 
 	{
-		// A const method may not write the host base property, directly or via Super.
+		// A const method may not write the host base property, directly or via Super::
 		const FCompileResult ConstWrite = VeroScriptCompile::CompileSource(
 				"class HostConst : AActor {\n"
 				"public:\n"
@@ -1279,7 +1279,7 @@ void main() {
 		const FCompileResult ConstSuperWrite = VeroScriptCompile::CompileSource(
 				"class HostConstSuper : AActor {\n"
 				"public:\n"
-				"\tint Bad() const { Super.Tag += 1; return Super.Tag; }\n"
+				"\tint Bad() const { Super::Tag += 1; return Super::Tag; }\n"
 				"}\n"
 				"void main() {}\n",
 				"<super_const_compound>",
@@ -1293,9 +1293,9 @@ void main() {
 	if (RunSource(
 				"class HostSuper : AActor {\n"
 				"public:\n"
-				"\tstring Describe() { return Super.GetName(); }\n"
+				"\tstring Describe() { return Super::GetName(); }\n"
 				"\tstring Qualified() { return Super::GetName(); }\n"
-				"\tint SuperTag() { return Super.Tag; }\n"
+				"\tint SuperTag() { return Super::Tag; }\n"
 				"}\n"
 				"void main() {\n"
 				"\tHostSuper h = HostSuper();\n"
@@ -1304,7 +1304,7 @@ void main() {
 				"\texpect_eq(h.SuperTag(), 7);\n"
 				"}\n",
 				"<super_host_base>",
-				"Super.HostMethod() should call the host base native")
+				"Super::HostMethod() should call the host base native")
 					!= EXIT_SUCCESS)
 	{
 		return EXIT_FAILURE;

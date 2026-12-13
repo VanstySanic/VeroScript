@@ -448,13 +448,13 @@ void main(){Link<int> first=Link<int>();Link<int> second=Link<int>();second.valu
 		}
 		Ok &= Run("enum class Role:uint8{Read=1u};template<G=int> int read(const ::Role& value){"
 		          "return cast<int>(value);}namespace N{enum class Role:uint8{Read=9u};"
-		          "template<G=int> int global(const ::Role& value){return read<int>(ref value);}}"
-		          "void main(){Role value=Role::Read;print(read<int>(ref value));print(N::global<int>(ref value));}",
+		          "template<G=int> int global(const ::Role& value){return read<int>(&value);}}"
+		          "void main(){Role value=Role::Read;print(read<int>(&value));print(N::global<int>(&value));}",
 		    "1\n1\n");
 		Ok &= Run("struct Box<T>{T value;};template<G=int,T=int> string text(const ::Box<T>& value){"
 		          "return to_string(value.value);}template<G=int,T=int> int tagged(type<::Box<T>> tag){return 7;}"
 		          "void main(){Box<string> value=Box<string>();value.value=\"qualified\";"
-		          "print(text<int>(ref value));print(tagged<int>(type<Box<string>>()));}",
+		          "print(text<int>(&value));print(tagged<int>(type<Box<string>>()));}",
 		    "qualified\n7\n");
 		Ok &= Library("export struct ImportedBox<T>{T value;};"
 		              "export template<G=int,U=int> int tagged(type<::ImportedBox<U>> tag){return 7;}"
@@ -462,9 +462,9 @@ void main(){Link<int> first=Link<int>();Link<int> second=Link<int>();second.valu
 		    "print(Adapter<ImportedBox<string>>::schema());", "7\n");
 		Ok &= Library("export struct Adapter<T>{static int64 size(const T& value){return len(value);}};",
 		    "array<int> values=array<int>{3,4};"
-		    "print(Adapter<array<int>>::size(ref values));"
+		    "print(Adapter<array<int>>::size(&values));"
 		    "map<string,array<int>> nested=map<string,array<int>>();nested[\"key\"]=values;"
-		    "print(Adapter<map<string,array<int>>>::size(ref nested));",
+		    "print(Adapter<map<string,array<int>>>::size(&nested));",
 		    "2\n1\n");
 		Ok &= Run("struct Base<T>{T value;};using NamedBase=Base<int>;using Alias=NamedBase;"
 		          "struct Child:Alias{int own=9;};void main(){Child value=Child();value.value=7;"
@@ -643,7 +643,7 @@ void main(){Link<int> first=Link<int>();Link<int> second=Link<int>();second.valu
 		Ok &= Reject("void main(){if constexpr(true){missing();}else print(2);}", "missing");
 		Ok &= Reject("void main(){if constexpr(true){int duplicate=1;int duplicate=2;}}", "duplicate");
 		Ok &= Reject("void main(){int Ready=2;{enum E{Ready=3};if constexpr(true)Ready=4;}}", "const");
-		Ok &= Reject("int Ready=2;void modify(int& n){n=7;}void main(){enum E{Ready=3};if constexpr(true)modify(ref Ready);}", "ref");
+		Ok &= Reject("int Ready=2;void modify(int& n){n=7;}void main(){enum E{Ready=3};if constexpr(true)modify(&Ready);}", "ref");
 		Ok &= Reject("int read(){if constexpr(false)return 1;}void main(){}", "return");
 		Ok &= Reject("void main(){if constexpr(false){int broken=;}else print(1);}", "expression");
 		Ok &= Reject("template<bool Flag> int f(){if constexpr(Flag)return missing();else return 1;}void main(){print(f<true>());}", "missing");
@@ -1268,7 +1268,7 @@ int main(const int Argc, char **Argv)
 	Ok &= Reject("constexpr int f(int n){const int x=n;constexpr int y=x;return y;}", "constexpr");
 	Ok &= Library("export constexpr auto maximum=18446744073709551615u64;", "constexpr uint64 x=maximum;print(x);", "18446744073709551615\n");
 	Ok &= Library("export enum class E{First=7};export constexpr E value=E::First;", "constexpr E x=value;print(cast<int>(x));", "7\n");
-	Ok &= Run("constexpr int plus(int n){return n+1;}int read(const int& n){return n;}void main(){constexpr int n=4;fn(int)->int call=plus;auto get=[n]()->int{return n;};print(read(ref n));print(call(2));print(get());}", "4\n3\n4\n");
+	Ok &= Run("constexpr int plus(int n){return n+1;}int read(const int& n){return n;}void main(){constexpr int n=4;fn(int)->int call=plus;auto get=[n]()->int{return n;};print(read(&n));print(call(2));print(get());}", "4\n3\n4\n");
 	Ok &= Reject("void main(){constexpr int n=4;n=5;}", "const");
 	Ok &= Run("constexpr int one(){return 1;}constexpr int sum(){int n=0;for(int i=0;i<10000;++i)n+=one();return n;}void main(){constexpr int n=sum();print(n);}", "10000\n");
 	Ok &= Run("namespace N{constexpr int size(){return 3;}int length(int values[size()]){return len(values);}}void main(){int values[3];int size=8;print(N::length(values));}", "3\n");
@@ -1633,8 +1633,8 @@ int main(const int Argc, char **Argv)
 	          "print(Created);print(Released);print(call(7));}",
 	    "1\n1\n7\n");
 	Ok &= Run("class Ref{public:template<typename T> T& borrow(T& value){return value;}};"
-	          "void main(){Ref object=Ref();int value=4;object.borrow<int>(ref value)=7;"
-	          "auto call=object.borrow<int>;call(ref value)=9;print(value);}",
+	          "void main(){Ref object=Ref();int value=4;object.borrow<int>(&value)=7;"
+	          "auto call=object.borrow<int>;call(&value)=9;print(value);}",
 	    "9\n");
 	Ok &= Run("template<int N> int read(){return N;}class Limits{public:static const int Base=3;static const int "
 	          "Size=Base+2;};"

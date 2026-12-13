@@ -298,4 +298,4 @@ IScriptCallInvoker::GetActiveModule() 僅於目前原生回呼期間提供借用
 
 [使用者文件](index.md) · [VeroScript](../../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../en-US/bindings.md) · [fr-FR](../fr-FR/bindings.md) · [ja-JP](../ja-JP/bindings.md) · [ko-KR](../ko-KR/bindings.md) · [zh-CN](../zh-CN/bindings.md) · [zh-TW](bindings.md)
+語言: [en-US](../en-US/bindings.md) · [de-DE](../de-DE/bindings.md) · [es-ES](../es-ES/bindings.md) · [fr-FR](../fr-FR/bindings.md) · [it-IT](../it-IT/bindings.md) · [ja-JP](../ja-JP/bindings.md) · [ko-KR](../ko-KR/bindings.md) · [pt-BR](../pt-BR/bindings.md) · [ru-RU](../ru-RU/bindings.md) · [zh-CN](../zh-CN/bindings.md) · [zh-TW](bindings.md)

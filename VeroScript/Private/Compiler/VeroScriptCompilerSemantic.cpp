@@ -32,6 +32,19 @@ namespace VeroScript
 	    std::string& OutConcrete) const
 	{
 		OutConcrete.clear();
+		std::string CleanArg = ArgType;
+		if (CleanArg.rfind("const lvalue ", 0) == 0) CleanArg.erase(0, 13);
+		else if (CleanArg.rfind("lvalue ", 0) == 0) CleanArg.erase(0, 7);
+		else if (CleanArg.rfind("rvalue ", 0) == 0) CleanArg.erase(0, 7);
+		else if (CleanArg.rfind("const ref ", 0) == 0) CleanArg.erase(0, 10);
+		else if (CleanArg.rfind("ref ", 0) == 0) CleanArg.erase(0, 4);
+		std::string CleanParam = ParamType;
+		if (CleanParam.rfind("const ref ", 0) == 0) CleanParam.erase(0, 10);
+		else if (CleanParam.rfind("ref ", 0) == 0) CleanParam.erase(0, 4);
+		if (CleanParam != ParamType || CleanArg != ArgType)
+		{
+			return TryMatchTypeParam(CleanParam, CleanArg, TypeParam, OutConcrete);
+		}
 		if (ParamType == TypeParam)
 		{
 			OutConcrete = ArgType;
@@ -785,9 +798,9 @@ namespace VeroScript
 			if (!Left.bIsStatic && !Right.bIsStatic)
 			{
 				// A better receiver binding cannot compensate for a worse argument.
-				Arguments.push_back((bReceiverIsConst ? "const lvalue " : "lvalue ") + InstantiatedOwner);
-				LeftParams.push_back((Left.bIsConst ? "const ref " : "ref ") + InstantiatedOwner);
-				RightParams.push_back((Right.bIsConst ? "const ref " : "ref ") + InstantiatedOwner);
+				Arguments.push_back((bReceiverIsConst ? "const lvalue const " : "lvalue ") + InstantiatedOwner);
+				LeftParams.push_back((Left.bIsConst ? "const ref const " : "ref ") + InstantiatedOwner);
+				RightParams.push_back((Right.bIsConst ? "const ref const " : "ref ") + InstantiatedOwner);
 			}
 			if (PreferOperatorReferenceOverload(Arguments, LeftParams, RightParams)) return true;
 			if (PreferOperatorReferenceOverload(Arguments, RightParams, LeftParams)) return false;
@@ -1475,23 +1488,7 @@ namespace VeroScript
 		ArgTypeNames.reserve(Call.GetArguments().size());
 		for (const FExpr* ArgExpr : Call.GetArguments())
 		{
-			if (!ArgExpr)
-			{
-				ArgTypeNames.emplace_back();
-				continue;
-			}
-			const bool bArgIsRef = ArgExpr->Kind == EExprKind::Ref;
-			const FExpr& Arg = UnwrapRefOperand(*ArgExpr);
-			std::string ArgType;
-			if (!TryResolveExprTypeName(Arg, ArgType))
-			{
-				ArgType.clear();
-			}
-			else if (bArgIsRef && !ArgType.empty())
-			{
-				ArgType = EncodeRefCallArgType(Arg, std::move(ArgType));
-			}
-			ArgTypeNames.push_back(std::move(ArgType));
+			ArgTypeNames.push_back(ArgExpr ? EncodeOperatorArgType(*ArgExpr) : std::string{});
 		}
 
 		return ResolveMethodForCall(

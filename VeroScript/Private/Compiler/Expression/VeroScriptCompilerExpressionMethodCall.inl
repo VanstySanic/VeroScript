@@ -12,6 +12,10 @@
 				}
 				if (MethodCall.Object && IsSuperReceiver(*MethodCall.Object))
 				{
+					if (!ValidateScopeAccessSeparator(*MethodCall.Object, MethodCall.Separator, MethodCall.SeparatorLocation, Expression.Location))
+					{
+						return false;
+					}
 					if (!MethodCall.TypeArgs.empty())
 					{
 						ReportError(
@@ -21,18 +25,33 @@
 					}
 					return CompileSuperMethodCall(MethodCall, Emitter);
 				}
+				{
+					FQualifiedAncestorCallInfo AncestorInfo;
+					if (TryExtractExplicitReceiverAncestorCall(MethodCall, AncestorInfo, true))
+					{
+						if (HasError())
+						{
+							return false;
+						}
+						return CompileQualifiedAncestorMethodCall(AncestorInfo, MethodCall, Emitter);
+					}
+				}
 				std::string OwnerTypeName;
-				// `Type.method(...)` / `Ns.Type.method(...)`: a qualified type-name
+				// `Type::method(...)` / `Ns::Type::method(...)`: a qualified type-name
 				// receiver (whose root is not a value binding) selects a static member
 				// function; no object is evaluated.
 				bool bStaticTypeReceiver = false;
 				std::string StaticObjName;
 				if (TryResolveTypeNameReceiver(*MethodCall.Object, StaticObjName) && !IsEnumTypeName(StaticObjName))
 				{
+					if (!ValidateScopeAccessSeparator(*MethodCall.Object, MethodCall.Separator, MethodCall.SeparatorLocation, Expression.Location))
+					{
+						return false;
+					}
 					bStaticTypeReceiver = true;
 					OwnerTypeName = StaticObjName;
 				}
-				// Namespace-qualified free function: `Ns.Func(...)` / `Ns.Sub.Func(...)`.
+				// Namespace-qualified free function: `Ns::Func(...)` / `Ns::Sub::Func(...)`.
 				// Lower to the ordinary call path so overloads, defaults, ref arguments,
 				// variadics, generics and package linkage all share one implementation.
 				if (!bStaticTypeReceiver)
@@ -42,16 +61,42 @@
 					if (TryBuildNamespaceQualifiedName(
 					        *MethodCall.Object,
 					        MethodCall.Method,
-					        QualName) &&
-					    (FindFunctionDeclForReference(QualName, CurrentModulePath) || FindNative(QualName, QualifiedNativeIndex)))
+					        QualName))
 					{
-						FCallExpr QualifiedCall(QualName, {});
-						QualifiedCall.Location = Expression.Location;
-						QualifiedCall.TypeArgs = MethodCall.TypeArgs;
-						QualifiedCall.bExplicitTemplateArguments = MethodCall.bExplicitTemplateArguments;
-						QualifiedCall.BorrowArgumentsFrom(MethodArguments);
-						bPreserveNextReferenceResult = bCurrentExpressionPreservesReference;
-						return CompileExpression(QualifiedCall);
+						const std::string_view StandardFn = StandardLibrary::ResolveFunctionName(QualName);
+						if (!StandardFn.empty())
+						{
+							if (!ValidateScopeAccessSeparator(*MethodCall.Object, MethodCall.Separator, MethodCall.SeparatorLocation, Expression.Location))
+							{
+								return false;
+							}
+							FCallExpr QualifiedCall(std::string(StandardFn), {});
+							QualifiedCall.Location = Expression.Location;
+							QualifiedCall.TypeArgs = MethodCall.TypeArgs;
+							QualifiedCall.bExplicitTemplateArguments = MethodCall.bExplicitTemplateArguments;
+							QualifiedCall.bStandardLibraryQualified = true;
+							QualifiedCall.BorrowArgumentsFrom(MethodArguments);
+							bPreserveNextReferenceResult = bCurrentExpressionPreservesReference;
+							return CompileExpression(QualifiedCall);
+						}
+						if (FindFunctionDeclForReference(QualName, CurrentModulePath) || FindNative(QualName, QualifiedNativeIndex))
+						{
+							if (!ValidateScopeAccessSeparator(*MethodCall.Object, MethodCall.Separator, MethodCall.SeparatorLocation, Expression.Location))
+							{
+								return false;
+							}
+							FCallExpr QualifiedCall(QualName, {});
+							QualifiedCall.Location = Expression.Location;
+							QualifiedCall.TypeArgs = MethodCall.TypeArgs;
+							QualifiedCall.bExplicitTemplateArguments = MethodCall.bExplicitTemplateArguments;
+							QualifiedCall.BorrowArgumentsFrom(MethodArguments);
+							bPreserveNextReferenceResult = bCurrentExpressionPreservesReference;
+							return CompileExpression(QualifiedCall);
+						}
+					}
+					if (!ValidateValueAccessSeparator(MethodCall.Separator, MethodCall.SeparatorLocation, Expression.Location))
+					{
+						return false;
 					}
 				}
 				bool bOwnerTypeKnown = bStaticTypeReceiver || TryResolveExprTypeName(*MethodCall.Object, OwnerTypeName);
@@ -271,23 +316,7 @@
 				ArgTypeNames.reserve(MethodArguments.size());
 				for (const FExpr* ArgExpr : MethodArguments)
 				{
-					if (!ArgExpr)
-					{
-						ArgTypeNames.emplace_back();
-						continue;
-					}
-					const bool bArgIsRef = ArgExpr->Kind == EExprKind::Ref;
-					const FExpr& Arg = UnwrapRefOperand(*ArgExpr);
-					std::string ArgType;
-					if (!TryResolveExprTypeName(Arg, ArgType))
-					{
-						ArgType.clear();
-					}
-					else if (bArgIsRef && !ArgType.empty())
-					{
-						ArgType = EncodeRefCallArgType(Arg, std::move(ArgType));
-					}
-					ArgTypeNames.push_back(std::move(ArgType));
+					ArgTypeNames.push_back(ArgExpr ? EncodeOperatorArgType(*ArgExpr) : std::string{});
 				}
 				if (bOwnerTypeKnown)
 				{
@@ -382,7 +411,9 @@
 						{
 							const std::size_t ParamIndex =
 							    bHostStatic ? ArgumentIndex : (ArgumentIndex + 1);
-							if (MethodArguments[ArgumentIndex]->Kind == EExprKind::Ref && !NativeParamFlagIsRef(NativeParamFlagAt(*HostNative, ParamIndex)))
+							const auto Flag = NativeParamFlagAt(*HostNative, ParamIndex);
+							const bool bNativeParamIsRef = NativeParamFlagIsRef(Flag);
+							if (MethodArguments[ArgumentIndex]->Kind == EExprKind::Ref && !bNativeParamIsRef)
 							{
 								ReportErrorId("diag.native_does_not_accept_ref_arguments",
 								    Expression.Location);
@@ -390,9 +421,8 @@
 							}
 							const std::string ParamTypeName =
 							    ResolveNativeParamTypeName(*HostNative, ParamIndex);
-							if (MethodArguments[ArgumentIndex]->Kind == EExprKind::Ref)
+							if (bNativeParamIsRef)
 							{
-								const auto Flag = NativeParamFlagAt(*HostNative, ParamIndex);
 								if (!CompileOperatorArgument(Emitter, *MethodArguments[ArgumentIndex],
 								        ((Flag & NativeParamFlagConstRef) ? "const ref " : "ref ") + ParamTypeName,
 								        Expression.Location, HostNative->ParamTypes[ParamIndex] == ENativeType::HostObject))
@@ -462,10 +492,19 @@
 						return false;
 					}
 				}
-				// C++-style static member function call (Type.m(...) or instance.m(...)).
+				// C++-style static member function call (Type::m(...) or instance.m(...)).
 				const bool bStaticCall = MethodDecl && MethodDecl->bIsStatic;
 				if (bStaticTypeReceiver && MethodDecl && !MethodDecl->bIsStatic)
 				{
+					// CORE-01: implicit-`this` explicit ancestor method call (`A::f()`).
+					if (CurrentFunction && CurrentFunction->bIsMethod)
+					{
+						FQualifiedAncestorCallInfo ImplicitAncestor;
+						ImplicitAncestor.QualifierTypeName = OwnerTypeName;
+						ImplicitAncestor.QualifierLocation = MethodCall.Object->Location;
+						ImplicitAncestor.bHasExplicitReceiver = false;
+						return CompileQualifiedAncestorMethodCall(ImplicitAncestor, MethodCall, Emitter);
+					}
 					ReportError(
 					    "cannot call non-static method '" + MethodCall.Method + "' without an instance",
 					    Expression.Location);
@@ -858,17 +897,7 @@
 							return false;
 						}
 					}
-					const bool bArgIsRef = RawArgument.Kind == EExprKind::Ref;
 					const bool bParamIsRef = MethodDecl && ArgumentIndex < MethodDecl->Parameters.size() && MethodDecl->Parameters[ArgumentIndex].bIsRef;
-					if (bArgIsRef != bParamIsRef)
-					{
-						ReportErrorId(
-						    bParamIsRef
-						        ? "diag.ref_parameter_requires_ref_argument"
-						        : "diag.ref_argument_requires_ref_parameter",
-						    Expression.Location);
-						return false;
-					}
 					const FExpr& Argument = UnwrapRefOperand(RawArgument);
 					const std::string ParamType = MethodDecl && ArgumentIndex < MethodDecl->Parameters.size()
 					    ? QualifyMethodTypeName(*MethodDecl,
@@ -890,19 +919,14 @@
 					{
 						return false;
 					}
-					if (bArgIsRef)
+					if (bParamIsRef || RawArgument.Kind == EExprKind::Ref)
 					{
-						const bool bMutableRef = !(MethodDecl && ArgumentIndex < MethodDecl->Parameters.size() &&
-						    NormalizeTypeQualifiers(ParamType, MethodDecl->Parameters[ArgumentIndex].bIsConst, CurrentModulePath).bSlotConst);
-						if (!ParamType.empty() && !ValidateRefArgumentType(ParamType, Argument, Expression.Location, !bMutableRef))
-						{
-							return false;
-						}
-						if (!CompileRefArgument(
-						        Emitter,
-						        Argument,
-						        Expression.Location,
-						        bMutableRef))
+						const bool bSlotConst = MethodDecl && ArgumentIndex < MethodDecl->Parameters.size() &&
+						    NormalizeTypeQualifiers(ParamType, MethodDecl->Parameters[ArgumentIndex].bIsConst, CurrentModulePath).bSlotConst;
+						const std::string EncodedParam = bParamIsRef
+						    ? ((bSlotConst ? "const ref " : "ref ") + ParamType)
+						    : ParamType;
+						if (!CompileOperatorArgument(Emitter, RawArgument, EncodedParam, Expression.Location))
 						{
 							return false;
 						}

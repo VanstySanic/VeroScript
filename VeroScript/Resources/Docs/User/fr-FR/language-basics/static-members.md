@@ -147,4 +147,4 @@ Les champs statiques de type sont initialisés au démarrage du module dans chaq
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/language-basics/static-members.md) · [fr-FR](static-members.md) · [ja-JP](../../ja-JP/language-basics/static-members.md) · [ko-KR](../../ko-KR/language-basics/static-members.md) · [zh-CN](../../zh-CN/language-basics/static-members.md) · [zh-TW](../../zh-TW/language-basics/static-members.md)
+Langue: [en-US](../../en-US/language-basics/static-members.md) · [de-DE](../../de-DE/language-basics/static-members.md) · [es-ES](../../es-ES/language-basics/static-members.md) · [fr-FR](static-members.md) · [it-IT](../../it-IT/language-basics/static-members.md) · [ja-JP](../../ja-JP/language-basics/static-members.md) · [ko-KR](../../ko-KR/language-basics/static-members.md) · [pt-BR](../../pt-BR/language-basics/static-members.md) · [ru-RU](../../ru-RU/language-basics/static-members.md) · [zh-CN](../../zh-CN/language-basics/static-members.md) · [zh-TW](../../zh-TW/language-basics/static-members.md)

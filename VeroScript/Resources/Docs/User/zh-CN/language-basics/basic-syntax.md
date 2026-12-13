@@ -70,11 +70,13 @@ fn function
 if else while do for switch case default return break continue fallthrough goto
 try catch finally throw struct class interface enum
 import export using typedef namespace friend
-new delete this const ref static explicit
+new delete this const constexpr static explicit
 public protected private virtual override final
 where operator template in
-true false nullptr
+true false null nullptr
 ```
+
+`null` 和 `nullptr` 是具有相同空句柄语义的保留字面量。`concept`、`requires` 和 `mutable` 是上下文关键字：它们分别在 concept 声明、模板约束和字段声明中具有语言定义的含义，而在其他位置仍可用作普通标识符。原 `ref` 关键字已在 0.7.1 中移除，改为统一使用 `T&` 和 `&x`。
 
 关键字列表属于语言语法的一部分。新增关键字可能使原本合法的标识符失效，因此库代码不应使用关键字作为公共名称。
 
@@ -82,7 +84,7 @@ true false nullptr
 
 ## 同类型声明组与原始字符串
 
-顶层、命名空间和局部声明中，当多个变量拥有同一个完整前置类型以及在该声明位置有效的相同 `const` / `ref` 限定符时，一条声明可以引入它们。初始化器从左到右求值，名称也按相同顺序变得可见：
+顶层、命名空间和局部声明中，当多个变量拥有同一个完整前置类型以及在该声明位置有效的相同 `const` / `&` 限定符时，一条声明可以引入它们。初始化器从左到右求值，名称也按相同顺序变得可见：
 
 ```VeroScript
 const int first = 1, second = first + 1;
@@ -104,6 +106,20 @@ second line";
 
 后续遇到的第一个 `"` 即结束该字面量，因此原始文本中不能包含引号字符。目前没有宽原始字符串、自定义定界符或字符串插值。
 
+## 保留的等价语法形式
+
+VeroScript 有意保留了一小批语义和运行时类型完全相同的等价源码写法：
+
+| 等价写法 | 说明 |
+| --- | --- |
+| `typedef` 与 `using` | 均可声明普通、泛型和导出的类型别名，且不会创建第二套运行时类型。 |
+| `function` 与 `fn` | 等价的函数类型拼写，可在函数值、闭包、委托和重载间互换使用。 |
+| `handle<T>` 与 `shared<T>` | 绑定到标准包装类型时的等价标准共享句柄写法。 |
+| `null` 与 `nullptr` | 等价的空句柄字面量。 |
+| `int main()` 与 `void main()` | 均为有效入口点；当 `int main()` 执行到结尾且未写显式 `return` 时，隐式返回 `0`。 |
+| `template<T>` 与名称后置 `<T>` | 函数、方法、类、结构体、接口和 concept 的等价模板参数头。 |
+| `where` | 与尾置 `requires (...)` 和 `concept` 约束并行保留，用于接口符合约束（`where T : IReader`）。 |
+
 ## 有意保留的语法边界
 
 VeroScript 拒绝单独的空语句 `;`，有意使用空语句体时请写 `{}`。语言不支持通用逗号表达式、`f(value: 1)` 形式的命名实参、推导式 `auto` 返回类型、结构化绑定，以及 `sizeof`、`alignof` 等 C++ 布局运算符。声明组只适用于同类型声明；请使用显式返回类型以及语言或容器 API。
@@ -122,4 +138,4 @@ nested too deeply` 或 `expression chain is too long` 等诊断。对于自动�
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/language-basics/basic-syntax.md) · [fr-FR](../../fr-FR/language-basics/basic-syntax.md) · [ja-JP](../../ja-JP/language-basics/basic-syntax.md) · [ko-KR](../../ko-KR/language-basics/basic-syntax.md) · [zh-CN](basic-syntax.md) · [zh-TW](../../zh-TW/language-basics/basic-syntax.md)
+语言: [en-US](../../en-US/language-basics/basic-syntax.md) · [de-DE](../../de-DE/language-basics/basic-syntax.md) · [es-ES](../../es-ES/language-basics/basic-syntax.md) · [fr-FR](../../fr-FR/language-basics/basic-syntax.md) · [it-IT](../../it-IT/language-basics/basic-syntax.md) · [ja-JP](../../ja-JP/language-basics/basic-syntax.md) · [ko-KR](../../ko-KR/language-basics/basic-syntax.md) · [pt-BR](../../pt-BR/language-basics/basic-syntax.md) · [ru-RU](../../ru-RU/language-basics/basic-syntax.md) · [zh-CN](basic-syntax.md) · [zh-TW](../../zh-TW/language-basics/basic-syntax.md)

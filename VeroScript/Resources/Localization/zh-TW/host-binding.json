@@ -83,5 +83,7 @@
   "diag.hostbinding_function_metadata_requires_a_public_function": "宿主函式中繼資料需要公開函式",
   "diag.hostbinding_generic_cast_has_invalid_signature": "泛型宿主物件轉換的簽章無效",
   "diag.hostbinding_param_metadata_count_mismatch": "宿主綁定參數中繼資料數量必須與參數類型數量一致",
-  "diag.hostbinding_function_metadata_registration_failed": "宿主函式中繼資料註冊失敗"
+  "diag.hostbinding_function_metadata_registration_failed": "宿主函式中繼資料註冊失敗",
+  "diag.hostbinding_struct_key_maps_unsupported": "原生主機邊界不支援指令碼結構鍵 map",
+  "diag.hostbinding_struct_key_sets_unsupported": "原生主機邊界不支援指令碼結構鍵 set"
 }

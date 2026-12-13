@@ -182,7 +182,7 @@ internal static class MemoryContractTests
 			Throws<VeroScriptException>(() => session.Memory.CreateBuffer());
 			result.Set(42);
 		});
-		Require(session.LoadSource("void main(){int x=1; print(memory_callback(ref x));}").Success, "load memory callback script");
+		Require(session.LoadSource("void main(){int x=1; print(memory_callback(x));}").Success, "load memory callback script");
 		Require(session.Run().Success, "run memory callback script");
 		Require(escapedMemory is not null && escapedContext is not null, "callback ran");
 		Throws<InvalidOperationException>(() => escapedMemory!.CreateBuffer());

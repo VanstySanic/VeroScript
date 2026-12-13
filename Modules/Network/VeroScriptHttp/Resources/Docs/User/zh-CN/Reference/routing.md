@@ -59,4 +59,4 @@ match 提供 found、id、raw_target、path、parameter_count/name/value 及 que
 
 [Http](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-[en-US](../../en-US/Reference/routing.md) · [fr-FR](../../fr-FR/Reference/routing.md) · [ja-JP](../../ja-JP/Reference/routing.md) · [ko-KR](../../ko-KR/Reference/routing.md) · [zh-CN](routing.md) · [zh-TW](../../zh-TW/Reference/routing.md)
+[en-US](../../en-US/Reference/routing.md) · [de-DE](../../de-DE/Reference/routing.md) · [es-ES](../../es-ES/Reference/routing.md) · [fr-FR](../../fr-FR/Reference/routing.md) · [it-IT](../../it-IT/Reference/routing.md) · [ja-JP](../../ja-JP/Reference/routing.md) · [ko-KR](../../ko-KR/Reference/routing.md) · [pt-BR](../../pt-BR/Reference/routing.md) · [ru-RU](../../ru-RU/Reference/routing.md) · [zh-CN](routing.md) · [zh-TW](../../zh-TW/Reference/routing.md)

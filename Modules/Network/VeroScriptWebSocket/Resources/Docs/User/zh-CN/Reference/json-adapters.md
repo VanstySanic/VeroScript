@@ -5,7 +5,7 @@
 ## WebSocket
 
 ```cmake
-find_package(VeroScriptWebSocket 0.6.1 EXACT REQUIRED COMPONENTS Json)
+find_package(VeroScriptWebSocket 0.7.1 EXACT REQUIRED COMPONENTS Json)
 target_link_libraries(my_app PRIVATE VeroScript::WebSocketJson)
 ```
 
@@ -20,4 +20,4 @@ TryParseJsonMessage 只接受完整文本消息，二进制消息报 Type，字�
 
 [WebSocket](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-[en-US](../../en-US/Reference/json-adapters.md) · [fr-FR](../../fr-FR/Reference/json-adapters.md) · [ja-JP](../../ja-JP/Reference/json-adapters.md) · [ko-KR](../../ko-KR/Reference/json-adapters.md) · [zh-CN](json-adapters.md) · [zh-TW](../../zh-TW/Reference/json-adapters.md)
+[en-US](../../en-US/Reference/json-adapters.md) · [de-DE](../../de-DE/Reference/json-adapters.md) · [es-ES](../../es-ES/Reference/json-adapters.md) · [fr-FR](../../fr-FR/Reference/json-adapters.md) · [it-IT](../../it-IT/Reference/json-adapters.md) · [ja-JP](../../ja-JP/Reference/json-adapters.md) · [ko-KR](../../ko-KR/Reference/json-adapters.md) · [pt-BR](../../pt-BR/Reference/json-adapters.md) · [ru-RU](../../ru-RU/Reference/json-adapters.md) · [zh-CN](json-adapters.md) · [zh-TW](../../zh-TW/Reference/json-adapters.md)

@@ -111,4 +111,4 @@ Use `T[N]` when the length is fixed and is part of the data layout. Use `array<T
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](arrays.md) · [fr-FR](../../fr-FR/language-basics/arrays.md) · [ja-JP](../../ja-JP/language-basics/arrays.md) · [ko-KR](../../ko-KR/language-basics/arrays.md) · [zh-CN](../../zh-CN/language-basics/arrays.md) · [zh-TW](../../zh-TW/language-basics/arrays.md)
+Language: [en-US](arrays.md) · [de-DE](../../de-DE/language-basics/arrays.md) · [es-ES](../../es-ES/language-basics/arrays.md) · [fr-FR](../../fr-FR/language-basics/arrays.md) · [it-IT](../../it-IT/language-basics/arrays.md) · [ja-JP](../../ja-JP/language-basics/arrays.md) · [ko-KR](../../ko-KR/language-basics/arrays.md) · [pt-BR](../../pt-BR/language-basics/arrays.md) · [ru-RU](../../ru-RU/language-basics/arrays.md) · [zh-CN](../../zh-CN/language-basics/arrays.md) · [zh-TW](../../zh-TW/language-basics/arrays.md)

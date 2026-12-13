@@ -9,7 +9,7 @@
 ## SDK 및 통합
 
 ```cmake
-find_package(VeroScriptMediaGStreamer 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptMediaGStreamer 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::MediaGStreamer)
 ```
 
@@ -28,4 +28,4 @@ Windows(`VEROSCRIPT_GSTREAMER_ROOT` 또는 `GSTREAMER_1_0_ROOT_MSVC_*`를 통한
 
 [VeroScript](../../../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

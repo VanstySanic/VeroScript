@@ -108,7 +108,7 @@ struct Point
 	}
 };
 
-void reset(ref Point point)
+void reset(Point& point)
 {
 	point.x = 0;
 	point.y = 0;
@@ -118,7 +118,7 @@ int main()
 {
 	Point point = Point{3, 4};
 	point.translate(1, 2);
-	reset(ref point);
+	reset(point);
 	print("{}, {}", point.x, point.y);
 	return 0;
 }
@@ -200,4 +200,4 @@ struct Record
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/language-basics/structs.md) · [fr-FR](../../fr-FR/language-basics/structs.md) · [ja-JP](../../ja-JP/language-basics/structs.md) · [ko-KR](../../ko-KR/language-basics/structs.md) · [zh-CN](structs.md) · [zh-TW](../../zh-TW/language-basics/structs.md)
+语言: [en-US](../../en-US/language-basics/structs.md) · [de-DE](../../de-DE/language-basics/structs.md) · [es-ES](../../es-ES/language-basics/structs.md) · [fr-FR](../../fr-FR/language-basics/structs.md) · [it-IT](../../it-IT/language-basics/structs.md) · [ja-JP](../../ja-JP/language-basics/structs.md) · [ko-KR](../../ko-KR/language-basics/structs.md) · [pt-BR](../../pt-BR/language-basics/structs.md) · [ru-RU](../../ru-RU/language-basics/structs.md) · [zh-CN](structs.md) · [zh-TW](../../zh-TW/language-basics/structs.md)

@@ -64,4 +64,4 @@ on_score.broadcast(42);
 
 [ユーザー文書](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../../en-US/standard-library/events.md) · [fr-FR](../../fr-FR/standard-library/events.md) · [ja-JP](events.md) · [ko-KR](../../ko-KR/standard-library/events.md) · [zh-CN](../../zh-CN/standard-library/events.md) · [zh-TW](../../zh-TW/standard-library/events.md)
+言語: [en-US](../../en-US/standard-library/events.md) · [de-DE](../../de-DE/standard-library/events.md) · [es-ES](../../es-ES/standard-library/events.md) · [fr-FR](../../fr-FR/standard-library/events.md) · [it-IT](../../it-IT/standard-library/events.md) · [ja-JP](events.md) · [ko-KR](../../ko-KR/standard-library/events.md) · [pt-BR](../../pt-BR/standard-library/events.md) · [ru-RU](../../ru-RU/standard-library/events.md) · [zh-CN](../../zh-CN/standard-library/events.md) · [zh-TW](../../zh-TW/standard-library/events.md)

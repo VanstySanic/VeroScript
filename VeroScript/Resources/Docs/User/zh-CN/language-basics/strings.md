@@ -205,4 +205,4 @@ string value = format("score={}", 7);   // use format when a string is needed
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/language-basics/strings.md) · [fr-FR](../../fr-FR/language-basics/strings.md) · [ja-JP](../../ja-JP/language-basics/strings.md) · [ko-KR](../../ko-KR/language-basics/strings.md) · [zh-CN](strings.md) · [zh-TW](../../zh-TW/language-basics/strings.md)
+语言: [en-US](../../en-US/language-basics/strings.md) · [de-DE](../../de-DE/language-basics/strings.md) · [es-ES](../../es-ES/language-basics/strings.md) · [fr-FR](../../fr-FR/language-basics/strings.md) · [it-IT](../../it-IT/language-basics/strings.md) · [ja-JP](../../ja-JP/language-basics/strings.md) · [ko-KR](../../ko-KR/language-basics/strings.md) · [pt-BR](../../pt-BR/language-basics/strings.md) · [ru-RU](../../ru-RU/language-basics/strings.md) · [zh-CN](strings.md) · [zh-TW](../../zh-TW/language-basics/strings.md)

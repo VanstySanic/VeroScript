@@ -111,4 +111,4 @@ for (int& value : values)
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/language-basics/arrays.md) · [fr-FR](../../fr-FR/language-basics/arrays.md) · [ja-JP](../../ja-JP/language-basics/arrays.md) · [ko-KR](../../ko-KR/language-basics/arrays.md) · [zh-CN](arrays.md) · [zh-TW](../../zh-TW/language-basics/arrays.md)
+语言: [en-US](../../en-US/language-basics/arrays.md) · [de-DE](../../de-DE/language-basics/arrays.md) · [es-ES](../../es-ES/language-basics/arrays.md) · [fr-FR](../../fr-FR/language-basics/arrays.md) · [it-IT](../../it-IT/language-basics/arrays.md) · [ja-JP](../../ja-JP/language-basics/arrays.md) · [ko-KR](../../ko-KR/language-basics/arrays.md) · [pt-BR](../../pt-BR/language-basics/arrays.md) · [ru-RU](../../ru-RU/language-basics/arrays.md) · [zh-CN](arrays.md) · [zh-TW](../../zh-TW/language-basics/arrays.md)

@@ -280,7 +280,7 @@ namespace Util {
 		int get() { return x; } }
 }
 
-using Pack = Util.Pack;
+using Pack = Util::Pack;
 typedef int IntAlias;
 
 void take(int... values) {}
@@ -1008,6 +1008,81 @@ void main() {}
 			}
 		}
 		if (!Expect(AliasCount == 1, "a local alias is listed once at its statement position"))
+		{
+			return EXIT_FAILURE;
+		}
+	}
+
+	{
+		constexpr const char* ConceptAndRequiresSource = R"(
+interface IReader {
+	virtual int read() = 0;
+}
+
+template<T>
+concept Addable = requires(T a, T b) {
+	a + b;
+};
+
+concept ClosedAddable<T> = requires(T a, T b) {
+	{ a + b } -> T;
+};
+
+template<Addable T, int N = 16>
+int readBlock(T input) where T : IReader requires (N > 0 && N <= 64) {
+	return N;
+}
+
+template<ClosedAddable T>
+class Box requires (true) {
+public:
+	T value;
+	template<int M>
+	int scale() requires (M > 0) { return M; }
+};
+
+template<Addable T>
+struct Pair requires Addable<T> {
+	T first;
+};
+
+template<Addable T>
+interface ICombiner requires ClosedAddable<T> {
+	virtual T combine(T a, T b) = 0;
+};
+)";
+		const FOutlineResult Result = VeroScriptOutline::CollectFromSource(
+		    ConceptAndRequiresSource, "<concept-requires-outline>");
+		if (!Expect(Result.bSuccess, "concept and requires outline should succeed"))
+		{
+			return EXIT_FAILURE;
+		}
+		const FOutlineSymbol* AddableSym = FindByName(Result.Symbols, "Addable<T>");
+		const FOutlineSymbol* ClosedSym = FindByName(Result.Symbols, "ClosedAddable<T>");
+		const FOutlineSymbol* ReadBlockSym = FindByName(Result.Symbols, "readBlock<Addable T, int N = 16>");
+		const FOutlineSymbol* BoxSym = FindByName(Result.Symbols, "Box<ClosedAddable T>");
+		const FOutlineSymbol* PairSym = FindByName(Result.Symbols, "Pair<Addable T>");
+		const FOutlineSymbol* CombinerSym = FindByName(Result.Symbols, "ICombiner<Addable T>");
+		if (!Expect(AddableSym && AddableSym->Kind == EOutlineSymbolKind::Concept &&
+		                AddableSym->Detail.find("concept =") != std::string::npos,
+		        "Addable concept should be emitted with Concept kind and detail") ||
+		    !Expect(ClosedSym && ClosedSym->Kind == EOutlineSymbolKind::Concept,
+		        "suffix ClosedAddable concept should be emitted with Concept kind") ||
+		    !Expect(ReadBlockSym && ReadBlockSym->Detail.find("where T : IReader") != std::string::npos &&
+		                ReadBlockSym->Detail.find("requires ( N > 0 && N <= 64 )") != std::string::npos,
+		        "function outline should show shorthand concept, where bound, and trailing requires") ||
+		    !Expect(BoxSym && BoxSym->Detail.find("requires ( true )") != std::string::npos,
+		        "class outline should show shorthand concept and trailing requires") ||
+		    !Expect(PairSym && PairSym->Detail.find("requires Addable < T >") != std::string::npos,
+		        "struct outline should show shorthand concept and trailing requires") ||
+		    !Expect(CombinerSym && CombinerSym->Detail.find("requires ClosedAddable < T >") != std::string::npos,
+		        "interface outline should show shorthand concept and trailing requires"))
+		{
+			return EXIT_FAILURE;
+		}
+		const FOutlineSymbol* ScaleSym = FindByName(BoxSym->Children, "scale");
+		if (!Expect(ScaleSym && ScaleSym->Detail.find("requires ( M > 0 )") != std::string::npos,
+		        "method template outline should show trailing requires"))
 		{
 			return EXIT_FAILURE;
 		}

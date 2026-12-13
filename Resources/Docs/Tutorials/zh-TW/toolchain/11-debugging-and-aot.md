@@ -95,4 +95,4 @@ dotnet publish generated-csharp/Demo.csproj -c Release
 
 [教學](../index.md)
 
-語言: [en-US](../../en-US/toolchain/11-debugging-and-aot.md) · [fr-FR](../../fr-FR/toolchain/11-debugging-and-aot.md) · [ja-JP](../../ja-JP/toolchain/11-debugging-and-aot.md) · [ko-KR](../../ko-KR/toolchain/11-debugging-and-aot.md) · [zh-CN](../../zh-CN/toolchain/11-debugging-and-aot.md) · [zh-TW](11-debugging-and-aot.md)
+語言: [en-US](../../en-US/toolchain/11-debugging-and-aot.md) · [de-DE](../../de-DE/toolchain/11-debugging-and-aot.md) · [es-ES](../../es-ES/toolchain/11-debugging-and-aot.md) · [fr-FR](../../fr-FR/toolchain/11-debugging-and-aot.md) · [it-IT](../../it-IT/toolchain/11-debugging-and-aot.md) · [ja-JP](../../ja-JP/toolchain/11-debugging-and-aot.md) · [ko-KR](../../ko-KR/toolchain/11-debugging-and-aot.md) · [pt-BR](../../pt-BR/toolchain/11-debugging-and-aot.md) · [ru-RU](../../ru-RU/toolchain/11-debugging-and-aot.md) · [zh-CN](../../zh-CN/toolchain/11-debugging-and-aot.md) · [zh-TW](11-debugging-and-aot.md)

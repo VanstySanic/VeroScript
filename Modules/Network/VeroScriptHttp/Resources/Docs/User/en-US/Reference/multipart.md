@@ -14,4 +14,4 @@ Upload parts use owned Body, one-shot Upload or native UploadFactory, mutually e
 
 [Http](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/en-US/index.md)
 
-[en-US](multipart.md) · [fr-FR](../../fr-FR/Reference/multipart.md) · [ja-JP](../../ja-JP/Reference/multipart.md) · [ko-KR](../../ko-KR/Reference/multipart.md) · [zh-CN](../../zh-CN/Reference/multipart.md) · [zh-TW](../../zh-TW/Reference/multipart.md)
+[en-US](multipart.md) · [de-DE](../../de-DE/Reference/multipart.md) · [es-ES](../../es-ES/Reference/multipart.md) · [fr-FR](../../fr-FR/Reference/multipart.md) · [it-IT](../../it-IT/Reference/multipart.md) · [ja-JP](../../ja-JP/Reference/multipart.md) · [ko-KR](../../ko-KR/Reference/multipart.md) · [pt-BR](../../pt-BR/Reference/multipart.md) · [ru-RU](../../ru-RU/Reference/multipart.md) · [zh-CN](../../zh-CN/Reference/multipart.md) · [zh-TW](../../zh-TW/Reference/multipart.md)

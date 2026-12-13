@@ -13,6 +13,7 @@ const scalars = new Map([
 	['float', 'float'], ['double', 'double'],
 ]);
 const fixedWideIntegers = new Set(['int64', 'uint64']);
+const integerTypes = new Set(['int8', 'uint8', 'int16', 'uint16', 'int', 'int32', 'uint32', 'int64', 'uint64']);
 const strictComparables = new Set(['number', 'bigint', 'boolean', 'string', 'null']);
 const arithmetic = new Set(['+', '-', '*', '/', '%', '+=', '-=', '*=']);
 const orderedComparisons = new Set(['<', '<=', '>', '>=']);
@@ -54,6 +55,8 @@ function emit(context, resolveImports, namespace) {
 	let ownerClass;
 	let globalBindings;
 	let initializingGlobal = false;
+	let usesArrayIndexHelper = false;
+	const arrayWriteHelpers = new Map();
 
 	function line(text, depth, node) {
 		lines.push('\t'.repeat(depth) + text);
@@ -236,6 +239,33 @@ function emit(context, resolveImports, namespace) {
 	function writable(node) {
 		return ts.isIdentifier(node) || ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node);
 	}
+	function arrayIndex(node) {
+		let inner = node;
+		while (ts.isParenthesizedExpression(inner))
+		{
+			inner = inner.expression;
+		}
+		if (ts.isNumericLiteral(inner) || (ts.isPrefixUnaryExpression(inner) && inner.operator === k.MinusToken && ts.isNumericLiteral(inner.operand)))
+		{
+			const raw = ts.isNumericLiteral(inner) ? Number(inner.text) : -Number(inner.operand.text);
+			if (!Number.isInteger(raw) || raw < 0 || raw > 2147483647)
+			{
+				fail(node, 'Array index must be a non-negative 32-bit integer', 'VJS2005');
+			}
+			return String(raw);
+		}
+		const indexType = reference(node);
+		if (indexType && integerTypes.has(indexType.name))
+		{
+			return expression(node);
+		}
+		if (domain(indexType) === 'number')
+		{
+			usesArrayIndexHelper = true;
+			return 'vs_js_array_index(cast<double>(' + expression(node) + '))';
+		}
+		fail(node, 'Array index must be a number or integer', 'VJS2005');
+	}
 	function expression(node) {
 		if (ts.isIdentifier(node)) return symbol(name(node), node);
 		if (node.kind === k.ThisKeyword) return 'this';
@@ -318,6 +348,18 @@ function emit(context, resolveImports, namespace) {
 				}
 			}
 			const emitOperand = useUnsignedOperands ? unsignedOperand : expression;
+			if (['=', '+=', '-=', '*='].includes(operator) && ts.isElementAccessExpression(node.left) && !node.left.questionDotToken && !ts.isIdentifier(node.left.expression))
+			{
+				const receiverType = reference(node.left.expression);
+				if (receiverType?.name !== 'Array')
+				{
+					fail(node.left, 'Element access requires a known Array receiver', 'VJS2005');
+				}
+				const helperTag = { '=': 'set', '+=': 'add_assign', '-=': 'sub_assign', '*=': 'mul_assign' }[operator];
+				const helperName = 'vs_js_array_' + helperTag;
+				arrayWriteHelpers.set(helperName, operator);
+				return helperName + '(' + expression(node.left.expression) + ', ' + arrayIndex(node.left.argumentExpression) + ', ' + emitOperand(node.right) + ')';
+			}
 			const left = emitOperand(node.left);
 			const right = emitOperand(node.right);
 			if (castDivisionOperand) return '(cast<double>(' + left + ') / ' + right + ')';
@@ -353,7 +395,12 @@ function emit(context, resolveImports, namespace) {
 		}
 		if (ts.isElementAccessExpression(node) && !node.questionDotToken)
 		{
-			return expression(node.expression) + '[' + expression(node.argumentExpression) + ']';
+			const receiverType = reference(node.expression);
+			if (receiverType?.name !== 'Array')
+			{
+				fail(node, 'Element access requires a known Array receiver', 'VJS2005');
+			}
+			return expression(node.expression) + '[' + arrayIndex(node.argumentExpression) + ']';
 		}
 		if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
 			if (node.questionDotToken || node.typeArguments || node.arguments?.some(ts.isSpreadElement))
@@ -550,6 +597,23 @@ function emit(context, resolveImports, namespace) {
 		}
 	}
 	scopes.pop();
+	if (usesArrayIndexHelper)
+	{
+		line('int vs_js_array_index(double value) {', depth);
+		line('assert(value >= 0.0 && value <= 2147483647.0, "Array index must be a non-negative integer");', depth + 1);
+		line('int index = cast<int>(value);', depth + 1);
+		line('assert(cast<double>(index) == value, "Array index must be an integer");', depth + 1);
+		line('return index;', depth + 1);
+		line('}', depth);
+	}
+	for (const [helperName, operator] of arrayWriteHelpers)
+	{
+		line('template <typename T>', depth);
+		line('T ' + helperName + '(array<T> target, int index, T value) {', depth);
+		line('target[index] ' + operator + ' value;', depth + 1);
+		line('return target[index];', depth + 1);
+		line('}', depth);
+	}
 	if (namespace)
 	{
 		line('}', 0);

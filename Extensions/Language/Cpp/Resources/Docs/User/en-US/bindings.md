@@ -300,4 +300,4 @@ IScriptCallInvoker::GetActiveModule() exposes borrowed, read-only semantic metad
 
 [User documentation](index.md) · [VeroScript](../../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](bindings.md) · [fr-FR](../fr-FR/bindings.md) · [ja-JP](../ja-JP/bindings.md) · [ko-KR](../ko-KR/bindings.md) · [zh-CN](../zh-CN/bindings.md) · [zh-TW](../zh-TW/bindings.md)
+Language: [en-US](bindings.md) · [de-DE](../de-DE/bindings.md) · [es-ES](../es-ES/bindings.md) · [fr-FR](../fr-FR/bindings.md) · [it-IT](../it-IT/bindings.md) · [ja-JP](../ja-JP/bindings.md) · [ko-KR](../ko-KR/bindings.md) · [pt-BR](../pt-BR/bindings.md) · [ru-RU](../ru-RU/bindings.md) · [zh-CN](../zh-CN/bindings.md) · [zh-TW](../zh-TW/bindings.md)

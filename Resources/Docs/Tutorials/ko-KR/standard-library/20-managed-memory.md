@@ -55,4 +55,4 @@ veroscript --backend=vm memory-packet.vs
 
 [튜토리얼](../index.md)
 
-언어: [en-US](../../en-US/standard-library/20-managed-memory.md) · [fr-FR](../../fr-FR/standard-library/20-managed-memory.md) · [ja-JP](../../ja-JP/standard-library/20-managed-memory.md) · [ko-KR](20-managed-memory.md) · [zh-CN](../../zh-CN/standard-library/20-managed-memory.md) · [zh-TW](../../zh-TW/standard-library/20-managed-memory.md)
+언어: [en-US](../../en-US/standard-library/20-managed-memory.md) · [de-DE](../../de-DE/standard-library/20-managed-memory.md) · [es-ES](../../es-ES/standard-library/20-managed-memory.md) · [fr-FR](../../fr-FR/standard-library/20-managed-memory.md) · [it-IT](../../it-IT/standard-library/20-managed-memory.md) · [ja-JP](../../ja-JP/standard-library/20-managed-memory.md) · [ko-KR](20-managed-memory.md) · [pt-BR](../../pt-BR/standard-library/20-managed-memory.md) · [ru-RU](../../ru-RU/standard-library/20-managed-memory.md) · [zh-CN](../../zh-CN/standard-library/20-managed-memory.md) · [zh-TW](../../zh-TW/standard-library/20-managed-memory.md)

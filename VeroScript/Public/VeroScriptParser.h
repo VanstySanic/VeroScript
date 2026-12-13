@@ -27,6 +27,7 @@ namespace VeroScript
 	{
 		class FImportIndex;
 	}
+	enum class EMemberAccessSeparator : std::uint8_t;
 	struct FStmt;
 	struct FToken;
 	struct FFieldDecl;
@@ -454,6 +455,26 @@ namespace VeroScript
 			const char* GenericKindNoun);
 		// Optional `where T : I, ...` after parameter list (generic free functions).
 		bool ParseOptionalFunctionBounds(struct FFunctionDecl& Function);
+		bool ParseOptionalRequiresClause(
+			bool bIsGeneric,
+			struct FRequiresClause& OutClause,
+			const char* GenericKindNoun);
+		bool LooksLikeConceptDecl(bool bHasTemplatePrefix) const;
+		bool ParseConceptDecl(
+			bool bExported,
+			FDeclMeta&& DeclMeta,
+			std::vector<std::string> PrefixTypeParams,
+			std::vector<std::string> PrefixTypeParamDefaults,
+			FTemplateParameterList PrefixTemplateParameters = {});
+		bool LooksLikeRequiresExpr() const;
+		std::unique_ptr<FExpr> ParseRequiresExpr();
+		struct FTemplateParamLeadClassification
+		{
+			bool bMatchesType = false;
+			bool bMatchesConcept = false;
+		};
+		FTemplateParamLeadClassification ClassifyTemplateParamLead(std::string_view LeadName) const;
+		bool IsKnownConceptName(std::string_view Name) const;
 		std::unique_ptr<FExpr> ParseArrayInitializer(
 			const std::string& TypeName,
 			bool bExplicitTypeSyntax = false);
@@ -474,7 +495,7 @@ namespace VeroScript
 		bool HasDependentTypeRoot(const std::string& TypeName);
 		std::unique_ptr<FExpr> ParsePostfix();
 		bool TryParseQualifiedTypeMember(std::unique_ptr<FExpr>& Expression, const std::string& Member,
-			const FSourceLocation& Location);
+			const FSourceLocation& Location, EMemberAccessSeparator Separator);
 		std::string CompleteTypeName(std::string Name, std::size_t TypeBegin);
 
 		bool EnterExpressionNesting(const FSourceLocation& Location);
@@ -519,8 +540,10 @@ namespace VeroScript
 		std::unordered_set<std::string> VisibleModulePaths;
 		std::unordered_set<std::string> ForwardTypeNames;
 		std::unordered_set<std::string> ForwardInterfaceNames;
+		std::unordered_set<std::string> ForwardConceptNames;
 		std::unordered_set<std::string> AdditionalForwardTypeNames;
 		std::unordered_set<std::string> AdditionalForwardInterfaceNames;
+		std::unordered_set<std::string> AdditionalForwardConceptNames;
 		std::unordered_set<std::string> HostTypeNames;
 		mutable std::shared_ptr<FLookupProof> LookupProof;
 		std::unordered_set<std::string> ActiveTypeParams;

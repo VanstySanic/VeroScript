@@ -24,6 +24,7 @@ namespace VeroScript
 {
 	enum class EBinaryOp : std::uint8_t;
 	enum class EUnaryOp : std::uint8_t;
+	enum class EMemberAccessSeparator : std::uint8_t;
 
 	struct FProgram;
 	struct FFunctionDecl;
@@ -783,6 +784,73 @@ namespace VeroScript
 		    const std::vector<std::string>& ConcreteTypes,
 		    const std::string& ModulePath) const;
 
+		enum class EConstraintCheckStatus : std::uint8_t
+		{
+			Satisfied,
+			Unsatisfied,
+			HardError
+		};
+
+		struct FConstraintCheckResult
+		{
+			EConstraintCheckStatus Status = EConstraintCheckStatus::Satisfied;
+			std::string Reason;
+			FSourceLocation Location;
+			FSourceLocation DeclarationLocation;
+		};
+
+		const struct FConceptDecl* FindConceptDecl(
+		    std::string_view Name,
+		    const std::string& ReferenceModulePath,
+		    const std::string& ReferenceNamespace,
+		    std::string* OutAmbiguousMessage = nullptr) const;
+
+		FTemplateEvaluationResult EvaluateConceptReference(
+		    std::string_view Name,
+		    const std::vector<std::string>& RawArgs,
+		    const std::string& CallerModulePath,
+		    const std::string& CallerNamespace,
+		    const std::unordered_map<std::string, std::string>& CallerBindings,
+		    const FSourceLocation& Location) const;
+
+		FTemplateEvaluationResult EvaluateRequiresExpression(
+		    const struct FRequiresExpr& RequiresExpr,
+		    const std::string& ConceptModulePath,
+		    const std::string& ConceptNamespace,
+		    const std::unordered_map<std::string, std::string>& ConceptBindings,
+		    const FSourceLocation& Location) const;
+
+		FConstraintCheckResult CheckDeclarationConstraints(
+		    const FTemplateParameterList& TemplateParameters,
+		    const std::vector<std::string>& TypeParams,
+		    const std::vector<struct FTypeParamBound>& Bounds,
+		    const struct FRequiresClause& RequiresClause,
+		    const std::vector<std::string>& ConcreteTypes,
+		    const std::string& DeclarationModulePath,
+		    const std::string& DeclarationNamespace,
+		    const std::string& DeclarationDisplayName,
+		    const FSourceLocation& DeclarationLocation,
+		    const FSourceLocation& UseLocation,
+		    const std::unordered_map<std::string, std::string>* EnclosingBindings = nullptr) const;
+
+		bool RequireDeclarationConstraints(
+		    const FTemplateParameterList& TemplateParameters,
+		    const std::vector<std::string>& TypeParams,
+		    const std::vector<struct FTypeParamBound>& Bounds,
+		    const struct FRequiresClause& RequiresClause,
+		    const std::vector<std::string>& ConcreteTypes,
+		    const std::string& DeclarationModulePath,
+		    const std::string& DeclarationNamespace,
+		    const std::string& DeclarationDisplayName,
+		    const FSourceLocation& DeclarationLocation,
+		    const FSourceLocation& UseLocation,
+		    const std::unordered_map<std::string, std::string>* EnclosingBindings = nullptr);
+
+		bool ValidateDeclarationRequiresClause(
+		    const struct FRequiresClause& RequiresClause,
+		    const std::string& DeclarationModulePath,
+		    const FSourceLocation& FallbackLocation);
+
 		// Select generic free-function overload with inferred type arguments.
 		const FFunctionDecl* SelectGenericFreeFunctionOverload(
 		    const std::string& Name,
@@ -1332,8 +1400,35 @@ namespace VeroScript
 		    const std::string& RightTypeName,
 		    const FSourceLocation& Location);
 
-		// `Super.M(...)`: static bind to the script base method, else the host base native.
+		// `Super::M(...)`: static bind to the script base method, else the host base native.
 		bool CompileSuperMethodCall(const struct FMethodCallExpr& MethodCall, FEmitter& Emitter);
+
+		// CORE-01: explicit ancestor method call (`A::f()`, `this.A::f()`, `obj.A::f()`, `obj.N::Base<int>::f()`).
+		struct FQualifiedAncestorCallInfo
+		{
+			const struct FExpr* ExplicitReceiver = nullptr;
+			std::string QualifierTypeName;
+			std::string FirstSegmentName;
+			FSourceLocation QualifierLocation;
+			bool bHasExplicitReceiver = false;
+		};
+		bool TryExtractExplicitReceiverAncestorCall(
+		    const struct FMethodCallExpr& MethodCall,
+		    FQualifiedAncestorCallInfo& OutInfo,
+		    bool bEmitDiagnostics);
+		bool ResolveQualifiedAncestorMethod(
+		    const FQualifiedAncestorCallInfo& Info,
+		    const struct FMethodCallExpr& MethodCall,
+		    const std::vector<std::string>& ArgTypeNames,
+		    std::string& OutReceiverStaticType,
+		    bool& OutReceiverIsConst,
+		    std::string& OutResolvedOwnerLinkage,
+		    const struct FMethodDecl*& OutMethod,
+		    bool bEmitDiagnostics);
+		bool CompileQualifiedAncestorMethodCall(
+		    const FQualifiedAncestorCallInfo& Info,
+		    const struct FMethodCallExpr& MethodCall,
+		    FEmitter& Emitter);
 
 		// Resolve MethodName on the script base hierarchy of the enclosing method's owner.
 		bool TryResolveSuperScriptMethod(
@@ -1604,6 +1699,7 @@ namespace VeroScript
 		std::string EncodeRefCallArgType(const FExpr& Operand, std::string BaseType) const;
 
 		std::string DisplayTypeName(std::string TypeName);
+		std::string DisplayFunctionName(std::string FunctionName);
 
 		// CORE-07 / CORE-08: relocatable function emission replay
 		std::uint64_t ComputeTypeLayoutFingerprint(std::uint16_t TypeIndex) const;
@@ -1796,6 +1892,42 @@ namespace VeroScript
 
 		bool IsStructType(const std::string& TypeName) const;
 
+		enum class EContainerKeyKind : std::uint8_t
+		{
+			Invalid = 0,
+			Dependent,
+			BuiltinScalar,
+			ScopedEnum,
+			ScriptClass,
+			HostClass,
+			HostStruct,
+			ScriptStruct,
+		};
+
+		struct FResolvedContainerKey
+		{
+			EContainerKeyKind Kind = EContainerKeyKind::Invalid;
+			std::string CanonicalKeyType;
+			std::string HashMethodName;
+			std::string EqualsMethodName;
+			std::string FailureReason;
+
+			bool IsValidOrDependent() const
+			{
+				return Kind != EContainerKeyKind::Invalid;
+			}
+			bool IsConcreteValid() const
+			{
+				return Kind != EContainerKeyKind::Invalid && Kind != EContainerKeyKind::Dependent;
+			}
+		};
+
+		FResolvedContainerKey ResolveContainerKey(
+		    std::string_view TypeName,
+		    const std::string& ReferenceModulePath) const;
+
+		FResolvedContainerKey ResolveContainerKey(std::string_view TypeName) const;
+
 		bool IsAllowedMapOrSetKeyTypeForCompile(std::string_view TypeName) const;
 
 		bool ParseMapTypeForCompile(
@@ -1807,10 +1939,31 @@ namespace VeroScript
 		    std::string_view TypeName,
 		    std::string& OutElementType) const;
 
+		bool ParseMultiSetElementTypeForCompile(
+		    std::string_view TypeName,
+		    std::string& OutElementType) const;
+
 		bool ParseOrderedMapTypeForCompile(
 		    std::string_view TypeName,
 		    std::string& OutKeyType,
 		    std::string& OutValueType) const;
+
+		bool ValidateScriptStructKeyProtocol(
+		    const std::string& CanonicalStructType,
+		    std::string& OutHashMethodName,
+		    std::string& OutEqualsMethodName,
+		    std::string& OutReason) const;
+
+		bool ValidateScriptStructKeySnapshotType(
+		    const std::string& TypeName,
+		    const std::string& ReferenceModulePath,
+		    const std::string& FieldPath,
+		    std::unordered_set<std::string>& Visiting,
+		    std::string& OutReason) const;
+
+		bool CompileStdKeyOperationCall(const struct FCallExpr& Call, EBuiltinId Builtin, FEmitter& Emitter);
+		bool TryResolveStdKeyOperationCallType(const struct FCallExpr& Call, EBuiltinId Builtin, std::string& OutType) const;
+		void FinalizeStructKeyMetadata();
 
 		bool NeedsPassByValueCopy(const std::string& TypeName) const;
 		bool IsCopyConstructor(const FConstructorDecl& Constructor, const std::string& Owner,
@@ -1942,6 +2095,20 @@ namespace VeroScript
 		    const struct FExpr& ObjectExpr,
 		    const std::string& MemberName,
 		    std::string& OutQualifiedName) const;
+
+		// CORE-02 separator validation helpers.
+		bool AllScopeSeparators(
+		    const struct FExpr& Expression,
+		    FSourceLocation* OutFirstDotLocation = nullptr) const;
+		bool ValidateScopeAccessSeparator(
+		    const struct FExpr& ObjectExpr,
+		    EMemberAccessSeparator Separator,
+		    const FSourceLocation& SeparatorLocation,
+		    const FSourceLocation& FallbackLocation);
+		bool ValidateValueAccessSeparator(
+		    EMemberAccessSeparator Separator,
+		    const FSourceLocation& SeparatorLocation,
+		    const FSourceLocation& FallbackLocation);
 
 		// Recursive helper: find a static field on a type linkage / its bases / interfaces.
 		bool FindStaticFieldOnTypeLinkage(
@@ -2137,5 +2304,10 @@ namespace VeroScript
 		 * until after non-generic static init (see QueueOrCompile...).
 		 */
 		std::vector<std::string> PendingGenericStaticFieldInits;
+
+		mutable bool bInRequiresProbe = false;
+		mutable std::vector<std::string> ActiveConceptEvaluations;
+		mutable std::string LastConstraintFailureDetail;
+		mutable FSourceLocation LastConstraintFailureLocation;
 	};
 }

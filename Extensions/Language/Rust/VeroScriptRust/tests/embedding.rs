@@ -123,7 +123,7 @@ fn bound_host_overloads_and_ref_writeback() -> Result<()> {
 	session.load_source(
 		r#"
 int plus_two(int value) { return value + 2; }
-int relay(ref int value) { return host(ref value); }
+int relay(int& value) { return host(&value); }
 int main() { return host("abc"); }
 "#,
 		"callbacks.vs",
@@ -259,17 +259,17 @@ fn nested_callback_distinguishes_return_exit_and_failure() -> Result<()> {
 			session.load_source(
 				&format!(
 					r#"
-int ReturnZero(ref int value) {{ value = 91; return 0; }}
-int ExitZero(ref int value) {{ value = 91; exit(0); return 0; }}
-int ExitThirteen(ref int value) {{ value = 91; exit(13); return 0; }}
-int FailNested(ref int value) {{ value = 91; assert(value == 0); return 0; }}
+int ReturnZero(int& value) {{ value = 91; return 0; }}
+int ExitZero(int& value) {{ value = 91; exit(0); return 0; }}
+int ExitThirteen(int& value) {{ value = 91; exit(13); return 0; }}
+int FailNested(int& value) {{ value = 91; assert(value == 0); return 0; }}
 int MustNotRun() {{ exit(99); return 0; }}
 int Reuse() {{ return 42; }}
-int dispatch(ref int value) {{
-    function(ref int)->int f = {name};
-    return host_nested(f, ref value);
+int dispatch(int& value) {{
+    function(int&)->int f = {name};
+    return host_nested(f, &value);
 }}
-int main() {{ int value = 17; int result = dispatch(ref value); return value == 25 ? result : 123; }}
+int main() {{ int value = 17; int result = dispatch(&value); return value == 25 ? result : 123; }}
 "#
 				),
 				"nested-completion.vs",

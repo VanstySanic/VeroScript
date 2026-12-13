@@ -123,4 +123,4 @@ VeroScript 也提供 `optional<T>`、`weak<T>`、`pair<T, U>` 和 `shared<T>` / 
 
 [使用者文件](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../../en-US/language-basics/data-types.md) · [fr-FR](../../fr-FR/language-basics/data-types.md) · [ja-JP](../../ja-JP/language-basics/data-types.md) · [ko-KR](../../ko-KR/language-basics/data-types.md) · [zh-CN](../../zh-CN/language-basics/data-types.md) · [zh-TW](data-types.md)
+語言: [en-US](../../en-US/language-basics/data-types.md) · [de-DE](../../de-DE/language-basics/data-types.md) · [es-ES](../../es-ES/language-basics/data-types.md) · [fr-FR](../../fr-FR/language-basics/data-types.md) · [it-IT](../../it-IT/language-basics/data-types.md) · [ja-JP](../../ja-JP/language-basics/data-types.md) · [ko-KR](../../ko-KR/language-basics/data-types.md) · [pt-BR](../../pt-BR/language-basics/data-types.md) · [ru-RU](../../ru-RU/language-basics/data-types.md) · [zh-CN](../../zh-CN/language-basics/data-types.md) · [zh-TW](data-types.md)

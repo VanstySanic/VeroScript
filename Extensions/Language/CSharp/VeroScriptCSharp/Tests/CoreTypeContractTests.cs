@@ -142,14 +142,14 @@ internal static class CoreTypeContractTests
 			var recovered = session.Run();
 			Require(recovered.Success && recovered.ExitCode == 42, session, "generic reference executes after a failed instantiation");
 		}
-		foreach (string target in new[] { "fn(ref uint64)->void", "fn(ref int)->void", "fn(int64)->void" })
+		foreach (string target in new[] { "fn(uint64&)->void", "fn(int&)->void", "fn(int64)->void" })
 		{
-			Require(!session.LoadSource("void main(){fn(ref long)->void original=[](long& n)->void{};"
+			Require(!session.LoadSource("void main(){fn(long&)->void original=[](long& n)->void{};"
 				+ target + " invalid=original;}").Success, session,
 				"signedness, width and reference direction remain distinct");
 		}
-		Require(!session.LoadSource("void main(){fn(const ref long)->long original=[](const long& n)->long{return n;};"
-			+ "fn(ref int64)->int64 invalid=original;}").Success, session, "const-reference qualifiers remain distinct");
+		Require(!session.LoadSource("void main(){fn(const long&)->long original=[](const long& n)->long{return n;};"
+			+ "fn(int64&)->int64 invalid=original;}").Success, session, "const-reference qualifiers remain distinct");
 		const string mismatch = """
             struct Box { array<long> values=array<long>(); };
             void main(){Box box=Box();field_info<Box> field(type<Box>().qualified_name,0);
@@ -185,12 +185,12 @@ internal static class CoreTypeContractTests
             assert(first.next.value==42);first.next=nullptr;
             fn(long)->long original=[](long n)->long{return n+1i64;};
             fn(int64)->int64 echoed=host_echo(original); assert(echoed(6i64)==7i64);
-            fn(int64)->int64 echoed_ref=host_echo_ref(ref original); assert(echoed_ref(7i64)==8i64);
-            fn(ref long)->void bump=[](long& n)->void{n+=1i64;};
-            fn(ref int64)->void canonical=bump; int64 number=7; canonical(ref number); assert(number==8);
-            fn(ref unsigned long)->void bump_unsigned=[](unsigned long& n)->void{n+=1u64;};
-            fn(ref uint64)->void canonical_unsigned=bump_unsigned;
-            uint64 unsigned_number=7u64; canonical_unsigned(ref unsigned_number); assert(unsigned_number==8u64);
+            fn(int64)->int64 echoed_ref=host_echo_ref(original); assert(echoed_ref(7i64)==8i64);
+            fn(long&)->void bump=[](long& n)->void{n+=1i64;};
+            fn(int64&)->void canonical=bump; int64 number=7; canonical(number); assert(number==8);
+            fn(unsigned long&)->void bump_unsigned=[](unsigned long& n)->void{n+=1u64;};
+            fn(uint64&)->void canonical_unsigned=bump_unsigned;
+            uint64 unsigned_number=7u64; canonical_unsigned(unsigned_number); assert(unsigned_number==8u64);
             array<long> source=array<long>();source.push(7i64);assert(host_first(source)==7i64);
             Box box=Box();box.values=source;box.callback=original;
             type<Box> info=type<Box>();

@@ -1,0 +1,9 @@
+{
+  "diag.document_is_not_open_in_workspace": "документ не открыт в рабочей области",
+  "diag.format_failed_lexer_error": "ошибка форматирования: лексическая ошибка",
+  "tooling.builtin_type.detail": "встроенный тип",
+  "tooling.builtin_type.documentation": "Встроенный тип VeroScript.",
+  "tooling.hover.builtin": "Встроенный символ.",
+  "tooling.source_documentation.parameter": "Параметр `{0}`:",
+  "tooling.source_documentation.returns": "Возвращает:"
+}

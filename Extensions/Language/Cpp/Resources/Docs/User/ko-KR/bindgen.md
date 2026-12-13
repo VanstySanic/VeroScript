@@ -54,7 +54,7 @@ CLI 옵션은 필수 `--catalog <output.json>`, `--api-reference <output.vs.txt>
 두 reference 옵션은 동시에 사용할 수 없습니다.
 
 정규화된 이름, enum identity와 underlying type, 멤버 종류, 생성자, 연산자, const 메서드,
-`ref`/`const ref`, 타입 별칭과 alias template을 보존합니다. alias 기본값은 Catalog
+`T&`/`const T&`, 타입 별칭과 alias template을 보존합니다. alias 기본값은 Catalog
 스키마에 표현할 수 없어 거부됩니다. 타입, enum, 필드, 함수와 매개변수의 C++ attribute는
 구조화된 annotation으로 보존되며 `veroscript::`/`vero::` 예약 namespace도 지원합니다.
 enum initializer는 정수, 이식 가능한 단일 문자 리터럴, 앞서 선언된 enumerator,
@@ -73,4 +73,4 @@ default argument, internal-linkage free function과 기반 형식 범위를 벗�
 
 [사용자 문서](index.md) · [VeroScript](../../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../en-US/bindgen.md) · [fr-FR](../fr-FR/bindgen.md) · [ja-JP](../ja-JP/bindgen.md) · [ko-KR](bindgen.md) · [zh-CN](../zh-CN/bindgen.md) · [zh-TW](../zh-TW/bindgen.md)
+언어: [en-US](../en-US/bindgen.md) · [de-DE](../de-DE/bindgen.md) · [es-ES](../es-ES/bindgen.md) · [fr-FR](../fr-FR/bindgen.md) · [it-IT](../it-IT/bindgen.md) · [ja-JP](../ja-JP/bindgen.md) · [ko-KR](bindgen.md) · [pt-BR](../pt-BR/bindgen.md) · [ru-RU](../ru-RU/bindgen.md) · [zh-CN](../zh-CN/bindgen.md) · [zh-TW](../zh-TW/bindgen.md)

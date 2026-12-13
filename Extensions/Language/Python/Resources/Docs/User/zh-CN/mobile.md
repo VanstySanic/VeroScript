@@ -50,4 +50,4 @@ with ThreadPoolExecutor(max_workers=1) as worker:
 
 [用户文档](../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-[en-US](../en-US/mobile.md) · [fr-FR](../fr-FR/mobile.md) · [ja-JP](../ja-JP/mobile.md) · [ko-KR](../ko-KR/mobile.md) · [zh-CN](mobile.md) · [zh-TW](../zh-TW/mobile.md)
+[en-US](../en-US/mobile.md) · [de-DE](../de-DE/mobile.md) · [es-ES](../es-ES/mobile.md) · [fr-FR](../fr-FR/mobile.md) · [it-IT](../it-IT/mobile.md) · [ja-JP](../ja-JP/mobile.md) · [ko-KR](../ko-KR/mobile.md) · [pt-BR](../pt-BR/mobile.md) · [ru-RU](../ru-RU/mobile.md) · [zh-CN](mobile.md) · [zh-TW](../zh-TW/mobile.md)

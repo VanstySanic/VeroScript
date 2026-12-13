@@ -2,7 +2,7 @@
 
 <!-- locale-navigation -->
 
-> **Documentation:** [English](../../../VeroScriptInstaller/Resources/Docs/User/en-US/index.md) · [Français](../../../VeroScriptInstaller/Resources/Docs/User/fr-FR/index.md) · [日本語](../../../VeroScriptInstaller/Resources/Docs/User/ja-JP/index.md) · [한국어](../../../VeroScriptInstaller/Resources/Docs/User/ko-KR/index.md) · [简体中文](../../../VeroScriptInstaller/Resources/Docs/User/zh-CN/index.md) · [繁體中文](../../../VeroScriptInstaller/Resources/Docs/User/zh-TW/index.md)
+> **Documentation:** [English](../../../VeroScriptInstaller/Resources/Docs/User/en-US/index.md) · [Deutsch](../../../VeroScriptInstaller/Resources/Docs/User/de-DE/index.md) · [Español](../../../VeroScriptInstaller/Resources/Docs/User/es-ES/index.md) · [Français](../../../VeroScriptInstaller/Resources/Docs/User/fr-FR/index.md) · [Italiano](../../../VeroScriptInstaller/Resources/Docs/User/it-IT/index.md) · [日本語](../../../VeroScriptInstaller/Resources/Docs/User/ja-JP/index.md) · [한국어](../../../VeroScriptInstaller/Resources/Docs/User/ko-KR/index.md) · [Português](../../../VeroScriptInstaller/Resources/Docs/User/pt-BR/index.md) · [Русский](../../../VeroScriptInstaller/Resources/Docs/User/ru-RU/index.md) · [简体中文](../../../VeroScriptInstaller/Resources/Docs/User/zh-CN/index.md) · [繁體中文](../../../VeroScriptInstaller/Resources/Docs/User/zh-TW/index.md)
 
 This directory supplies file icons and editor-independent `.vs` document
 integration templates. `.vs` identifies editable VeroScript source text.

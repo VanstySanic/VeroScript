@@ -73,4 +73,4 @@ Configured annotation.
 
 ---
 
-[使用者文件](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-TW/index.md) · [en-US](../../en-US/standard-library/compiler.md) · [fr-FR](../../fr-FR/standard-library/compiler.md) · [ja-JP](../../ja-JP/standard-library/compiler.md) · [ko-KR](../../ko-KR/standard-library/compiler.md) · [zh-CN](../../zh-CN/standard-library/compiler.md) · [zh-TW](compiler.md)
+[使用者文件](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-TW/index.md) · [en-US](../../en-US/standard-library/compiler.md) · [de-DE](../../de-DE/standard-library/compiler.md) · [es-ES](../../es-ES/standard-library/compiler.md) · [fr-FR](../../fr-FR/standard-library/compiler.md) · [it-IT](../../it-IT/standard-library/compiler.md) · [ja-JP](../../ja-JP/standard-library/compiler.md) · [ko-KR](../../ko-KR/standard-library/compiler.md) · [pt-BR](../../pt-BR/standard-library/compiler.md) · [ru-RU](../../ru-RU/standard-library/compiler.md) · [zh-CN](../../zh-CN/standard-library/compiler.md) · [zh-TW](compiler.md)

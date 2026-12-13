@@ -71,6 +71,11 @@ namespace VeroScript
 				Map.ObjectEntries->reserve(Count);
 				return;
 			}
+			if (Map.StructEntries)
+			{
+				Map.StructEntries->Buckets.reserve(Count);
+				return;
+			}
 			if (Map.ScalarEntries.index() != 0)
 			{
 				std::visit(
@@ -130,6 +135,12 @@ namespace VeroScript
 				Map.ObjectKeyOrder.reserve(Count);
 				return;
 			}
+			if (Map.StructEntries)
+			{
+				Map.StructEntries->Buckets.reserve(Count);
+				Map.StructEntries->Order.reserve(Count);
+				return;
+			}
 			if (VmDetail::IsSigned32KeyStorageType(Map.KeyTypeName))
 			{
 				Map.IntKeyOrder.reserve(Count);
@@ -181,6 +192,11 @@ namespace VeroScript
 			if (Set.ObjectElements)
 			{
 				Set.ObjectElements->reserve(Count);
+				return;
+			}
+			if (Set.StructElements)
+			{
+				Set.StructElements->Buckets.reserve(Count);
 				return;
 			}
 			if (Set.ScalarElements.index() != 0)

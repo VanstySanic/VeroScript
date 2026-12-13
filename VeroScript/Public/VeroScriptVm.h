@@ -1698,6 +1698,25 @@ namespace VeroScript
 		bool HostKeyMatchesType(const FHostObjectHandle&, std::string_view) const;
 		bool IsScriptObjectKeyType(const std::string& Type) const;
 		bool ScriptKeyMatchesType(const FObjectHandle& Key, const std::string& Type);
+		bool IsScriptStructKeyType(const std::string& Type, std::uint16_t* OutTypeIndex = nullptr) const;
+		bool ScriptStructKeyMatchesType(const FObjectHandle& Key, const std::string& Type, std::uint16_t& OutTypeIndex) const;
+		bool EvaluateStructKeyHash(const FObjectHandle& Key, std::uint16_t TypeIndex, std::uint64_t& OutHash, const FSourceLocation& Location);
+		bool EvaluateStructKeyEquals(const FObjectHandle& Left, const FObjectHandle& Right, std::uint16_t TypeIndex, bool& OutEqual, const FSourceLocation& Location);
+		bool ExecuteStdHash(const FValue& KeyValue, const std::string& KeyTypeName, std::uint64_t& OutHash, const FSourceLocation& Location);
+		bool ExecuteStdKeyEqual(const FValue& LeftValue, const FValue& RightValue, const std::string& KeyTypeName, bool& OutEqual, const FSourceLocation& Location);
+		bool StructMapFind(FMap& Map, const FObjectHandle& Key, std::shared_ptr<FScriptStructMapEntry>& OutEntry, const FSourceLocation& Location);
+		bool StructMapSet(FMap& Map, const FObjectHandle& Key, const FValue& Value, bool bCloneValue, const FSourceLocation& Location);
+		bool StructMapRemove(FMap& Map, const FObjectHandle& Key, bool& OutRemoved, const FSourceLocation& Location);
+		bool StructMapAddMulti(FMap& Map, const FObjectHandle& Key, const FValue& ElementValue, bool bMultiSet, const FSourceLocation& Location);
+		bool StructMapRemoveMultiSetOne(FMap& Map, const FObjectHandle& Key, bool& OutRemoved, const FSourceLocation& Location);
+		bool StructOrderedMapFind(FOrderedMap& Map, const FObjectHandle& Key, std::shared_ptr<FScriptStructMapEntry>& OutEntry, const FSourceLocation& Location);
+		bool StructOrderedMapSet(FOrderedMap& Map, const FObjectHandle& Key, const FValue& Value, bool bCloneValue, const FSourceLocation& Location);
+		bool StructOrderedMapRemove(FOrderedMap& Map, const FObjectHandle& Key, bool& OutRemoved, const FSourceLocation& Location);
+		bool StructOrderedMapAddMulti(FOrderedMap& Map, const FObjectHandle& Key, const FValue& ElementValue, bool bMultiSet, const FSourceLocation& Location);
+		bool StructOrderedMapRemoveMultiSetOne(FOrderedMap& Map, const FObjectHandle& Key, bool& OutRemoved, const FSourceLocation& Location);
+		bool StructSetHas(FSet& Set, const FObjectHandle& Key, bool& OutHas, const FSourceLocation& Location);
+		bool StructSetAdd(FSet& Set, const FObjectHandle& Key, const FSourceLocation& Location);
+		bool StructSetRemove(FSet& Set, const FObjectHandle& Key, bool& OutRemoved, const FSourceLocation& Location);
 		void StampHostValueCallbacks(const FHostObjectHandle& Handle);
 
 		bool PrepareHostKeyForInsert(

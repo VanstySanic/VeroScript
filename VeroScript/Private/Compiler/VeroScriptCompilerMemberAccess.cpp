@@ -156,16 +156,19 @@ namespace VeroScript
 		std::string PairSecondType;
 		bool bSoftPairApplication = Runtime::ParsePairType(
 		    OwnerTypeName, PairFirstType, PairSecondType);
+		bool bExplicitStdPair = false;
 		if (!bSoftPairApplication)
 		{
 			const std::string PairTemplateBase = GenericTemplateBaseLinkage(OwnerTypeName);
 			const std::vector<std::string> PairTypes =
 			    DecodeGenericConcreteTypes(OwnerTypeName);
-			if (!PairTemplateBase.empty() && PairTypes.size() == 2u && GetTypeSimpleName(PairTemplateBase) == "pair")
+			if (!PairTemplateBase.empty() && PairTypes.size() == 2u &&
+			    (GetTypeSimpleName(PairTemplateBase) == "pair" || PairTemplateBase == "std.pair"))
 			{
 				PairFirstType = PairTypes[0];
 				PairSecondType = PairTypes[1];
 				bSoftPairApplication = true;
+				bExplicitStdPair = (PairTemplateBase == "std.pair");
 			}
 		}
 		if (bSoftPairApplication)
@@ -178,7 +181,7 @@ namespace VeroScript
 					return Decl.Name == "pair" && TemplateParameterNames(Decl).size() == 2u;
 				});
 			};
-			if (!HasUserPairTemplate(ActiveProgram->Structs) && !HasUserPairTemplate(ActiveProgram->Classes))
+			if (bExplicitStdPair || (!HasUserPairTemplate(ActiveProgram->Structs) && !HasUserPairTemplate(ActiveProgram->Classes)))
 			{
 				if (FieldName == "first")
 				{
@@ -821,7 +824,7 @@ namespace VeroScript
 			ReportErrorId(
 			    "diag.inaccessible_member",
 			    Location,
-			    {MemberName, OwnerTypeName});
+			    {MemberName, const_cast<VeroScriptCompiler*>(this)->DisplayTypeName(OwnerTypeName)});
 			return false;
 		}
 		return true;

@@ -54,22 +54,22 @@ limits 支持 `input_bytes/output_bytes/token_bytes/nodes/depth/number_bytes/exp
 写入选项提供 `pretty/sort_keys/indent` 和对应 setter，缩进为 0–16。
 
 带选项的入口为 `VS::Json::parse_with_options(text, options)`、
-`VS::Json::try_parse_with_options(text, ref value, ref error, options)`、`value.write_with_options(options)`、
+`VS::Json::try_parse_with_options(text, value, error, options)`、`value.write_with_options(options)`、
 `VS::Json::make_reader_with_options(options)` 和 `VS::Json::make_writer_with_options(options)`。
 这些名称避免依赖当前宿主成员注册所不支持的普通方法重载。
 
 | 非抛错入口 | 输出参数 |
 | --- | --- |
-| `try_parse(text, ref value, ref error)` | DOM 与错误 |
-| `try_write(value, ref text, ref error)` | 文本与错误 |
-| `try_write_with_options(value, ref text, ref error, options)` | 文本与错误 |
-| `try_number(text, ref value, ref error)` | 精确数字与错误 |
-| `try_from_string/try_from_double(input, ref value, ref error)` | JSON 值与错误 |
-| `try_compile_pointer(text, uri_fragment, ref pointer, ref error)` | 可复用路径与错误 |
-| `try_as_int64/try_as_uint64/try_as_double/try_as_double_exact/try_as_bool/try_as_string(value, ref result, ref error)` | 对应原生类型与错误 |
-| `try_resolve(document, pointer, ref value, ref error)` | 定位结果与错误 |
-| `try_patch(document, patch, ref document_result, ref error)` | 文档与错误 |
-| `try_merge_patch(value, patch, ref value_result, ref error)` | DOM 与错误 |
+| `try_parse(text, value, error)` | DOM 与错误 |
+| `try_write(value, text, error)` | 文本与错误 |
+| `try_write_with_options(value, text, error, options)` | 文本与错误 |
+| `try_number(text, value, error)` | 精确数字与错误 |
+| `try_from_string/try_from_double(input, value, error)` | JSON 值与错误 |
+| `try_compile_pointer(text, uri_fragment, pointer, error)` | 可复用路径与错误 |
+| `try_as_int64/try_as_uint64/try_as_double/try_as_double_exact/try_as_bool/try_as_string(value, result, error)` | 对应原生类型与错误 |
+| `try_resolve(document, pointer, value, error)` | 定位结果与错误 |
+| `try_patch(document, patch, document_result, error)` | 文档与错误 |
+| `try_merge_patch(value, patch, value_result, error)` | DOM 与错误 |
 
 以上函数均位于 `VS::Json`；普通数据错误返回 false、保留原结果并写入结构化错误，成功清空错误。
 执行取消和无法交付错误/结果对象的失败仍使 native 调用失败。`error` 提供
@@ -82,8 +82,8 @@ Pointer 的编译和查询、Patch 路径扫描也检查工作预算与取消，
 `finish()` 返回独立 DOM 并关闭当前构建；`reset_array/reset_object` 开始新构建，所有别名观察同一状态。
 
 builder 还提供 try_push、try_set、try_reserve、try_finish、try_reset_array/object、try_size/capacity，
-最后一参为 ref error；finish/size/capacity 的第一参为 ref 输出。普通失败保留结果，关闭或类型错误可用 error 检查。
-DOM 另有 try_contains(key, ref found, ref error) 与 try_keys(ref array, ref error)。
+最后一参为 `error` 引用；finish/size/capacity 的第一参为输出引用。普通失败保留结果，关闭或类型错误可用 error 检查。
+DOM 另有 try_contains(key, found, error) 与 try_keys(array, error)。
 
 `VS::Json::make_reader()` 返回共享 reader。`feed(chunk, final)` 返回实际消费的 `int64` 字节数；
 `state()` 为 0 NeedInput、1 EventReady、2 Done、3 Failed。EventReady 时用 `event()` 取得独立事件值，
@@ -120,8 +120,8 @@ print(report.issue(0).get("keyword").as_string());
 注解及其控制选项见 [Schema 注解报告](schema-annotations.md)。
 `schema_report` 提供 `valid/truncated/size/issue`；`issue(index)` 返回带 `details` 的 JSON 对象。
 `truncated` 表示报告边界已到达，后续可能仍有错误；不会把不完整报告视为验证成功。
-`VS::Json::try_compile_schema(value, ref schema, ref error)` 和
-`VS::Json::try_validate_schema(schema, value, ref report, ref error)` 遵循保留原结果的规则。
+`VS::Json::try_compile_schema(value, schema, error)` 和
+`VS::Json::try_validate_schema(schema, value, report, error)` 遵循保留原结果的规则。
 
 `VS::Json::schema_options` 提供 `retrieval_uri/limits/max_resources` 和相应的 `set_*` 方法。
 空检索 URI 使用 `urn:veroscript:json-schema:root`；相对引用不依赖工作目录。
@@ -140,16 +140,16 @@ Json 不自行下载引用。内置 Draft 2020-12 元 Schema 和八种标准词�
 报告项限制为 1–16384，包含子错误；内部诊断同样有数量和字节预算。
 
 带资源表与选项的结构化 Schema 入口为
-`try_compile_schema_with_options(value, options, resources, ref schema, ref error)`；
-报告上限入口为 `try_validate_schema_with_limits(schema, value, max_issues, limits, ref report, ref error)`。
+`try_compile_schema_with_options(value, options, resources, schema, error)`；
+报告上限入口为 `try_validate_schema_with_limits(schema, value, max_issues, limits, report, error)`。
 
-引用对象也提供非抛错入口：`pointer.try_resolve(value, ref out, ref error)`、
-`pointer.try_resolve_with_limits(value, ref out, ref error, limits)` 和
-`document.try_get(ref out, ref error)`。缺少根值时 document.try_get 返回 false 并保留 out。
-`try_compile_pointer_with_limits(text, uri_fragment, ref pointer, ref error, limits)` 检查当前编译额度。
+引用对象也提供非抛错入口：`pointer.try_resolve(value, out, error)`、
+`pointer.try_resolve_with_limits(value, out, error, limits)` 和
+`document.try_get(out, error)`。缺少根值时 document.try_get 返回 false 并保留 out。
+`try_compile_pointer_with_limits(text, uri_fragment, pointer, error, limits)` 检查当前编译额度。
 
 ```cmake
-find_package(VeroScriptJson 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptJson 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Json)
 ```
 
@@ -161,4 +161,4 @@ target_link_libraries(app PRIVATE VeroScript::Json)
 
 [JSON](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-[en-US](../../en-US/Reference/README.md) · [fr-FR](../../fr-FR/Reference/README.md) · [ja-JP](../../ja-JP/Reference/README.md) · [ko-KR](../../ko-KR/Reference/README.md) · [zh-CN](README.md) · [zh-TW](../../zh-TW/Reference/README.md)
+[en-US](../../en-US/Reference/README.md) · [de-DE](../../de-DE/Reference/README.md) · [es-ES](../../es-ES/Reference/README.md) · [fr-FR](../../fr-FR/Reference/README.md) · [it-IT](../../it-IT/Reference/README.md) · [ja-JP](../../ja-JP/Reference/README.md) · [ko-KR](../../ko-KR/Reference/README.md) · [pt-BR](../../pt-BR/Reference/README.md) · [ru-RU](../../ru-RU/Reference/README.md) · [zh-CN](README.md) · [zh-TW](../../zh-TW/Reference/README.md)

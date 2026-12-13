@@ -1164,7 +1164,7 @@ void main() { PairBox<string> value = PairBox<string>(); }
 		constexpr std::string_view Source = R"(
 class LegacyBox<T> { public: T value; }
 namespace N { class Result {} }
-N.Result Identity<T>(T value) { return N.Result(); }
+N::Result Identity<T>(T value) { return N::Result(); }
 )";
 		VeroScriptWorkspace Workspace;
 		Workspace.OpenDocument("generic-semantic.vs", Source);
@@ -3042,5 +3042,402 @@ public:
 			return EXIT_FAILURE;
 		}
 	}
+
+	// Wave 3C: CORE-06 / CORE-07 Tooling integration
+	{
+		using namespace VeroScript;
+		using namespace VeroScript::Tooling;
+
+		const std::string Path = "w3c-concepts-tooling/main.vs";
+		const std::string Source =
+		    "namespace Rules {\n"
+		    "    template<T>\n"
+		    "    concept Addable = requires(T a, T b) { a + b; };\n"
+		    "}\n"
+		    "namespace Modes {\n"
+		    "    enum class Addable { Once = 1, Twice = 2 };\n"
+		    "}\n"
+		    "template<T>\n"
+		    "concept ClosedAddable = Rules::Addable<T> && requires(T a, T b) { { a + b } -> T; };\n"
+		    "template<Rules::Addable T, Modes::Addable M = Modes::Addable::Once>\n"
+		    "T combine(T a, T b) requires ClosedAddable<T> {\n"
+		    "    if constexpr (M == Modes::Addable::Twice) { return (a + b) + (a + b); }\n"
+		    "    else if constexpr (Rules::Addable<T>) { return a + b; }\n"
+		    "    else { return a; }\n"
+		    "}\n"
+		    "int concept(int x) { return x; }\n"
+		    "int requires(int x) { return x; }\n"
+		    "void main() {\n"
+		    "    int r = combine(20, 22);\n"
+		    "    int c = concept(1) + requires(2);\n"
+		    "    print(r + c);\n"
+		    "}\n";
+
+		VeroScriptWorkspace Workspace;
+		Workspace.OpenDocument(Path, Source);
+
+		// 1. Outline & Workspace Symbols
+		const auto Outline = Workspace.OutlineDocument(Path);
+		const auto WsSymbols = Workspace.WorkspaceSymbols();
+		const bool bHasRulesConceptOutline = std::any_of(Outline.Symbols.begin(), Outline.Symbols.end(),
+		    [](const FOutlineSymbol& Sym)
+		    {
+			    return Sym.Kind == EOutlineSymbolKind::Concept && Sym.Name == "Rules.Addable<T>";
+		    });
+		const bool bHasCombineOutline = std::any_of(Outline.Symbols.begin(), Outline.Symbols.end(),
+		    [](const FOutlineSymbol& Sym)
+		    {
+			    return Sym.Kind == EOutlineSymbolKind::Function &&
+			        Sym.Name.find("Rules::Addable T") != std::string::npos &&
+			        Sym.Detail.find("requires ClosedAddable") != std::string::npos;
+		    });
+		const bool bHasConceptWsSymbol = std::any_of(WsSymbols.Symbols.begin(), WsSymbols.Symbols.end(),
+		    [](const FWorkspaceSymbol& Sym)
+		    {
+			    return Sym.Kind == EOutlineSymbolKind::Concept && Sym.Name.find("Addable") != std::string::npos;
+		    });
+		if (!Expect(Outline.bSuccess && bHasRulesConceptOutline && bHasCombineOutline && WsSymbols.bSuccess && bHasConceptWsSymbol,
+		        "Wave 3C: outline and workspace symbols emit concepts, shorthand constraints, and trailing requires"))
+		{
+			return EXIT_FAILURE;
+		}
+
+		// 2. Disambiguation: Rules::Addable (Concept) vs Modes::Addable (Enum) and T vs M
+		FTextPosition RulesAddableUsePos{}, ModesAddableUsePos{}, TUsePos{}, MUsePos{};
+		const std::size_t CombineHeader = Source.find("template<Rules::Addable T");
+		if (!Expect(FindPosition(Source, "Addable T", RulesAddableUsePos, CombineHeader) &&
+		                FindPosition(Source, "Addable M", ModesAddableUsePos, CombineHeader) &&
+		                FindPosition(Source, "T a, T b) requires", TUsePos, CombineHeader) &&
+		                FindPosition(Source, "M == Modes", MUsePos, CombineHeader),
+		        "Wave 3C: locate disambiguation test positions"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto RulesDef = Workspace.NavigateDocument(Path, RulesAddableUsePos);
+		const auto ModesDef = Workspace.NavigateDocument(Path, ModesAddableUsePos);
+		const auto TDef = Workspace.NavigateDocument(Path, TUsePos);
+		const auto MDef = Workspace.NavigateDocument(Path, MUsePos);
+		if (!Expect(RulesDef.bSuccess && RulesDef.Definitions.size() == 1 &&
+		                RulesDef.Definitions.front().Kind == EOutlineSymbolKind::Concept &&
+		                RulesDef.Definitions.front().DefinitionRange.StartLine == 3,
+		        "Wave 3C: Rules::Addable navigates to concept declaration") ||
+		    !Expect(ModesDef.bSuccess && ModesDef.Definitions.size() == 1 &&
+		                ModesDef.Definitions.front().Kind == EOutlineSymbolKind::Enum &&
+		                ModesDef.Definitions.front().DefinitionRange.StartLine == 6,
+		        "Wave 3C: Modes::Addable navigates to enum declaration") ||
+		    !Expect(TDef.bSuccess && TDef.Definitions.size() == 1 &&
+		                TDef.Definitions.front().Kind == EOutlineSymbolKind::TypeAlias &&
+		                TDef.Definitions.front().Name == "T",
+		        "Wave 3C: T navigates to generic type parameter") ||
+		    !Expect(MDef.bSuccess && MDef.Definitions.size() == 1 &&
+		                MDef.Definitions.front().Kind == EOutlineSymbolKind::Constant &&
+		                MDef.Definitions.front().Name == "M",
+		        "Wave 3C: M navigates to template value parameter"))
+		{
+			return EXIT_FAILURE;
+		}
+
+		// 3. Hover & Signature Help
+		const auto ConceptHover = Workspace.HoverDocument(Path, RulesAddableUsePos);
+		FTextPosition CombineCallArgPos{};
+		if (!Expect(FindPosition(Source, "20, 22", CombineCallArgPos), "locate combine call arg"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto CombineSig = Workspace.SignatureHelpDocument(Path, CombineCallArgPos);
+		if (!Expect(ConceptHover.bSuccess && ConceptHover.Contents.find("concept") != std::string::npos,
+		        "Wave 3C: hover on Rules::Addable shows concept kind") ||
+		    !Expect(CombineSig.bSuccess && CombineSig.bActive && !CombineSig.Signatures.empty() &&
+		                CombineSig.Signatures.front().Parameters.size() == 2 &&
+		                CombineSig.Signatures.front().Label.find("requires ClosedAddable") != std::string::npos,
+		        "Wave 3C: signature help preserves parameters and shows trailing requires"))
+		{
+			return EXIT_FAILURE;
+		}
+
+		// 4. Find References & Rename on Rules::Addable (must NOT touch Modes::Addable)
+		const auto RulesRefs = Workspace.FindReferencesDocument(Path, RulesAddableUsePos);
+		const auto RulesRename = Workspace.RenameDocument(Path, RulesAddableUsePos, "Summable");
+		const bool bRefsExcludeModes = std::none_of(RulesRefs.References.begin(), RulesRefs.References.end(),
+		    [](const FReferenceHit& Hit) { return Hit.Range.StartLine == 6 || Hit.Range.StartLine == 12; });
+		if (!Expect(RulesRefs.bSuccess && RulesRefs.References.size() == 4 && bRefsExcludeModes,
+		        "Wave 3C: find references on Rules::Addable finds decl + RHS + shorthand + if constexpr and excludes Modes::Addable") ||
+		    !Expect(RulesRename.bSuccess && RulesRename.Edits.size() == 4,
+		        "Wave 3C: rename on Rules::Addable renames all 4 concept sites without touching Modes::Addable"))
+		{
+			return EXIT_FAILURE;
+		}
+
+		// 5. Contextual keyword safety for `int concept(int)` and `int requires(int)`
+		const auto Semantic = Workspace.SemanticTokensDocument(Path);
+		FTextPosition ConceptKwPos{}, RequiresKwPos{}, ConceptFnPos{}, RequiresFnPos{};
+		if (!Expect(FindPosition(Source, "concept Addable", ConceptKwPos) &&
+		                FindPosition(Source, "requires ClosedAddable", RequiresKwPos) &&
+		                FindPosition(Source, "concept(int x)", ConceptFnPos) &&
+		                FindPosition(Source, "requires(int x)", RequiresFnPos),
+		        "Wave 3C: locate contextual keyword and ordinary function positions"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto TokenKindAt = [&](const FTextPosition Pos) -> std::optional<EOutlineSymbolKind>
+		{
+			for (const auto& Tok : Semantic.Tokens)
+			{
+				if (Tok.Range.StartLine == Pos.Line && Tok.Range.StartColumn == Pos.Column)
+				{
+					return Tok.Kind;
+				}
+			}
+			return std::nullopt;
+		};
+		if (!Expect(Semantic.bSuccess &&
+		                TokenKindAt(ConceptKwPos) == EOutlineSymbolKind::Keyword &&
+		                TokenKindAt(RequiresKwPos) == EOutlineSymbolKind::Keyword &&
+		                TokenKindAt(ConceptFnPos) == EOutlineSymbolKind::Function &&
+		                TokenKindAt(RequiresFnPos) == EOutlineSymbolKind::Function,
+		        "Wave 3C: semantic tokens classify contextual concept/requires as Keyword and int concept/requires as Function"))
+		{
+			return EXIT_FAILURE;
+		}
+
+		// 6. Completion inside `requires `, `template<`, and `if constexpr (`
+		const auto HasLabel = [](const FCompletionResult& Comp, const std::string_view Label)
+		{
+			return Comp.bSuccess && std::any_of(Comp.Items.begin(), Comp.Items.end(),
+			    [&](const FCompletionItem& Item) { return Item.Label == Label; });
+		};
+		const std::string CompPath = "w3c-concepts-tooling/comp.vs";
+		const std::string CompRequiresSrc =
+		    "template<T> concept ClosedAddable = requires(T a, T b) { { a + b } -> T; };\n"
+		    "template<T> T add(T a, T b) requires Closed\n";
+		Workspace.OpenDocument(CompPath, CompRequiresSrc);
+		FTextPosition CompPos{};
+		FindPosition(CompRequiresSrc, "Closed\n", CompPos);
+		CompPos.Column += 6;
+		const auto CompRequires = Workspace.CompleteAtDocument(CompPath, CompPos);
+
+		const std::string CompTemplateSrc =
+		    "template<T> concept ClosedAddable = requires(T a, T b) { { a + b } -> T; };\n"
+		    "template<Closed\n";
+		Workspace.UpdateDocument(CompPath, CompTemplateSrc);
+		FindPosition(CompTemplateSrc, "Closed\n", CompPos);
+		CompPos.Column += 6;
+		const auto CompTemplate = Workspace.CompleteAtDocument(CompPath, CompPos);
+
+		const std::string CompIfConstexprSrc =
+		    "template<T> concept ClosedAddable = requires(T a, T b) { { a + b } -> T; };\n"
+		    "void f() { if constexpr (Closed) {} }\n";
+		Workspace.UpdateDocument(CompPath, CompIfConstexprSrc);
+		FindPosition(CompIfConstexprSrc, "Closed)", CompPos);
+		CompPos.Column += 6;
+		const auto CompIfConstexpr = Workspace.CompleteAtDocument(CompPath, CompPos);
+		if (!Expect(HasLabel(CompRequires, "ClosedAddable") &&
+		                HasLabel(CompTemplate, "ClosedAddable") &&
+		                HasLabel(CompIfConstexpr, "ClosedAddable"),
+		        "Wave 3C: completion offers visible concepts in requires, template<...>, and if constexpr"))
+		{
+			return EXIT_FAILURE;
+		}
+
+		// 7. Unsaved edit refresh (probed member + requires edit)
+		const std::string RefreshPath = "w3c-concepts-tooling/refresh.vs";
+		Workspace.OpenDocument(RefreshPath,
+		    "template<T> concept Readable = requires(T x) { x.read(); };\n"
+		    "template<T> int run(T x) requires Readable<T> { return x.read(); }\n"
+		    "class Item { public: int other() { return 1; } };\n"
+		    "void main() { print(run(Item())); }\n");
+		const auto BeforeRefresh = Workspace.AnalyzeDocument(RefreshPath);
+		Workspace.UpdateDocument(RefreshPath,
+		    "template<T> concept Readable = requires(T x) { x.read(); };\n"
+		    "template<T> int run(T x) requires Readable<T> { return x.read(); }\n"
+		    "class Item { public: int read() { return 42; } };\n"
+		    "void main() { print(run(Item())); }\n");
+		const auto AfterRefresh = Workspace.AnalyzeDocument(RefreshPath);
+		if (!Expect(!BeforeRefresh.bSuccess && AfterRefresh.bSuccess && AfterRefresh.Diagnostics.empty(),
+		        "Wave 3C: unsaved edit adding probed member refreshes concept constraint diagnostics"))
+		{
+			return EXIT_FAILURE;
+		}
+	}
+
+	// Wave 4: TOOL-01 stage tracing, generated declarations across all 7 query types,
+	// multi-waiter cancel isolation + post-cancel recovery, and close/reopen generation isolation
+	{
+		using namespace VeroScript;
+		using namespace VeroScript::Tooling;
+		using namespace VeroScript::Tooling::Detail;
+
+		// 1. Separate stage tracing for load, prepare, clone, symbols, and CompilePrepared
+		{
+			VeroScriptWorkspace TraceWs;
+			const std::string TracePath = "tool01-stages/main.vs";
+			TraceWs.OpenDocument(TracePath,
+			    "class Box { public: int read(); };\nint Box::read() { return 7; }\nvoid main() { Box b = Box(); print(b.read()); }\n");
+			std::size_t CompileLoads = 0, CompilePrepares = 0, CompilePrepared = 0, Clones = 0, SymbolCollects = 0;
+			const FAnalysisControlScope Scope({}, [&](std::string_view Stage, double)
+			{
+				CompileLoads += Stage == "compile.load";
+				CompilePrepares += Stage == "compile.prepare";
+				CompilePrepared += Stage == "compile.prepared";
+				Clones += Stage == "prepare.clone";
+				SymbolCollects += Stage == "symbols.collect";
+			});
+			const auto Analyzed = TraceWs.AnalyzeDocument(TracePath);
+			const auto Outlined = TraceWs.OutlineDocument(TracePath);
+			if (!Expect(Analyzed.bSuccess && Outlined.bSuccess &&
+			                CompileLoads >= 1 && CompilePrepares >= 1 && CompilePrepared >= 1 &&
+			                Clones >= 1 && SymbolCollects >= 1,
+			        "TOOL-01: load, prepare, clone, symbol collection, and CompilePrepared are traced separately"))
+			{
+				return EXIT_FAILURE;
+			}
+		}
+
+		// 2. Multi-waiter cancellation isolation (3 waiters: 1 cancels, 2 succeed with 1 run) + all-cancel recovery
+		{
+			const auto Load = []()
+			{
+				VeroScriptModuleLoader Loader("");
+				Loader.SetBuildPreprocessLineMaps(true);
+				return Loader.LoadSourceModule(
+				    "class Box{public:int read();};int Box::read(){return 7;}", "tool01-multi.vs");
+			};
+			auto P1 = Load(), P2 = Load(), P3 = Load();
+			const auto Session = std::make_shared<FPreparedQuerySession>();
+			std::atomic<std::size_t> Starts{0}, Joins{0}, Runs{0};
+			std::atomic<bool> Cancel1{false};
+			std::promise<void> StartedProm, ReleaseProm;
+			auto StartedFut = StartedProm.get_future();
+			auto ReleaseFut = ReleaseProm.get_future();
+			auto W1 = std::async(std::launch::async, [&]()
+			{
+				const FPreparedQueryScope Scope(Session);
+				const FAnalysisControlScope Control([&]() { return Cancel1.load(); },
+				    [&](std::string_view Stage, double)
+				    {
+					    if (Stage == "prepare.query.started")
+					    {
+						    ++Starts;
+						    StartedProm.set_value();
+						    (void)ReleaseFut.wait_for(std::chrono::seconds(5));
+					    }
+				    });
+				try
+				{
+					(void)FPreparedQueryScope::TryPrepare(P1, {}, {}, {}, {}, nullptr);
+					return false;
+				}
+				catch (const FAnalysisCancelled&)
+				{
+					return true;
+				}
+			});
+			if (!Expect(StartedFut.wait_for(std::chrono::seconds(5)) == std::future_status::ready,
+			        "TOOL-01: waiter 1 starts shared preparation"))
+			{
+				ReleaseProm.set_value();
+				(void)W1.get();
+				return EXIT_FAILURE;
+			}
+			const auto RunLiveWaiter = [&](std::unique_ptr<FProgram>& Prog)
+			{
+				const FPreparedQueryScope Scope(Session);
+				const FAnalysisControlScope Control({}, [&](std::string_view Stage, double)
+				{
+					Joins += Stage == "prepare.query.joined";
+					Starts += Stage == "prepare.query.started";
+					Runs += Stage == "prepare.query";
+				});
+				return FPreparedQueryScope::TryPrepare(Prog, {}, {}, {}, {}, nullptr);
+			};
+			Cancel1.store(true);
+			auto W2 = std::async(std::launch::async, [&]() { return RunLiveWaiter(P2); });
+			auto W3 = std::async(std::launch::async, [&]() { return RunLiveWaiter(P3); });
+			ReleaseProm.set_value();
+			const bool bW1Cancelled = W1.get();
+			const auto R2 = W2.get();
+			const auto R3 = W3.get();
+			if (!Expect(bW1Cancelled && R2 && R2->Succeeded() && R3 && R3->Succeeded() &&
+			                R2->Prepared == R3->Prepared && Starts == 1 && Runs == 1 && Joins == 2,
+			        "TOOL-01: cancelling one waiter preserves shared preparation for both remaining live waiters"))
+			{
+				return EXIT_FAILURE;
+			}
+
+			// All-waiters-cancel followed by clean post-cancel recovery
+			const auto RecoverySession = std::make_shared<FPreparedQuerySession>();
+			auto CancelOnly = Load(), RecoverProg = Load();
+			{
+				const FPreparedQueryScope Scope(RecoverySession);
+				const FAnalysisControlScope Control([]() { return true; });
+				bool bCancelled = false;
+				try
+				{
+					(void)FPreparedQueryScope::TryPrepare(CancelOnly, {}, {}, {}, {}, nullptr);
+				}
+				catch (const FAnalysisCancelled&)
+				{
+					bCancelled = true;
+				}
+				if (!Expect(bCancelled, "TOOL-01: sole cancelled waiter aborts cleanly"))
+				{
+					return EXIT_FAILURE;
+				}
+			}
+			{
+				const FPreparedQueryScope Scope(RecoverySession);
+				const auto Recovered = FPreparedQueryScope::TryPrepare(RecoverProg, {}, {}, {}, {}, nullptr);
+				if (!Expect(Recovered && Recovered->Succeeded(),
+				        "TOOL-01: session recovers cleanly after sole waiter cancellation"))
+				{
+					return EXIT_FAILURE;
+				}
+			}
+		}
+
+		// 3. Close/reopen same path retires previous generation & non-ASCII parity across all 7 queries
+		{
+			VeroScriptWorkspace Ws;
+			const std::string Path = "tool01-lifecycle/doc.vs";
+			const std::string Gen1 =
+			    "/*\xF0\x9F\x98\x80*/ class Widget { public: int compute(int x); };\n"
+			    "int Widget::compute(int x) { return x + 1; }\n"
+			    "void main() { Widget w = Widget(); print(w.compute(5)); }\n";
+			const std::string Gen2 =
+			    "/*\xF0\x9F\x98\x80*/ class Widget { public: int compute(int x, int y); };\n"
+			    "int Widget::compute(int x, int y) { return x + y; }\n"
+			    "void main() { Widget w = Widget(); print(w.compute(5, 6)); }\n";
+			Ws.OpenDocument(Path, Gen1);
+			const auto Out1 = Ws.OutlineDocument(Path);
+			Ws.CloseDocument(Path);
+			Ws.OpenDocument(Path, Gen2);
+			VeroScript::Tooling::FTextPosition CallPos{}, ArgPos{};
+			if (!Expect(FindPosition(Gen2, "compute(5, 6)", CallPos) && FindPosition(Gen2, "5, 6)", ArgPos),
+			        "TOOL-01: locate non-ASCII call positions"))
+			{
+				return EXIT_FAILURE;
+			}
+			const auto Out2 = Ws.OutlineDocument(Path);
+			const auto Def2 = Ws.NavigateDocument(Path, CallPos);
+			const auto Refs2 = Ws.FindReferencesDocument(Path, CallPos);
+			const auto Comp2 = Ws.CompleteAtDocument(Path, CallPos);
+			const auto Sig2 = Ws.SignatureHelpDocument(Path, ArgPos);
+			const auto Sem2 = Ws.SemanticTokensDocument(Path);
+			const auto Diag2 = Ws.AnalyzeDocument(Path);
+			if (!Expect(Out1.bSuccess && Out2.bSuccess && Def2.bSuccess && !Def2.Definitions.empty() &&
+			                Refs2.bSuccess && Refs2.References.size() >= 3 &&
+			                Comp2.bSuccess && std::any_of(Comp2.Items.begin(), Comp2.Items.end(),
+			                    [](const FCompletionItem& I) { return I.Label == "compute"; }) &&
+			                Sig2.bSuccess && Sig2.bActive && !Sig2.Signatures.empty() &&
+			                Sig2.Signatures.front().Parameters.size() == 2 &&
+			                Sem2.bSuccess && !Sem2.Tokens.empty() &&
+			                Diag2.bSuccess && Diag2.Diagnostics.empty(),
+			        "TOOL-01: close/reopen serves exact new generation across all 7 query types with non-ASCII ranges"))
+			{
+				return EXIT_FAILURE;
+			}
+		}
+	}
+
 	return EXIT_SUCCESS;
 }

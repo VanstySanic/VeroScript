@@ -1,0 +1,6 @@
+{
+  "python_tools.python_version_required": "as ferramentas Python do VeroScript requerem Python 3.11-3.15",
+  "python_tools.source_read_failed": "falha ao ler o código-fonte Python: {0}",
+  "python_tools.syntax_error": "sintaxe Python inválida: {0}",
+  "python_tools.unsupported_top_level": "construção Python de nível superior não suportada: {0}"
+}

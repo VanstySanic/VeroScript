@@ -82,4 +82,4 @@ print(to_string(stats.total_time_us()));
 
 [Http](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-[en-US](../../en-US/Reference/http-trace.md) · [fr-FR](../../fr-FR/Reference/http-trace.md) · [ja-JP](../../ja-JP/Reference/http-trace.md) · [ko-KR](../../ko-KR/Reference/http-trace.md) · [zh-CN](http-trace.md) · [zh-TW](../../zh-TW/Reference/http-trace.md)
+[en-US](../../en-US/Reference/http-trace.md) · [de-DE](../../de-DE/Reference/http-trace.md) · [es-ES](../../es-ES/Reference/http-trace.md) · [fr-FR](../../fr-FR/Reference/http-trace.md) · [it-IT](../../it-IT/Reference/http-trace.md) · [ja-JP](../../ja-JP/Reference/http-trace.md) · [ko-KR](../../ko-KR/Reference/http-trace.md) · [pt-BR](../../pt-BR/Reference/http-trace.md) · [ru-RU](../../ru-RU/Reference/http-trace.md) · [zh-CN](http-trace.md) · [zh-TW](../../zh-TW/Reference/http-trace.md)

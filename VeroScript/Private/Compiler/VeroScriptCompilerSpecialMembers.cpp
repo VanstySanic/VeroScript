@@ -881,6 +881,7 @@ namespace VeroScript
 			}
 			Ip += Bytecode::InstructionSize(Op);
 		}
+		FinalizeStructKeyMetadata();
 		return true;
 	}
 

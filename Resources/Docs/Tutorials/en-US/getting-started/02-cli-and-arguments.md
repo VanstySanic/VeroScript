@@ -96,4 +96,4 @@ For performance comparisons, use a normal run with fixed inputs and backend, and
 
 [Tutorials](../index.md)
 
-Language: [en-US](02-cli-and-arguments.md) · [fr-FR](../../fr-FR/getting-started/02-cli-and-arguments.md) · [ja-JP](../../ja-JP/getting-started/02-cli-and-arguments.md) · [ko-KR](../../ko-KR/getting-started/02-cli-and-arguments.md) · [zh-CN](../../zh-CN/getting-started/02-cli-and-arguments.md) · [zh-TW](../../zh-TW/getting-started/02-cli-and-arguments.md)
+Language: [en-US](02-cli-and-arguments.md) · [de-DE](../../de-DE/getting-started/02-cli-and-arguments.md) · [es-ES](../../es-ES/getting-started/02-cli-and-arguments.md) · [fr-FR](../../fr-FR/getting-started/02-cli-and-arguments.md) · [it-IT](../../it-IT/getting-started/02-cli-and-arguments.md) · [ja-JP](../../ja-JP/getting-started/02-cli-and-arguments.md) · [ko-KR](../../ko-KR/getting-started/02-cli-and-arguments.md) · [pt-BR](../../pt-BR/getting-started/02-cli-and-arguments.md) · [ru-RU](../../ru-RU/getting-started/02-cli-and-arguments.md) · [zh-CN](../../zh-CN/getting-started/02-cli-and-arguments.md) · [zh-TW](../../zh-TW/getting-started/02-cli-and-arguments.md)

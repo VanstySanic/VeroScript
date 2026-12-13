@@ -1001,7 +1001,7 @@
 				{
 					return TypedConstructor("_VsStack");
 				}
-				if (Base == "pair" && TypeArguments(ResolveAlias(Name)).size() == 2)
+				if ((Base == "pair" || Base == "std.pair" || Base == "std::pair") && TypeArguments(ResolveAlias(Name)).size() == 2)
 				{
 					return TypedConstructor("_VsPair");
 				}
@@ -1033,11 +1033,11 @@
 					}
 					return "_VsChannel(type_name=_vs_resolve_type_name(" + QuotePython(ChannelTypeName) + "))";
 				}
-				if (bHasStandardEvents && Base == "delegate")
+				if (bHasStandardEvents && (Base == "delegate" || Base == "std.delegate" || Base == "std::delegate"))
 				{
 					return "_VsDelegate()";
 				}
-				if (bHasStandardEvents && Base == "multicast_delegate")
+				if (bHasStandardEvents && (Base == "multicast_delegate" || Base == "std.multicast_delegate" || Base == "std::multicast_delegate"))
 				{
 					return "_VsMulticastDelegate()";
 				}

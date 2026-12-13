@@ -66,4 +66,4 @@ DAP 어댑터 테스트는 초기화, 시작 또는 연결, 중단점, 구성 �
 
 [개발자 문서](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/ko-KR/index.md)
 
-언어: [en-US](../en-US/testing-and-extension.md) · [fr-FR](../fr-FR/testing-and-extension.md) · [ja-JP](../ja-JP/testing-and-extension.md) · [ko-KR](testing-and-extension.md) · [zh-CN](../zh-CN/testing-and-extension.md) · [zh-TW](../zh-TW/testing-and-extension.md)
+언어: [en-US](../en-US/testing-and-extension.md) · [de-DE](../de-DE/testing-and-extension.md) · [es-ES](../es-ES/testing-and-extension.md) · [fr-FR](../fr-FR/testing-and-extension.md) · [it-IT](../it-IT/testing-and-extension.md) · [ja-JP](../ja-JP/testing-and-extension.md) · [ko-KR](testing-and-extension.md) · [pt-BR](../pt-BR/testing-and-extension.md) · [ru-RU](../ru-RU/testing-and-extension.md) · [zh-CN](../zh-CN/testing-and-extension.md) · [zh-TW](../zh-TW/testing-and-extension.md)

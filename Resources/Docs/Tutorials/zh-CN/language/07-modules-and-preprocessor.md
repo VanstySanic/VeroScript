@@ -148,4 +148,4 @@ int main()
 
 [教程](../index.md)
 
-语言: [en-US](../../en-US/language/07-modules-and-preprocessor.md) · [fr-FR](../../fr-FR/language/07-modules-and-preprocessor.md) · [ja-JP](../../ja-JP/language/07-modules-and-preprocessor.md) · [ko-KR](../../ko-KR/language/07-modules-and-preprocessor.md) · [zh-CN](07-modules-and-preprocessor.md) · [zh-TW](../../zh-TW/language/07-modules-and-preprocessor.md)
+语言: [en-US](../../en-US/language/07-modules-and-preprocessor.md) · [de-DE](../../de-DE/language/07-modules-and-preprocessor.md) · [es-ES](../../es-ES/language/07-modules-and-preprocessor.md) · [fr-FR](../../fr-FR/language/07-modules-and-preprocessor.md) · [it-IT](../../it-IT/language/07-modules-and-preprocessor.md) · [ja-JP](../../ja-JP/language/07-modules-and-preprocessor.md) · [ko-KR](../../ko-KR/language/07-modules-and-preprocessor.md) · [pt-BR](../../pt-BR/language/07-modules-and-preprocessor.md) · [ru-RU](../../ru-RU/language/07-modules-and-preprocessor.md) · [zh-CN](07-modules-and-preprocessor.md) · [zh-TW](../../zh-TW/language/07-modules-and-preprocessor.md)

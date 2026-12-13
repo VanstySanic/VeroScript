@@ -314,10 +314,11 @@ class FollowupTests(unittest.TestCase):
 		def run(command, **options):
 			if command[0] == str(tool) and command[1] == 'command':
 				commands.append(command[2])
+				target_project = Path(next(arg.split('=', 1)[1] for arg in command if arg.startswith('--path=')))
 				if command[2] == 'install':
-					(project / '.veroscript').mkdir(exist_ok=True)
+					(target_project / '.veroscript').mkdir(exist_ok=True)
 				elif command[2] == 'uninstall':
-					configuration.write_text('{}')
+					(target_project / 'veroscript-project.json').write_text('{}')
 			return subprocess.CompletedProcess(command, int(options.get('capture_output', False)))
 		with self.assertRaisesRegex(ValueError, 'GuiVSCode acceptance requires installable Gui and RmlUi'):
 			verify_installable_consumers(self.root, candidate, {'Gui': build}, ['Gui'], 'win-x64', tool, gui_fixture_root=fixture)
@@ -326,7 +327,7 @@ class FollowupTests(unittest.TestCase):
 					  return_value='provider application-prepare/gui\nprovider gui/rmlui\n'):
 			self.assertEqual(verify_installable_consumers(self.root, candidate, dict.fromkeys(components, build),
 				list(components), 'win-x64', tool, gui_fixture_root=fixture), project)
-		self.assertEqual(commands, ['install', 'verify', 'install', 'disable', 'enable', 'uninstall', 'install', 'verify'])
+		self.assertEqual(commands, ['install', 'verify', 'install', 'disable', 'enable', 'uninstall', 'verify', 'install', 'verify'])
 		self.assertEqual(set(json.loads(configuration.read_text())['dependencies']),
 						 {FOUNDATION_PACKAGE_NAMES[name] for name in components})
 

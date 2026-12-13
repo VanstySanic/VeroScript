@@ -304,7 +304,7 @@ int main(int Argc, char** Argv)
 		auto E = Environment(D);
 		FCompileOptions O = VeroScript::Test::MakeCompileOptions();
 		O.ModuleEnvironment = E;
-		auto Code = VeroScriptCompile::CompileSource("class Generated {} int main(){ int x=5; native_fixture_ref(ref x); NativeFixtureObject obj=NativeFixtureObject(4); return native_fixture_number()+obj.value()+Generated().generated()+x; }", Main, O);
+		auto Code = VeroScriptCompile::CompileSource("class Generated {} int main(){ int x=5; native_fixture_ref(&x); NativeFixtureObject obj=NativeFixtureObject(4); return native_fixture_number()+obj.value()+Generated().generated()+x; }", Main, O);
 		Run(Code, E, 120);
 		auto CallbackOwners = VeroScriptCompile::CompileSource("int main(){return native_fixture_owners();}", Main, O);
 		Run(CallbackOwners, E, 3);

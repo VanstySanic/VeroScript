@@ -1,0 +1,7 @@
+{
+  "Ready": "Pronto per l'installazione.",
+  "UpdateReady": "Trovata un'installazione esistente. Pronto per l'aggiornamento preservando i file utente.",
+  "Loading": "Validazione del pacchetto di installazione…",
+  "Copying": "Installazione di {0} ({1}/{2})…",
+  "Committing": "Completamento dell'installazione…"
+}

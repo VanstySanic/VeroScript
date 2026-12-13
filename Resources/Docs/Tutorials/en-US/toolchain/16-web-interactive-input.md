@@ -41,4 +41,4 @@ an unbounded script. Exercise: replace the array with your terminal UI's Promise
 
 [Tutorials](../index.md)
 
-Language: [en-US](16-web-interactive-input.md) · [fr-FR](../../fr-FR/toolchain/16-web-interactive-input.md) · [ja-JP](../../ja-JP/toolchain/16-web-interactive-input.md) · [ko-KR](../../ko-KR/toolchain/16-web-interactive-input.md) · [zh-CN](../../zh-CN/toolchain/16-web-interactive-input.md) · [zh-TW](../../zh-TW/toolchain/16-web-interactive-input.md)
+Language: [en-US](16-web-interactive-input.md) · [de-DE](../../de-DE/toolchain/16-web-interactive-input.md) · [es-ES](../../es-ES/toolchain/16-web-interactive-input.md) · [fr-FR](../../fr-FR/toolchain/16-web-interactive-input.md) · [it-IT](../../it-IT/toolchain/16-web-interactive-input.md) · [ja-JP](../../ja-JP/toolchain/16-web-interactive-input.md) · [ko-KR](../../ko-KR/toolchain/16-web-interactive-input.md) · [pt-BR](../../pt-BR/toolchain/16-web-interactive-input.md) · [ru-RU](../../ru-RU/toolchain/16-web-interactive-input.md) · [zh-CN](../../zh-CN/toolchain/16-web-interactive-input.md) · [zh-TW](../../zh-TW/toolchain/16-web-interactive-input.md)

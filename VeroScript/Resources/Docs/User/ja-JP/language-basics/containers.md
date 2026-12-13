@@ -36,6 +36,7 @@ print(scores.has("bob"));
 |操作 |説明 |
 | --- | --- |
 | `m[key]` |キーの値の読み取りまたは書き込み |
+| `key in m` |キーが存在するかどうかをテストする（メンバーシップ演算子。セットでも利用可能） |
 | `m.has(key)` |キーが存在するかどうかをテストする |
 | `m.remove(key)` |キーを削除し、削除されたかどうかを返します。
 | `m.keys()` |キーを `array<K>` | として返します。
@@ -47,6 +48,83 @@ print(scores.has("bob"));
 `map` は順序付けされていません。 `keys()` によって返される順序は指定されていません。 `ordered_map` は、個別のキーの最初の挿入順序を保持します。既存のキーを更新しても、キーは移動されません。
 
 スクリプトのクラスは、マップのキーや集合の要素に使用できます。順序付きの型と重複を許す型でも同様です。コンテナーはオブジェクトを強参照で保持し、インスタンスの同一性で比較します。フィールドの値が同じでも、別々のインスタンスは異なるキーです。スクリプトの null 参照にはキーとしての同一性がありません。
+
+## キー適格性、標準コンセプト、およびスクリプト構造体キー
+
+7 つすべての連想コンテナ（`map`、`ordered_map`、`multimap`、`ordered_multimap`、`set`、`multiset`、`ordered_multiset`）は単一の統一されたキー適格性検査を共有します。`using` または `typedef` で宣言された型エイリアス（例：`using Index = int;`）は、直接宣言（`map<Index, int>`、`set<Index>`）とジェネリック実体化の双方で透過的に解決されます。
+
+### サポートされるキーカテゴリ
+
+| キーの種類 | 等価性および格納規則 |
+| --- | --- |
+| 組み込みスカラーと文字列 | `char`、`int`、`unsigned int`、`int64`、`uint64`、`string`、`wstring`（およびそれらのエイリアス）は値で比較されます。 |
+| 列挙型 | スコープ付き列挙型および適格なホスト列挙型は列挙型の同一性を保持し、値で比較されます。 |
+| スクリプトクラス、ホストクラス、`shared<T>` / `handle<T>` | 強参照で保持され、フィールドやユーザー定義の `operator==` / `hash()` を無視して**インスタンスまたはラッパーの同一性**で比較されます。null または無効なハンドルは拒否されます。 |
+| ホスト構造体 | ホストがその型に対して clone・equals・hash コールバックを登録している場合、コピーで格納されます。 |
+| スクリプト構造体 | 構造体が下記の v1 値キー契約を満たす場合、**独立した値スナップショット**として格納され、値で比較されます。 |
+| 拒否される型 | `bool`、`float`、`double`、`variant`、インターフェース、`weak<T>`、動的コンテナはキーにできません。 |
+
+### `std::Equatable<T>`、`std::Hashable<K>`、`std::hash`、および `std::key_equal`
+
+`std` 名前空間は、2 つの独立した単一パラメータコンセプトと 2 つのキープロトコル関数を提供します。
+
+- `std::Equatable<T>`: `requires(const T a, const T b) { { a == b } -> bool; }` が成り立つときに満たされます。
+- `std::Hashable<K>`: `K` が完全なコンテナキープロトコルを持つときに満たされます。`operator==` が削除されたクラスでも（同一性により）`std::Hashable<K>` を満たしますが、`std::Equatable<K>` は満たしません。`operator==` のみを持つ構造体は `std::Equatable<T>` を満たしますが、`std::Hashable<T>` は満たしません。
+- `std::hash(k) -> uint64` および `std::key_equal(a, b) -> bool`: 連想コンテナが使用するのとまったく同じキープロトコルを呼び出します（自動的な読み取り専用借用に対応し、明示的な `std::hash<K>(k)` / `std::key_equal<K>(a, b)` もサポートされます）。
+
+### スクリプト構造体値キー（v1 契約）
+
+スクリプトの `struct K` をマップのキーまたはセットの要素として使用するには、次の条件を満たす必要があります。
+
+1. **必須メソッド**: `K` は公開、非削除、非テンプレートの `bool operator==(const K& other) const`（`= default` 可）と `uint64 hash() const` を宣言する必要があります。暗黙的なメンバーごとの等価性だけでは不十分です。
+2. **コピー可能な値フィールド**: `K` はメンバーごとにコピー可能である必要があります（暗黙または `= default` のコピーコンストラクタ。通常のカスタムコンストラクタは許可され、既定コンストラクタは必須ではありません）。インスタンスフィールドおよび基底フィールドには、整数、`char`、`bool`、`string`、列挙型、またはネストされたコピー可能なスクリプト構造体を使用できます。参照フィールド、`mutable` フィールド、浮動小数点フィールド（`float`/`double`）、クラスハンドル、ラッパー、コンテナ、およびユーザー定義のコピーコンストラクタやデストラクタは v1 の構造体キーでは拒否されます。
+3. **ハッシュ整合性義務**: `operator==` は反射律・対称律・推移律を満たす必要があり、`std::key_equal(a, b)` が成り立つならば `std::hash(a) == std::hash(b)` でなければなりません。両メソッドは安定しており、観測可能な副作用を持たない必要があります。ハッシュ値はプロセス、アーキテクチャ、バージョン間で安定していることは保証されません。
+4. **スナップショット、変更、および再入**: 構造体キーを挿入すると独立したスナップショットが格納されるため、呼び出し元の変数や `keys()` / `entries()` が返したコピーを変更しても格納済みキーは変わりません。直接のマップエントリ反復（`pair<K, V>&`）では `.first` の変更が禁止されます。キーの `hash()` または `operator==` の実行中に同じコンテナへ再入する操作は拒否され、例外が発生してもコンテナの状態は変更されません。
+
+```VeroScript
+struct Key
+{
+	int id = 0;
+
+	Key(int n)
+	{
+		id = n;
+	}
+
+	bool operator==(const Key& other) const = default;
+
+	uint64 hash() const
+	{
+		return cast<uint64>(id & 1); // 1 と 3 で意図的にハッシュ衝突させる
+	}
+};
+
+template<std::Hashable K>
+bool containsKey(std::map<K, int> m, K k)
+{
+	return k in m;
+}
+
+int main()
+{
+	Key a = Key(1);
+	Key b = Key(1);
+	Key c = Key(3);
+	print(std::hash(a) == std::hash(c)); // true（衝突）
+	print(std::key_equal(a, c));         // false
+
+	std::map<Key, int> m = std::map<Key, int>();
+	m[a] = 10;
+	m[c] = 30;
+	m[b] = 11;
+	a.id = 9;
+	print(len(m));              // 2
+	print(m[b]);                // 11
+	print(m[c]);                // 30
+	print(containsKey(m, a));   // false
+	return 0;
+}
+```
 
 ## `multimap` および `ordered_multimap`
 
@@ -142,4 +220,4 @@ std::concurrent::channel_close(values);
 
 [ユーザー文書](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../../en-US/language-basics/containers.md) · [fr-FR](../../fr-FR/language-basics/containers.md) · [ja-JP](containers.md) · [ko-KR](../../ko-KR/language-basics/containers.md) · [zh-CN](../../zh-CN/language-basics/containers.md) · [zh-TW](../../zh-TW/language-basics/containers.md)
+言語: [en-US](../../en-US/language-basics/containers.md) · [de-DE](../../de-DE/language-basics/containers.md) · [es-ES](../../es-ES/language-basics/containers.md) · [fr-FR](../../fr-FR/language-basics/containers.md) · [it-IT](../../it-IT/language-basics/containers.md) · [ja-JP](containers.md) · [ko-KR](../../ko-KR/language-basics/containers.md) · [pt-BR](../../pt-BR/language-basics/containers.md) · [ru-RU](../../ru-RU/language-basics/containers.md) · [zh-CN](../../zh-CN/language-basics/containers.md) · [zh-TW](../../zh-TW/language-basics/containers.md)

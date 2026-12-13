@@ -2,7 +2,7 @@
 
 <!-- locale-navigation -->
 
-> **Documentation:** [English](../../../../../VeroScriptCli/Resources/Docs/User/en-US/packages.md) · [Français](../../../../../VeroScriptCli/Resources/Docs/User/fr-FR/packages.md) · [日本語](../../../../../VeroScriptCli/Resources/Docs/User/ja-JP/packages.md) · [한국어](../../../../../VeroScriptCli/Resources/Docs/User/ko-KR/packages.md) · [简体中文](../../../../../VeroScriptCli/Resources/Docs/User/zh-CN/packages.md) · [繁體中文](../../../../../VeroScriptCli/Resources/Docs/User/zh-TW/packages.md)
+> **Documentation:** [English](../../../../../VeroScriptCli/Resources/Docs/User/en-US/packages.md) · [Deutsch](../../../../../VeroScriptCli/Resources/Docs/User/de-DE/packages.md) · [Español](../../../../../VeroScriptCli/Resources/Docs/User/es-ES/packages.md) · [Français](../../../../../VeroScriptCli/Resources/Docs/User/fr-FR/packages.md) · [Italiano](../../../../../VeroScriptCli/Resources/Docs/User/it-IT/packages.md) · [日本語](../../../../../VeroScriptCli/Resources/Docs/User/ja-JP/packages.md) · [한국어](../../../../../VeroScriptCli/Resources/Docs/User/ko-KR/packages.md) · [Português](../../../../../VeroScriptCli/Resources/Docs/User/pt-BR/packages.md) · [Русский](../../../../../VeroScriptCli/Resources/Docs/User/ru-RU/packages.md) · [简体中文](../../../../../VeroScriptCli/Resources/Docs/User/zh-CN/packages.md) · [繁體中文](../../../../../VeroScriptCli/Resources/Docs/User/zh-TW/packages.md)
 
 Run these commands from this directory with `veroscript` on `PATH`:
 

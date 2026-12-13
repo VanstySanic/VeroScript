@@ -129,11 +129,11 @@ Expect(result.Source.Contains("for (int index = 0;", StringComparison.Ordinal), 
 Expect(result.Source.Contains("do", StringComparison.Ordinal)
 	&& result.Source.Contains("while ((first < 2));", StringComparison.Ordinal), "do-while emitted");
 Expect(result.Source.Contains("for (int left = 0, right = 3;", StringComparison.Ordinal)
-	&& result.Source.Contains("post_inc_i32(ref left)", StringComparison.Ordinal)
-	&& result.Source.Contains("post_dec_i32(ref right)", StringComparison.Ordinal),
+	&& result.Source.Contains("post_inc_i32(&left)", StringComparison.Ordinal)
+	&& result.Source.Contains("post_dec_i32(&right)", StringComparison.Ordinal),
 	"multi-declarator and multi-increment for emitted");
-Expect(result.Source.Contains("assign_shl_i32_i32(ref second", StringComparison.Ordinal)
-	&& result.Source.Contains("assign_xor_i32_i32(ref second", StringComparison.Ordinal),
+Expect(result.Source.Contains("assign_shl_i32_i32(&second", StringComparison.Ordinal)
+	&& result.Source.Contains("assign_xor_i32_i32(&second", StringComparison.Ordinal),
 	"compound shift and bitwise assignments emitted");
 Expect(result.Source.Contains("for (int value : values)", StringComparison.Ordinal), "foreach emitted");
 Expect(result.Source.Contains("print(\"你好，世界\")", StringComparison.Ordinal), "Console.WriteLine emitted");
@@ -379,7 +379,7 @@ CSharpTranspileResult explicitGenericMember = CSharpTranspiler.TranspileSource("
 	GeneratedSourcePath = "generic-member.vs"
 });
 Expect(explicitGenericMember.Succeeded
-	&& explicitGenericMember.Source.Contains("Helpers::Pick<int64>(1)", StringComparison.Ordinal),
+	&& explicitGenericMember.Source.Contains("Helpers::Pick<int64>(1L)", StringComparison.Ordinal),
 	"explicit generic member invocation preserves type arguments");
 
 CSharpTranspileResult nestedType = CSharpTranspiler.TranspileSource("""

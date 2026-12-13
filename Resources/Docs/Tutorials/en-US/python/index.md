@@ -20,4 +20,4 @@ Python program is the delivery artifact.
 
 [Tutorials](../index.md)
 
-Language: [en-US](index.md) · [fr-FR](../../fr-FR/python/index.md) · [ja-JP](../../ja-JP/python/index.md) · [ko-KR](../../ko-KR/python/index.md) · [zh-CN](../../zh-CN/python/index.md) · [zh-TW](../../zh-TW/python/index.md)
+Language: [en-US](index.md) · [de-DE](../../de-DE/python/index.md) · [es-ES](../../es-ES/python/index.md) · [fr-FR](../../fr-FR/python/index.md) · [it-IT](../../it-IT/python/index.md) · [ja-JP](../../ja-JP/python/index.md) · [ko-KR](../../ko-KR/python/index.md) · [pt-BR](../../pt-BR/python/index.md) · [ru-RU](../../ru-RU/python/index.md) · [zh-CN](../../zh-CN/python/index.md) · [zh-TW](../../zh-TW/python/index.md)

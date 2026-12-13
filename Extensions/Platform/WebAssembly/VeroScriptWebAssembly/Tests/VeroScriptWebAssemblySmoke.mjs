@@ -1357,8 +1357,8 @@ void main() {
 
 		const refReplacement = run(`void deep(int n) { if (n > 0) { deep(n - 1); } }
 class Trace { public: ~Trace() { deep(100); print(78); } };
-void replace(ref Trace value) { value = Trace(); }
-void main() { Trace value(); replace(ref value); print(79); }`, { backend });
+void replace(Trace& value) { value = Trace(); }
+void main() { Trace value(); replace(value); print(79); }`, { backend });
 		if (!refReplacement.success || refReplacement.output !== "78\n79\n78\n") {
 			throw new Error(
 				`${name} reentrant ref replacement failed: ${JSON.stringify(refReplacement)}`,
@@ -1520,7 +1520,7 @@ struct Counter
 };
 namespace Extensions
 {
-    int add(ref Counter self, int amount)
+    int add(Counter& self, int amount)
     {
         self.value += amount;
         return self.value;

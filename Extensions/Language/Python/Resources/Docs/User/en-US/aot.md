@@ -116,7 +116,7 @@ Windows color, style reset, clearing and cursor controls use native console APIs
 
 ## Attribute source export
 
-Attribute configuration comparison is a supported read-only builtin exception: `has_same_configuration(ref other)` does not introduce writable aliasing. `try_get()` is supported; `try_get(ref output)` remains unsupported. See the attribute reference for these operation-specific boundaries.
+Attribute configuration comparison is a supported read-only builtin exception: `has_same_configuration(other)` does not introduce writable aliasing. `try_get()` is supported; `try_get(output)` remains unsupported. See the attribute reference for these operation-specific boundaries.
 
 [std::attribute](../../../../../../../VeroScript/Resources/Docs/User/en-US/standard-library/attribute.md)
 
@@ -130,4 +130,4 @@ Native SDK users include `VeroScriptPythonAot.h`. `FPythonAotSourceBundle` carri
 
 [User documentation](index.md) · [VeroScript](../../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](aot.md) · [fr-FR](../fr-FR/aot.md) · [ja-JP](../ja-JP/aot.md) · [ko-KR](../ko-KR/aot.md) · [zh-CN](../zh-CN/aot.md) · [zh-TW](../zh-TW/aot.md)
+Language: [en-US](aot.md) · [de-DE](../de-DE/aot.md) · [es-ES](../es-ES/aot.md) · [fr-FR](../fr-FR/aot.md) · [it-IT](../it-IT/aot.md) · [ja-JP](../ja-JP/aot.md) · [ko-KR](../ko-KR/aot.md) · [pt-BR](../pt-BR/aot.md) · [ru-RU](../ru-RU/aot.md) · [zh-CN](../zh-CN/aot.md) · [zh-TW](../zh-TW/aot.md)

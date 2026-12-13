@@ -14,7 +14,7 @@
 
 ## TypeScript
 
-[包清单](../../../../Extensions/Language/TypeScript/package.json)分别登记宿主、前端、转译、绑定生成和 AOT 出口。清单中的 TypeScript 依赖用于源码工具。原生宿主入口检查 JavaScript SDK 的版本与能力。使用 CMake 3.25 或更高版本、C++17 和 Core SDK 0.6.1 或更高版本，为宿主构建 [AOT 生成器](../../../../Extensions/Language/TypeScript/VeroScriptTypeScriptAot/CMakeLists.txt)。AOT 源文件位于生成器的 `Private` 目录。
+[包清单](../../../../Extensions/Language/TypeScript/package.json)分别登记宿主、前端、转译、绑定生成和 AOT 出口。清单中的 TypeScript 依赖用于源码工具。原生宿主入口检查 JavaScript SDK 的版本与能力。使用 CMake 3.25 或更高版本、C++17 和 Core SDK 0.7.1 或更高版本，为宿主构建 [AOT 生成器](../../../../Extensions/Language/TypeScript/VeroScriptTypeScriptAot/CMakeLists.txt)。AOT 源文件位于生成器的 `Private` 目录。
 
 <a id="lua"></a>
 
@@ -52,4 +52,4 @@
 
 ---
 
-[en-US](../en-US/source-adapters.md) · [fr-FR](../fr-FR/source-adapters.md) · [ja-JP](../ja-JP/source-adapters.md) · [ko-KR](../ko-KR/source-adapters.md) · [zh-CN](source-adapters.md) · [zh-TW](../zh-TW/source-adapters.md)
+[en-US](../en-US/source-adapters.md) · [de-DE](../de-DE/source-adapters.md) · [es-ES](../es-ES/source-adapters.md) · [fr-FR](../fr-FR/source-adapters.md) · [it-IT](../it-IT/source-adapters.md) · [ja-JP](../ja-JP/source-adapters.md) · [ko-KR](../ko-KR/source-adapters.md) · [pt-BR](../pt-BR/source-adapters.md) · [ru-RU](../ru-RU/source-adapters.md) · [zh-CN](source-adapters.md) · [zh-TW](../zh-TW/source-adapters.md)

@@ -170,6 +170,8 @@
 			Bytecode::WriteU16LE(Buffer, TypeDesc.OwnFieldStartIndex);
 			Bytecode::WriteU16LE(Buffer, TypeDesc.DestructorFunctionIndex);
 			Bytecode::WriteU16LE(Buffer, TypeDesc.CopyConstructorIndex);
+			Bytecode::WriteU32LE(Buffer, TypeDesc.KeyHashFunctionIndex);
+			Bytecode::WriteU32LE(Buffer, TypeDesc.KeyEqualsFunctionIndex);
 			Bytecode::WriteU8(Buffer, TypeDesc.bDestructorVirtual ? 1u : 0u);
 			Bytecode::WriteU8(Buffer, TypeDesc.bDestructorPureVirtual ? 1u : 0u);
 			Bytecode::WriteU8(Buffer, TypeDesc.bIsAbstract ? 1u : 0u);

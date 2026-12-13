@@ -1016,12 +1016,6 @@ namespace VeroScript
 								    Location);
 								return false;
 							}
-							const auto& Parameter = Matching->Parameters[ArgIndex];
-							if (Parameter.bIsRef && Arg.Kind != EExprKind::Ref && !(Module->Types[Module->Functions[BaseCtorIndex].OwnerTypeIndex].Kind == EScriptObjectKind::Struct && IsCopyConstructor(*Matching, BaseLinkage, ResolveOwnerModulePath(BaseLinkage))))
-							{
-								ReportError("constructor reference arguments require an explicit ref marker", Location);
-								return false;
-							}
 							const auto Types = CanonicalParamTypeNames(Matching->Parameters, ResolveOwnerModulePath(BaseLinkage), BaseSubst);
 							if (!CompileOperatorArgument(Emitter, Arg, Types[ArgIndex], Location))
 							{

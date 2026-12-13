@@ -1279,7 +1279,7 @@ namespace
 		// must NOT reuse stale program/entry.bin; both incremental and clean builds return 30.
 		{
 			const auto Dir = Root / "noncacheable-direct";
-			Write(Dir / "main.vs", "int main() { return Generated.value + 2; }\n");
+			Write(Dir / "main.vs", "int main() { return Generated::value + 2; }\n");
 			Write(Dir / "assets/info.txt", "v1");
 			const J Config = {
 			    {"format", "veroscript-build"}, {"formatVersion", "0.1.1"}, {"platform", "host"},
@@ -1361,7 +1361,7 @@ namespace
 		// 2. Environment-registered non-cacheable processor must also prevent program/entry.bin reuse.
 		{
 			const auto Dir = Root / "noncacheable-env";
-			Write(Dir / "main.vs", "int main() { return Generated.value + 2; }\n");
+			Write(Dir / "main.vs", "int main() { return Generated::value + 2; }\n");
 			Write(Dir / "assets/info.txt", "v1");
 			const J Config = {
 			    {"format", "veroscript-build"}, {"formatVersion", "0.1.1"}, {"platform", "host"},

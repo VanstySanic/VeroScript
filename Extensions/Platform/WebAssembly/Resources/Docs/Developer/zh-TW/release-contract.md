@@ -38,4 +38,4 @@ C ABI 匯出、TypeScript 宣告和能力偵測必須一致。一次編譯多次
 
 [開發文件](index.md) · [VeroScript](../../../../../../../Resources/Docs/Developer/zh-TW/index.md)
 
-語言: [en-US](../en-US/release-contract.md) · [fr-FR](../fr-FR/release-contract.md) · [ja-JP](../ja-JP/release-contract.md) · [ko-KR](../ko-KR/release-contract.md) · [zh-CN](../zh-CN/release-contract.md) · [zh-TW](release-contract.md)
+語言: [en-US](../en-US/release-contract.md) · [de-DE](../de-DE/release-contract.md) · [es-ES](../es-ES/release-contract.md) · [fr-FR](../fr-FR/release-contract.md) · [it-IT](../it-IT/release-contract.md) · [ja-JP](../ja-JP/release-contract.md) · [ko-KR](../ko-KR/release-contract.md) · [pt-BR](../pt-BR/release-contract.md) · [ru-RU](../ru-RU/release-contract.md) · [zh-CN](../zh-CN/release-contract.md) · [zh-TW](release-contract.md)

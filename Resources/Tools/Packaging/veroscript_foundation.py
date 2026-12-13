@@ -145,7 +145,7 @@ MEDIA_BROWSER_BUILD_OPTIONS = {
 
 
 def expand_optional_media_browser_businesses(selected) -> list[str]:
-	"""Expand selected optional 0.6.1 media/browser businesses to include transitive optional base modules."""
+	"""Expand selected optional media/browser businesses to include transitive optional base modules."""
 	expanded = {b for b in (selected or ()) if b in MEDIA_BROWSER_BUSINESSES}
 	pending = list(expanded)
 	while pending:

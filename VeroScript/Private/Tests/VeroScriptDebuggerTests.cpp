@@ -853,17 +853,17 @@ int main()
 		    "class Holder { public: int value = 7; "
 		    "map<Color,int> values = map<Color,int>(); "
 		    "int fixed[2] = {3, 4}; "
-		    "Holder() { values[Color.Red] = 5; } }\n"
+		    "Holder() { values[Color::Red] = 5; } }\n"
 		    "void main() {\n"
 		    "    map<Color,int> scores = map<Color,int>();\n"
-		    "    scores[Color.Red] = 10;\n"
+		    "    scores[Color::Red] = 10;\n"
 		    "    set<Color> selected = set<Color>();\n"
-		    "    selected.add(Color.Red);\n"
+		    "    selected.add(Color::Red);\n"
 		    "    ordered_map<Color,int> ordered = ordered_map<Color,int>();\n"
-		    "    ordered[Color.Green] = 20;\n"
+		    "    ordered[Color::Green] = 20;\n"
 		    "    Holder holder = Holder();\n"
 		    "    set<char> byte_set = {'\\xFF',};\n"
-		    "    print(scores[Color.Red]);\n"
+		    "    print(scores[Color::Red]);\n"
 		    "    print(byte_set.has('A'));\n"
 		    "}\n";
 		std::unique_ptr<VeroScript::FBytecodeModule> EnumModule =
@@ -924,7 +924,7 @@ int main()
 				{
 					bSetExpanded = Children.front().Value == "Color(1)";
 					const VeroScript::FDebugEvaluateResult Edit =
-					    Active.SetChild(Children.front(), "Color.Green", 0);
+					    Active.SetChild(Children.front(), "Color::Green", 0);
 					bSetEdited = Edit.bOk;
 				}
 				else if (Local.Name == "ordered" && Children.size() == 1)
@@ -984,10 +984,10 @@ int main()
 				}
 			}
 			const VeroScript::FDebugEvaluateResult EnumEval =
-			    Active.Evaluate("Color.Green == Color.Green", 0);
+			    Active.Evaluate("Color::Green == Color::Green", 0);
 			bEnumEvaluated = EnumEval.bOk && EnumEval.Value == "true";
 			const VeroScript::FDebugEvaluateResult MapEval =
-			    Active.Evaluate("scores[Color.Red]", 0);
+			    Active.Evaluate("scores[Color::Red]", 0);
 			bMapEvaluated = MapEval.bOk && MapEval.Value == "99";
 			const VeroScript::FDebugEvaluateResult ObjectEval =
 			    Active.Evaluate("  holder  ", 0);
@@ -1084,7 +1084,7 @@ int main()
 
 	for (const bool AllowAddresses : {true, false})
 	{
-		auto MemoryModule = CompileSource("void main(){\n int x=1;\n ref int alias=x;\n auto bytes=new "
+		auto MemoryModule = CompileSource("void main(){\n int x=1;\n int& alias=x;\n auto bytes=new "
 		                                  "std::memory::buffer(8);\n print(x);\n}\n");
 		if (!Expect(static_cast<bool>(MemoryModule), "memory debug compile"))
 		{

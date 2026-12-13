@@ -42,7 +42,7 @@ enum class RunState : uint8
 RunState state = RunState::Running;
 ```
 
-Members of a scoped enum are not introduced as bare names in the enclosing scope. This makes `enum class` a good choice when member names may collide or when different enum types should remain clearly distinct. Documentation and new code should prefer the `Type::Member` form for member access.
+Members of a scoped enum are not introduced as bare names in the enclosing scope. This makes `enum class` a good choice when member names may collide or when different enum types should remain clearly distinct. Qualified enum member access requires `Type::Member` (`Type.Member` is rejected).
 
 Members of an ordinary enum can be used directly:
 
@@ -117,4 +117,4 @@ Nested types, local declarations, access rules and segmented generic arguments a
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](enums.md) · [fr-FR](../../fr-FR/language-basics/enums.md) · [ja-JP](../../ja-JP/language-basics/enums.md) · [ko-KR](../../ko-KR/language-basics/enums.md) · [zh-CN](../../zh-CN/language-basics/enums.md) · [zh-TW](../../zh-TW/language-basics/enums.md)
+Language: [en-US](enums.md) · [de-DE](../../de-DE/language-basics/enums.md) · [es-ES](../../es-ES/language-basics/enums.md) · [fr-FR](../../fr-FR/language-basics/enums.md) · [it-IT](../../it-IT/language-basics/enums.md) · [ja-JP](../../ja-JP/language-basics/enums.md) · [ko-KR](../../ko-KR/language-basics/enums.md) · [pt-BR](../../pt-BR/language-basics/enums.md) · [ru-RU](../../ru-RU/language-basics/enums.md) · [zh-CN](../../zh-CN/language-basics/enums.md) · [zh-TW](../../zh-TW/language-basics/enums.md)

@@ -49,7 +49,7 @@ int a = increment(41);
 int b = square(5);
 ```
 
-関数型に参照パラメーターがある場合、呼び出しでは明示的な参照マーカーを使用する必要があります。公開されている例では、`T&` と `&expression` が好まれます。 `ref T` および `ref expression` のスペルは引き続きサポートされます。
+関数型に参照パラメーターがある場合、呼び出しでは自動的に参照が束縛されます（曖昧性解消のために明示的な `&expression` マーカーを指定することもできます）。
 
 ```VeroScript
 void add_to(int& value, int amount)
@@ -59,7 +59,7 @@ void add_to(int& value, int amount)
 
 function(int&, int) -> void mutate = add_to;
 int value = 40;
-mutate(&value, 2);
+mutate(value, 2);
 ```
 
 ## 値のキャプチャ
@@ -203,4 +203,4 @@ void capture_example()
 
 [ユーザー文書](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../../en-US/language-basics/lambdas.md) · [fr-FR](../../fr-FR/language-basics/lambdas.md) · [ja-JP](lambdas.md) · [ko-KR](../../ko-KR/language-basics/lambdas.md) · [zh-CN](../../zh-CN/language-basics/lambdas.md) · [zh-TW](../../zh-TW/language-basics/lambdas.md)
+言語: [en-US](../../en-US/language-basics/lambdas.md) · [de-DE](../../de-DE/language-basics/lambdas.md) · [es-ES](../../es-ES/language-basics/lambdas.md) · [fr-FR](../../fr-FR/language-basics/lambdas.md) · [it-IT](../../it-IT/language-basics/lambdas.md) · [ja-JP](lambdas.md) · [ko-KR](../../ko-KR/language-basics/lambdas.md) · [pt-BR](../../pt-BR/language-basics/lambdas.md) · [ru-RU](../../ru-RU/language-basics/lambdas.md) · [zh-CN](../../zh-CN/language-basics/lambdas.md) · [zh-TW](../../zh-TW/language-basics/lambdas.md)

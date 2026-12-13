@@ -120,4 +120,4 @@ int main()
 
 [教學](../index.md)
 
-語言: [en-US](../../en-US/standard-library/08-strings-files-and-paths.md) · [fr-FR](../../fr-FR/standard-library/08-strings-files-and-paths.md) · [ja-JP](../../ja-JP/standard-library/08-strings-files-and-paths.md) · [ko-KR](../../ko-KR/standard-library/08-strings-files-and-paths.md) · [zh-CN](../../zh-CN/standard-library/08-strings-files-and-paths.md) · [zh-TW](08-strings-files-and-paths.md)
+語言: [en-US](../../en-US/standard-library/08-strings-files-and-paths.md) · [de-DE](../../de-DE/standard-library/08-strings-files-and-paths.md) · [es-ES](../../es-ES/standard-library/08-strings-files-and-paths.md) · [fr-FR](../../fr-FR/standard-library/08-strings-files-and-paths.md) · [it-IT](../../it-IT/standard-library/08-strings-files-and-paths.md) · [ja-JP](../../ja-JP/standard-library/08-strings-files-and-paths.md) · [ko-KR](../../ko-KR/standard-library/08-strings-files-and-paths.md) · [pt-BR](../../pt-BR/standard-library/08-strings-files-and-paths.md) · [ru-RU](../../ru-RU/standard-library/08-strings-files-and-paths.md) · [zh-CN](../../zh-CN/standard-library/08-strings-files-and-paths.md) · [zh-TW](08-strings-files-and-paths.md)

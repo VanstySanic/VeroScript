@@ -104,7 +104,7 @@ C# 생성은 Core의 선언 준비를 사용하며 클래스 외부 정의와 �
 
 독립 C# AOT는 콘솔 기능 조회, 크기, 색상, 커서와 화면 지우기를 지원합니다. 출력 리디렉션 시 제어 기능과 이스케이프 시퀀스를 제공하지 않습니다. 진입점 실행 경계에서 Windows 콘솔의 원래 속성과 커서 상태를 복원합니다. 다른 터미널에서는 스타일이나 표시 상태를 바꾼 후 스타일을 초기화하고 커서를 표시하며 스크립트 실패 시에도 정리합니다.
 
-C# AOT는 함수 시그니처의 동등한 기본 형식 별칭에 같은 생성된 대리자 형식을 사용합니다. 참조 매개 변수/반환과 중첩 값 컨테이너도 포함됩니다. `long`/`int64` 및 `unsigned long`/`uint64`는 동등하지만 부호, 너비, 명목 개체 형식과 `ref`/`const ref` 한정자는 구분됩니다.
+C# AOT는 함수 시그니처의 동등한 기본 형식 별칭에 같은 생성된 대리자 형식을 사용합니다. 참조 매개 변수/반환과 중첩 값 컨테이너도 포함됩니다. `long`/`int64` 및 `unsigned long`/`uint64`는 동등하지만 부호, 너비, 명목 개체 형식과 `T&`/`const T&` 한정자는 구분됩니다.
 
 ## 사용자 pair 템플릿
 
@@ -126,4 +126,4 @@ Core 컴파일이 성공한 뒤, 시작 시 함수 호출 및 타입 초기화 �
 
 [사용자 문서](index.md) · [VeroScript](../../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../en-US/aot.md) · [fr-FR](../fr-FR/aot.md) · [ja-JP](../ja-JP/aot.md) · [ko-KR](aot.md) · [zh-CN](../zh-CN/aot.md) · [zh-TW](../zh-TW/aot.md)
+언어: [en-US](../en-US/aot.md) · [de-DE](../de-DE/aot.md) · [es-ES](../es-ES/aot.md) · [fr-FR](../fr-FR/aot.md) · [it-IT](../it-IT/aot.md) · [ja-JP](../ja-JP/aot.md) · [ko-KR](aot.md) · [pt-BR](../pt-BR/aot.md) · [ru-RU](../ru-RU/aot.md) · [zh-CN](../zh-CN/aot.md) · [zh-TW](../zh-TW/aot.md)

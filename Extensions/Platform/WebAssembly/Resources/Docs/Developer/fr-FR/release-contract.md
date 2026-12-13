@@ -38,4 +38,4 @@ Les modules publiés ne sélectionnent aucun backend JIT. `vm` interprète le by
 
 [Documentation développeur](index.md) · [VeroScript](../../../../../../../Resources/Docs/Developer/fr-FR/index.md)
 
-Langue: [en-US](../en-US/release-contract.md) · [fr-FR](release-contract.md) · [ja-JP](../ja-JP/release-contract.md) · [ko-KR](../ko-KR/release-contract.md) · [zh-CN](../zh-CN/release-contract.md) · [zh-TW](../zh-TW/release-contract.md)
+Langue: [en-US](../en-US/release-contract.md) · [de-DE](../de-DE/release-contract.md) · [es-ES](../es-ES/release-contract.md) · [fr-FR](release-contract.md) · [it-IT](../it-IT/release-contract.md) · [ja-JP](../ja-JP/release-contract.md) · [ko-KR](../ko-KR/release-contract.md) · [pt-BR](../pt-BR/release-contract.md) · [ru-RU](../ru-RU/release-contract.md) · [zh-CN](../zh-CN/release-contract.md) · [zh-TW](../zh-TW/release-contract.md)

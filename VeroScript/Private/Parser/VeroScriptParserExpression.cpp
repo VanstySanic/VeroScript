@@ -897,6 +897,11 @@ namespace VeroScript
 			return FinishExpressionRange(ParseLambdaAfterOpenParen(std::move(Lambda), Location), Begin);
 		}
 
+		if (Check(ETokenKind::Identifier) && Peek().Lexeme == "requires" && LooksLikeRequiresExpr())
+		{
+			return FinishExpressionRange(ParseRequiresExpr(), Begin);
+		}
+
 		if (MatchName())
 		{
 			const FSourceLocation Location = Previous().Location;
@@ -925,6 +930,213 @@ namespace VeroScript
 
 		ReportErrorAt(Peek(), "expected expression");
 		return nullptr;
+	}
+
+	bool VeroScriptParser::LooksLikeRequiresExpr() const
+	{
+		if (!(Check(ETokenKind::Identifier) && Peek().Lexeme == "requires"))
+		{
+			return false;
+		}
+		if (Current + 1 >= Tokens.size() || Tokens[Current + 1].Kind != ETokenKind::Symbol || Tokens[Current + 1].Lexeme != "(")
+		{
+			return false;
+		}
+		std::size_t Scan = Current + 2;
+		std::size_t Parens = 1;
+		while (Scan < Tokens.size() && Parens > 0)
+		{
+			const auto Lex = Tokens[Scan].Lexeme;
+			if (Lex == "(") ++Parens;
+			else if (Lex == ")") --Parens;
+			else if (Lex == ";" || Lex == "{" || Lex == "}") return false;
+			++Scan;
+		}
+		return Parens == 0 && Scan < Tokens.size() && Tokens[Scan].Kind == ETokenKind::Symbol && Tokens[Scan].Lexeme == "{";
+	}
+
+	std::unique_ptr<FExpr> VeroScriptParser::ParseRequiresExpr()
+	{
+		const FSourceLocation Location = Peek().Location;
+		if (!Match(ETokenKind::Identifier) || Previous().Lexeme != "requires")
+		{
+			return nullptr;
+		}
+		if (!MatchSymbol("("))
+		{
+			ReportErrorAt(Peek(), "expected '(' after 'requires'");
+			return nullptr;
+		}
+		auto Expr = std::make_unique<FRequiresExpr>();
+		Expr->Location = Location;
+		std::unordered_set<std::string> ParamNames;
+		if (!CheckSymbol(")"))
+		{
+			do
+			{
+				FRequiresParam Param;
+				Param.Location = Peek().Location;
+				const bool bLeadingConst = MatchOptionalConst();
+				const bool bLeadingRef = MatchOptionalRef();
+				Param.bIsRef = bLeadingRef;
+				Param.TypeName = ParseTypeName();
+				if (bHasError)
+				{
+					return nullptr;
+				}
+				FinalizeParsedDeclQualifiers(Param.TypeName, Param.bIsConst, bLeadingConst, bLeadingRef, false);
+				if (!ParseParamArraySuffix(Param.TypeName))
+				{
+					return nullptr;
+				}
+				if (!MatchOptionalTrailingRefAmpersand(Param.bIsRef))
+				{
+					return nullptr;
+				}
+				if (CheckSymbol("..."))
+				{
+					ReportErrorAt(Peek(), "requires-expression parameter cannot be variadic");
+					return nullptr;
+				}
+				if (!MatchName())
+				{
+					ReportErrorAt(Peek(), "expected parameter name in requires-expression");
+					return nullptr;
+				}
+				Param.Name.assign(Previous().Lexeme);
+				if (!ParseArraySuffix(Param.TypeName))
+				{
+					return nullptr;
+				}
+				if (CheckSymbol("="))
+				{
+					ReportErrorAt(Peek(), "requires-expression parameter cannot have a default value or initializer");
+					return nullptr;
+				}
+				if (!ParamNames.insert(Param.Name).second)
+				{
+					ReportErrorAt(Previous(), "duplicate parameter name in requires-expression: " + Param.Name);
+					return nullptr;
+				}
+				Expr->Parameters.push_back(std::move(Param));
+			}
+			while (MatchSymbol(","));
+		}
+		if (!MatchSymbol(")"))
+		{
+			ReportErrorAt(Peek(), "expected ')' after requires-expression parameters");
+			return nullptr;
+		}
+		if (!MatchSymbol("{"))
+		{
+			ReportErrorAt(Peek(), "expected '{' to begin requires-expression body");
+			return nullptr;
+		}
+		while (!IsAtEnd() && !CheckSymbol("}"))
+		{
+			const std::size_t ItemBegin = Current;
+			const FSourceLocation ItemLocation = Peek().Location;
+			FRequiresItem Item;
+			Item.Location = ItemLocation;
+			if (MatchSymbol("{"))
+			{
+				const std::size_t ExprBegin = Current;
+				Item.Expression = ParseExpression();
+				if (!Item.Expression || bHasError)
+				{
+					if (!bHasError)
+					{
+						ReportErrorAt(Peek(), "expected expression inside compound requirement");
+					}
+					return nullptr;
+				}
+				const std::size_t ExprEnd = Current;
+				for (std::size_t I = ExprBegin; I < ExprEnd; ++I)
+				{
+					if (!Item.ExpressionSource.empty()) Item.ExpressionSource.push_back(' ');
+					Item.ExpressionSource.append(Tokens[I].Lexeme);
+				}
+				if (!MatchSymbol("}"))
+				{
+					ReportErrorAt(Peek(), "expected '}' after compound requirement expression");
+					return nullptr;
+				}
+				if (!MatchSymbol("->"))
+				{
+					ReportErrorAt(Peek(), "expected '->' and result type after compound requirement");
+					return nullptr;
+				}
+				Item.bHasResultType = true;
+				Item.ExpectedResultType = ParseReturnTypeName();
+				if (bHasError || Item.ExpectedResultType.empty())
+				{
+					if (!bHasError)
+					{
+						ReportErrorAt(Peek(), "expected result type after '->' in compound requirement");
+					}
+					return nullptr;
+				}
+				if (!MatchSymbol(";"))
+				{
+					ReportErrorAt(Peek(), "expected ';' after compound requirement");
+					return nullptr;
+				}
+			}
+			else
+			{
+				if (Check(ETokenKind::Keyword) &&
+				    (Peek().Lexeme == "if" || Peek().Lexeme == "while" || Peek().Lexeme == "for" ||
+				        Peek().Lexeme == "do" || Peek().Lexeme == "switch" || Peek().Lexeme == "return" ||
+				        Peek().Lexeme == "try" || Peek().Lexeme == "throw" || Peek().Lexeme == "using" ||
+				        Peek().Lexeme == "typedef"))
+				{
+					ReportErrorAt(Peek(), "statements and control flow are not allowed in requires-expression");
+					return nullptr;
+				}
+				if (LooksLikeTypedVarDecl())
+				{
+					ReportErrorAt(Peek(), "variable declarations are not allowed in requires-expression");
+					return nullptr;
+				}
+				const std::size_t ExprBegin = Current;
+				Item.Expression = ParseExpression();
+				if (!Item.Expression || bHasError)
+				{
+					if (!bHasError)
+					{
+						ReportErrorAt(Peek(), "expected requirement expression");
+					}
+					return nullptr;
+				}
+				const std::size_t ExprEnd = Current;
+				for (std::size_t I = ExprBegin; I < ExprEnd; ++I)
+				{
+					if (!Item.ExpressionSource.empty()) Item.ExpressionSource.push_back(' ');
+					Item.ExpressionSource.append(Tokens[I].Lexeme);
+				}
+				if (!MatchSymbol(";"))
+				{
+					ReportErrorAt(Peek(), "expected ';' after requirement");
+					return nullptr;
+				}
+			}
+			if (!SourceText.empty() && Current > ItemBegin)
+			{
+				Item.SourceRange = CaptureSourceRange(ItemBegin, Current);
+			}
+			Expr->Items.push_back(std::move(Item));
+		}
+		if (!MatchSymbol("}"))
+		{
+			ReportErrorAt(Peek(), "expected '}' after requires-expression body");
+			return nullptr;
+		}
+		if (Expr->Items.empty())
+		{
+			ReportErrorAt(Location, "requires-expression must contain at least one requirement");
+			return nullptr;
+		}
+		return Expr;
 	}
 
 	std::unique_ptr<FExpr> VeroScriptParser::FinishCall(

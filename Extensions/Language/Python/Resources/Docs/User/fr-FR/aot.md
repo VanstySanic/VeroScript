@@ -93,7 +93,7 @@ Sous Windows, les couleurs, la réinitialisation du style, l’effacement et les
 
 ## Export des attributs
 
-La comparaison de configuration d’attribut est une exception builtin en lecture seule : `has_same_configuration(ref other)` ne crée pas d’alias modifiable. `try_get()` est accepté, `try_get(ref output)` reste refusé. Consultez la référence attribute pour ces limites par opération.
+La comparaison de configuration d’attribut est une exception builtin en lecture seule : `has_same_configuration(other)` ne crée pas d’alias modifiable. `try_get()` est accepté, `try_get(output)` reste refusé. Consultez la référence attribute pour ces limites par opération.
 
 [std::attribute](../../../../../../../VeroScript/Resources/Docs/User/fr-FR/standard-library/attribute.md)
 
@@ -107,4 +107,4 @@ Les clients SDK natifs incluent `VeroScriptPythonAot.h`. `FPythonAotSourceBundle
 
 [Documentation utilisateur](index.md) · [VeroScript](../../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../en-US/aot.md) · [fr-FR](aot.md) · [ja-JP](../ja-JP/aot.md) · [ko-KR](../ko-KR/aot.md) · [zh-CN](../zh-CN/aot.md) · [zh-TW](../zh-TW/aot.md)
+Langue: [en-US](../en-US/aot.md) · [de-DE](../de-DE/aot.md) · [es-ES](../es-ES/aot.md) · [fr-FR](aot.md) · [it-IT](../it-IT/aot.md) · [ja-JP](../ja-JP/aot.md) · [ko-KR](../ko-KR/aot.md) · [pt-BR](../pt-BR/aot.md) · [ru-RU](../ru-RU/aot.md) · [zh-CN](../zh-CN/aot.md) · [zh-TW](../zh-TW/aot.md)

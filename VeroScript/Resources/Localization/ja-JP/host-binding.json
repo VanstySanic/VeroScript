@@ -83,5 +83,7 @@
   "diag.hostbinding_function_metadata_requires_a_public_function": "ホスト関数メタデータには公開関数が必要です",
   "diag.hostbinding_generic_cast_has_invalid_signature": "汎用ホストオブジェクトキャストのシグネチャが無効です",
   "diag.hostbinding_param_metadata_count_mismatch": "ホスト バインディング パラメータ メタデータの数は、パラメータ タイプの数と一致する必要があります",
-  "diag.hostbinding_function_metadata_registration_failed": "ホスト関数メタデータの登録に失敗しました"
+  "diag.hostbinding_function_metadata_registration_failed": "ホスト関数メタデータの登録に失敗しました",
+  "diag.hostbinding_struct_key_maps_unsupported": "スクリプト構造体キー map はネイティブホスト境界を越えてサポートされていません",
+  "diag.hostbinding_struct_key_sets_unsupported": "スクリプト構造体キー set はネイティブホスト境界を越えてサポートされていません"
 }

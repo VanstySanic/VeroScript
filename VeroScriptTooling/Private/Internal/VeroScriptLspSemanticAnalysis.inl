@@ -44,6 +44,7 @@
 				std::uint64_t Configuration = 0;
 				std::shared_ptr<std::atomic<std::uint64_t>> DocumentRevision;
 				std::uint64_t DocumentVersion = 0;
+				std::uint64_t DocumentGeneration = 0;
 				std::shared_ptr<const FSemanticWorkspaceSnapshot> Snapshot;
 				bool bDelta = false;
 				bool bTrace = false;
@@ -204,6 +205,11 @@
 				}
 				Job->DocumentRevision = DocumentRevision;
 				Job->DocumentVersion = DocumentRevision->load();
+				if (const auto Gen = DocumentOpenGenerations.find(Document->GetString("uri"));
+				    Gen != DocumentOpenGenerations.end())
+				{
+					Job->DocumentGeneration = Gen->second;
+				}
 				if (QueuedSnapshotRevision == Revision && QueuedSnapshotProject == Job->Project)
 				{
 					Job->Snapshot = QueuedSnapshot.lock();
@@ -376,9 +382,13 @@
 					WriteResponseResult(Job.Id, FJson::Null());
 					return;
 				}
+				const std::string JobUri = Job.Params.Find("textDocument")->GetString("uri");
+				const auto GenIt = DocumentOpenGenerations.find(JobUri);
+				const bool bGenerationMismatch = Job.DocumentGeneration != 0 &&
+				    (GenIt == DocumentOpenGenerations.end() || GenIt->second != Job.DocumentGeneration);
 				bool bStale = (!Job.Project.empty() && (!Project || Job.ProjectRevision != Project->Revision ||
 				    !ProjectCurrent(Project))) || Job.Configuration != SemanticConfiguration.load()
-					|| Job.DocumentVersion != Job.DocumentRevision->load();
+					|| Job.DocumentVersion != Job.DocumentRevision->load() || bGenerationMismatch;
 				if (!bStale && Job.Revision != SemanticRevision.load())
 				{
 					// An unrelated document update must not discard this request. Compare

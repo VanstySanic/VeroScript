@@ -184,4 +184,4 @@ LSP 会话应以 `shutdown` 后跟 `exit` 结束。
 
 [教程](../index.md)
 
-语言: [en-US](../../en-US/toolchain/17-tooling-workflow.md) · [fr-FR](../../fr-FR/toolchain/17-tooling-workflow.md) · [ja-JP](../../ja-JP/toolchain/17-tooling-workflow.md) · [ko-KR](../../ko-KR/toolchain/17-tooling-workflow.md) · [zh-CN](17-tooling-workflow.md) · [zh-TW](../../zh-TW/toolchain/17-tooling-workflow.md)
+语言: [en-US](../../en-US/toolchain/17-tooling-workflow.md) · [de-DE](../../de-DE/toolchain/17-tooling-workflow.md) · [es-ES](../../es-ES/toolchain/17-tooling-workflow.md) · [fr-FR](../../fr-FR/toolchain/17-tooling-workflow.md) · [it-IT](../../it-IT/toolchain/17-tooling-workflow.md) · [ja-JP](../../ja-JP/toolchain/17-tooling-workflow.md) · [ko-KR](../../ko-KR/toolchain/17-tooling-workflow.md) · [pt-BR](../../pt-BR/toolchain/17-tooling-workflow.md) · [ru-RU](../../ru-RU/toolchain/17-tooling-workflow.md) · [zh-CN](17-tooling-workflow.md) · [zh-TW](../../zh-TW/toolchain/17-tooling-workflow.md)

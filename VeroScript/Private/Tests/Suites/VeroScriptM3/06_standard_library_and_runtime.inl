@@ -571,13 +571,13 @@
 		std::ostringstream Output;
 		std::ostringstream Errors;
 		const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
-			"void write(ref int x) { x = 9; }\n"
-			"void main() { const int n = 1; write(ref n); print(n); }\n",
+			"void write(int& x) { x = 9; }\n"
+			"void main() { const int n = 1; write(&n); print(n); }\n",
 			"<test>",
 			Output,
 			Errors,
 			VeroScript::ERunMode::Script);
-		if (!Expect(!Result.bSuccess, "mutable ref of const local should fail"))
+		if (!Expect(!Result.bSuccess, "mutable of& const local should fail"))
 		{
 			return EXIT_FAILURE;
 		}
@@ -587,14 +587,14 @@
 		std::ostringstream Output;
 		std::ostringstream Errors;
 		const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
-			"void write(ref int x) { x = 9; }\n"
-			"void forward(const ref int x) { write(ref x); }\n"
-			"void main() { int n = 1; forward(ref n); print(n); }\n",
+			"void write(int& x) { x = 9; }\n"
+			"void forward(const int& x) { write(&x); }\n"
+			"void main() { int n = 1; forward(&n); print(n); }\n",
 			"<test>",
 			Output,
 			Errors,
 			VeroScript::ERunMode::Script);
-		if (!Expect(!Result.bSuccess, "forwarding const ref to mutable ref should fail"))
+		if (!Expect(!Result.bSuccess, "forwarding to const& mutable should& fail"))
 		{
 			return EXIT_FAILURE;
 		}
@@ -639,18 +639,18 @@
 		return EXIT_FAILURE;
 	}
 
-	// v1.35: ref arg type check + bare generic ctor in typed brace / field defaults
+	// v1.35: arg& type check + bare generic ctor in typed brace / field defaults
 	{
 		std::ostringstream Output;
 		std::ostringstream Errors;
 		const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
-			"void write(ref int x) { x = 9; }\n"
-			"void main() { string s = \"bad\"; write(ref s); print(s); }\n",
+			"void write(int& x) { x = 9; }\n"
+			"void main() { string s = \"bad\"; write(&s); print(s); }\n",
 			"<test>",
 			Output,
 			Errors,
 			VeroScript::ERunMode::Script);
-		if (!Expect(!Result.bSuccess, "ref type mismatch should fail"))
+		if (!Expect(!Result.bSuccess, "type& mismatch should fail"))
 		{
 			return EXIT_FAILURE;
 		}
@@ -820,7 +820,7 @@
 		std::ostringstream Output;
 		std::ostringstream Errors;
 		const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
-			"int main(ref string[] args) { return 0; }\n",
+			"int main(string[]& args) { return 0; }\n",
 			"<invalid-main-ref-args>",
 			Output,
 			Errors,

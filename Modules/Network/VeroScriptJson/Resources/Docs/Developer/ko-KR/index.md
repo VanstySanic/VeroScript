@@ -8,7 +8,7 @@
 
 실행이 허용되면 네이티브 데이터, 정적/동적 등록, 소스 모듈, 바이너리 라이브러리를 따로 검증합니다. VEROSCRIPT_JSON_SCHEMA_CORPUS는 고정 suite와 format, 미지 format은 주석 모드입니다. VEROSCRIPT_JSON_NORMALIZATION_CORPUS는 Unicode 17 NormalizationTest.txt, VEROSCRIPT_JSON_CORPUS는 JSONTestSuite입니다. 자료는 Resources/Tools/Tests의 명시적 도구로만 가져오며 보통 빌드는 다운로드하지 않습니다. 실제 입력/소스/도구 식별자와 결과를 기록하고 과거 통과 수로 현재 호스트, JIT/AOT, 모바일, 브라우저를 인증하지 않습니다.
 
-여섯 json.json, 안정 ID/인수와 share/VeroScriptJson/Resources/Localization 배치를 유지합니다. json profile은 누적 중첩 대신 기존 항목을 대체합니다. 고정 입력으로 Resources/Tools/Unicode/generate_schema_unicode.py를 써서 표를 갱신하고 Python을 제품 런타임 종속성으로 만들지 않습니다. 원문 고지와 소스 목록을 보존합니다.
+등록된 언어의 json.json, 안정 ID/인수와 share/VeroScriptJson/Resources/Localization 배치를 유지합니다. json profile은 누적 중첩 대신 기존 항목을 대체합니다. 고정 입력으로 Resources/Tools/Unicode/generate_schema_unicode.py를 써서 표를 갱신하고 Python을 제품 런타임 종속성으로 만들지 않습니다. 원문 고지와 소스 목록을 보존합니다.
 
 ```sh
 cmake -S Modules/Network/VeroScriptJson -B build/json -DCMAKE_BUILD_TYPE=Release

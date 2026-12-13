@@ -215,4 +215,4 @@ DAP 변수 검사는 Core의 정확한 함수 식별자, PC 범위 지역 슬롯
 
 [사용자 문서](index.md) · [VeroScript](../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../en-US/debugging.md) · [fr-FR](../fr-FR/debugging.md) · [ja-JP](../ja-JP/debugging.md) · [ko-KR](debugging.md) · [zh-CN](../zh-CN/debugging.md) · [zh-TW](../zh-TW/debugging.md)
+언어: [en-US](../en-US/debugging.md) · [de-DE](../de-DE/debugging.md) · [es-ES](../es-ES/debugging.md) · [fr-FR](../fr-FR/debugging.md) · [it-IT](../it-IT/debugging.md) · [ja-JP](../ja-JP/debugging.md) · [ko-KR](debugging.md) · [pt-BR](../pt-BR/debugging.md) · [ru-RU](../ru-RU/debugging.md) · [zh-CN](../zh-CN/debugging.md) · [zh-TW](../zh-TW/debugging.md)

@@ -287,7 +287,7 @@ call의 명시적 인자에 적용됩니다.
 
 일반 호스트 인스턴스 메서드, 정적 메서드 및 네이티브 자유 함수는 정규화된 매개변수 형식과 참조 한정자에 따른 오버로드를 지원합니다. 중복 매개변수 서명과 반환 형식만 다른 선언은 등록 시 거부합니다. 호출은 인수 형식, 숫자 변환 및 variant 대체 규칙으로 선택하고 동률은 모호성 진단을 생성합니다. 명명된 호스트 멤버는 서명에서 안정적인 네이티브 식별자를 생성합니다. 생성자와 연산자의 기존 규약은 유지합니다. 이름만 사용하는 `FindFunction` 은 오버로드 집합에 null 을 반환합니다. `GetFunctions()` 로 각 선언과 개별 문서를 열거할 수 있습니다. 바인딩 카탈로그 내보내기와 가져오기는 모든 오버로드를 보존합니다. 기존 단일 서명 등록 API 는 계속 사용할 수 있습니다.
 
-`ref` 를 생략하면 기존 네이티브 값 입력/핸들 동작을 유지하며 호출자 저장소 교체에는 명시적 `ref` 가 필요합니다. 일반 인수에는 사용 가능한 값 서명을 우선합니다. 명시적 참조는 저장 형식과 쓰기 가능 여부를 검사하고 `const ref` 는 const 변수를 받을 수 있습니다. 컴파일 확장은 모든 오버로드를 보존합니다. VM, Mixed, JIT 및 Core AOT 는 코어 선택을 공유합니다. 독립 C++ 소스 내보내기는 별도의 C 연결 브리지 규약을 유지하며 지원하지 않는 명명된 호스트 오버로드에는 Core AOT 사용을 안내합니다.
+일반 호출은 참조 매개변수를 자동으로 바인딩하며, 오버로드 중의성을 해소하거나 참조 매개변수를 명시적으로 요구할 때는 `&` 표식을 사용할 수 있습니다. 참조 바인딩은 저장 형식과 쓰기 가능 여부를 검사하고 `const T&`는 `const` 변수를 받을 수 있습니다. 컴파일 확장은 모든 오버로드를 보존합니다. VM, Mixed, JIT 및 Core AOT 는 코어 선택을 공유합니다. 독립 C++ 소스 내보내기는 별도의 C 연결 브리지 규약을 유지하며 지원하지 않는 명명된 호스트 오버로드에는 Core AOT 사용을 안내합니다.
 
 ## 네이티브 콜백 메타데이터
 
@@ -299,4 +299,4 @@ IScriptCallInvoker::GetActiveModule()은 현재 네이티브 콜백 동안만 �
 
 [사용자 문서](index.md) · [VeroScript](../../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../en-US/bindings.md) · [fr-FR](../fr-FR/bindings.md) · [ja-JP](../ja-JP/bindings.md) · [ko-KR](bindings.md) · [zh-CN](../zh-CN/bindings.md) · [zh-TW](../zh-TW/bindings.md)
+언어: [en-US](../en-US/bindings.md) · [de-DE](../de-DE/bindings.md) · [es-ES](../es-ES/bindings.md) · [fr-FR](../fr-FR/bindings.md) · [it-IT](../it-IT/bindings.md) · [ja-JP](../ja-JP/bindings.md) · [ko-KR](bindings.md) · [pt-BR](../pt-BR/bindings.md) · [ru-RU](../ru-RU/bindings.md) · [zh-CN](../zh-CN/bindings.md) · [zh-TW](../zh-TW/bindings.md)

@@ -9,7 +9,7 @@ Appelez `ProbeRuntime()` pour consulter `FRuntimeDiagnostics` (présence du SDK,
 ## SDK et intégration
 
 ```cmake
-find_package(VeroScriptMediaGStreamer 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptMediaGStreamer 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::MediaGStreamer)
 ```
 
@@ -28,4 +28,4 @@ Prend en charge Windows (MSVC `x86_64` / `arm64` / `x86` via `VEROSCRIPT_GSTREAM
 
 [VeroScript](../../../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

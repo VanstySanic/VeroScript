@@ -639,7 +639,9 @@
 				    "unsigned int",
 				    "unsigned long",
 				};
-				if (Scalars.find(Base) != Scalars.end() || TypeNames.find(Base) != TypeNames.end())
+				if (Scalars.find(Base) != Scalars.end() || TypeNames.find(Base) != TypeNames.end()
+				    || (bHasStandardEvents && (Base == "std.delegate" || Base == "std::delegate"
+				        || Base == "std.multicast_delegate" || Base == "std::multicast_delegate")))
 				{
 					return true;
 				}
@@ -653,7 +655,7 @@
 				{
 					Expected = 1;
 				}
-				else if (Base == "map" || Base == "ordered_map" || Base == "pair")
+				else if (Base == "map" || Base == "ordered_map" || Base == "pair" || Base == "std.pair" || Base == "std::pair")
 				{
 					Expected = 2;
 				}

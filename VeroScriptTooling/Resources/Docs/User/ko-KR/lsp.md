@@ -44,7 +44,7 @@ client가 `workspace/didChangeWatchedFiles`의 dynamic registration을 advertise
 
 설치된 GUI의 분석이 활성화된 프로젝트에서는 문서 진단이 백그라운드에서 실행됩니다. 준비 결과가 검증되면 최근 문서 사이를 전환할 때 의미 토큰, 정의 이동, 호버, 완성 및 시그니처 도움말에 이를 재사용할 수 있습니다. 문서, 입력 또는 패키지 환경이 바뀌면 해당 결과가 무효화되어 다시 분석할 수 있습니다.
 
-대규모 프로젝트에서는 초기 분석이나 큰 편집 이후 기본 시맨틱 토큰 예산을 초과할 수 있으며, 시간 초과(`-32001`) 시 현재 문서 버전의 백그라운드 분석이 완료된 뒤 다시 요청하면 됩니다. 이름 바꾸기(`textDocument/rename`)는 변경 후 의미 바인딩과 충돌을 검증합니다(`TOOL-01`). 편집은 버전 지정 `documentChanges`를 사용하며 만료된 `codeAction/resolve`나 디스크 변경 대상을 안전하게 거부합니다(`TOOL-03`). `maxWorkspaceFiles`는 닫힌 디스크 파일만 집계합니다(`TOOL-04`).
+대규모 프로젝트에서는 초기 분석이나 큰 편집 이후 기본 시맨틱 토큰 예산을 초과할 수 있으며, 시간 초과(`-32001`) 시 현재 문서 버전의 백그라운드 분석이 완료된 뒤 다시 요청하면 됩니다. 같은 버전의 요청은 엄격한 세대 격리와 함께 정확한 의미 스냅샷을 공유하므로 취소되거나 대체된 작업이 오래된 결과를 노출하지 않습니다(`TOOL-01`). 이름 바꾸기(`textDocument/rename`)는 변경 후 의미 바인딩을 검증하고 충돌하는 이름 바꾸기를 거부하며, 가상 메서드 재정의 간선을 보존하여 이름 바꾸기가 기존 재정의를 깨뜨리거나 의도치 않게 새 재정의 디스패치를 도입하지 않도록 합니다(`TOOL-03`). 편집은 버전 지정 `documentChanges`를 사용하며 만료된 `codeAction/resolve`나 디스크 변경 대상을 안전하게 거부합니다. `maxWorkspaceFiles`는 닫힌 디스크 파일만 집계하며 열려 있는 에디터 버퍼에는 불이익을 주지 않습니다.
 
 같은 URI를 닫았다 다시 열면 새 문서 수명 주기가 시작됩니다. 버전 번호가 다시 시작해도 이전 시맨틱 토큰 결과 ID는 삭제합니다. 이전 ID를 보낸 delta 요청에는 전체 토큰 데이터를 반환하므로 이후에는 새 `resultId`를 사용하세요.
 
@@ -242,7 +242,8 @@ workspace root를 정합니다. 열린 buffer는 항상 우선하며,
   language/type word, directive head, macro name도 분류합니다. 겹치는 LSP span 없이 모든
   유효 physical line을 다루며, 불완전한 입력에서 declaration analysis가 복구되는 동안에도
   계속 사용할 수 있습니다.
-- range formatting은 안전하게 전체 물리 줄로 확장하고 외부 block indent를 유지합니다.
+- 멤버 완성과 탐색은 엄격한 `.` / `::` 규칙을 따릅니다. `obj.`은 인스턴스 멤버와 인스턴스로 접근 가능한 정적 멤버를 제안하고, `Type::`는 정적 멤버, 중첩 타입, 열거형 값, 적격한 한정 메서드를 제안하며, `obj.Ancestor::`는 직접 호출 가능한 조상 인스턴스 메서드를, `Super::`는 접근 가능한 직계 부모 필드와 메서드를 제안합니다. 완성, 호버, 시그니처 도움말, 개요, 정의, 참조, 이름 바꾸기는 `concept` 선언, `template<Concept T>` 단축 구문, 후행 `requires (...)` 절, 2단계 `const` 참조 시그니처(`T&`, `T const&`, `const T&`, `const T const&`)도 인식합니다.
+- range formatting은 안전하게 전체 물리 줄로 확장하고 외부 block indent를 유지합니다. 서식 지정은 `#` 문자열화에 참여하는 매크로 인수의 원래 토큰 공백을 보존합니다(`TOOL-02`).
   문서 전체, 범위, 입력 중 서식 지정은 `insertSpaces` 설정을 따릅니다. `false`이면 들여쓰기 단계마다
   tab 하나를 출력하고, `true`이면 단계마다 `tabSize`개의 공백을 출력합니다(최대 16, 없거나 잘못된 값이면 4).
 - code action은 `context.only`가 제외하지 않는 한 `source.formatDocument`를 반환합니다.
@@ -308,4 +309,4 @@ text가 아니라 message ID/code를 logic 경계로 사용해야 합니다. 누
 
 [사용자 문서](index.md) · [VeroScript](../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../en-US/lsp.md) · [fr-FR](../fr-FR/lsp.md) · [ja-JP](../ja-JP/lsp.md) · [ko-KR](lsp.md) · [zh-CN](../zh-CN/lsp.md) · [zh-TW](../zh-TW/lsp.md)
+언어: [en-US](../en-US/lsp.md) · [de-DE](../de-DE/lsp.md) · [es-ES](../es-ES/lsp.md) · [fr-FR](../fr-FR/lsp.md) · [it-IT](../it-IT/lsp.md) · [ja-JP](../ja-JP/lsp.md) · [ko-KR](lsp.md) · [pt-BR](../pt-BR/lsp.md) · [ru-RU](../ru-RU/lsp.md) · [zh-CN](../zh-CN/lsp.md) · [zh-TW](../zh-TW/lsp.md)

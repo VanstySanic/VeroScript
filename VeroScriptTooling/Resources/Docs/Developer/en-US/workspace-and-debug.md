@@ -449,4 +449,4 @@ Import organization removes only complete duplicate global import declarations i
 
 [Developer documentation](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/en-US/index.md)
 
-Language: [en-US](workspace-and-debug.md) · [fr-FR](../fr-FR/workspace-and-debug.md) · [ja-JP](../ja-JP/workspace-and-debug.md) · [ko-KR](../ko-KR/workspace-and-debug.md) · [zh-CN](../zh-CN/workspace-and-debug.md) · [zh-TW](../zh-TW/workspace-and-debug.md)
+Language: [en-US](workspace-and-debug.md) · [de-DE](../de-DE/workspace-and-debug.md) · [es-ES](../es-ES/workspace-and-debug.md) · [fr-FR](../fr-FR/workspace-and-debug.md) · [it-IT](../it-IT/workspace-and-debug.md) · [ja-JP](../ja-JP/workspace-and-debug.md) · [ko-KR](../ko-KR/workspace-and-debug.md) · [pt-BR](../pt-BR/workspace-and-debug.md) · [ru-RU](../ru-RU/workspace-and-debug.md) · [zh-CN](../zh-CN/workspace-and-debug.md) · [zh-TW](../zh-TW/workspace-and-debug.md)

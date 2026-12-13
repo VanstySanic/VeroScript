@@ -113,7 +113,6 @@ namespace VeroScript
 			"this",
 			"const",
 			"constexpr",
-			"ref",
 			"static",
 			"explicit",
 			"public",

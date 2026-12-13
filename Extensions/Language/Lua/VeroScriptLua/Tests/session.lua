@@ -90,8 +90,8 @@ do
 	assert(exits:load_source([[
 		class ExitMethod { public: int stop() { exit(0); return 4; } };
 		class ExitConstructor { public: ExitConstructor() { exit(25); } };
-		int stop(ref int value) { value = 99; exit(23); return value; }
-		int update(ref int value) { value += 5; return value; }
+		int stop(int& value) { value = 99; exit(23); return value; }
+		int update(int& value) { value += 5; return value; }
 		function()->int closure() { return []() -> int { exit(-26); return 0; }; }
 		int main() { exit(27); return 1; }
 	]], "lua-exit.vs").success)
@@ -173,15 +173,15 @@ do
 		return result
 	end)
 	assert(nested:load_source([[
-		int ReturnZero(ref int value) { value = 91; return 0; }
-		int ExitZero(ref int value) { value = 91; exit(0); return 0; }
-		int ExitThirteen(ref int value) { value = 91; exit(13); return 0; }
-		int FailNested(ref int value) { value = 91; assert(value == 0); return 0; }
+		int ReturnZero(int& value) { value = 91; return 0; }
+		int ExitZero(int& value) { value = 91; exit(0); return 0; }
+		int ExitThirteen(int& value) { value = 91; exit(13); return 0; }
+		int FailNested(int& value) { value = 91; assert(value == 0); return 0; }
 		int MustNotRun() { exit(99); return 0; }
-		int HostReturn() { function(ref int)->int f = ReturnZero; return host_nested(f); }
-		int HostExitZero() { function(ref int)->int f = ExitZero; return host_nested(f); }
-		int HostExitThirteen() { function(ref int)->int f = ExitThirteen; return host_nested(f); }
-		int HostFail() { function(ref int)->int f = FailNested; return host_nested(f); }
+		int HostReturn() { function(int&)->int f = ReturnZero; return host_nested(f); }
+		int HostExitZero() { function(int&)->int f = ExitZero; return host_nested(f); }
+		int HostExitThirteen() { function(int&)->int f = ExitThirteen; return host_nested(f); }
+		int HostFail() { function(int&)->int f = FailNested; return host_nested(f); }
 		int main() { return HostExitThirteen(); }
 	]], "lua-nested-exit.vs").success)
 	for _, mode in ipairs({ false, true }) do

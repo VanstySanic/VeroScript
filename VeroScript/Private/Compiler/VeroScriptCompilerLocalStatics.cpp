@@ -306,6 +306,7 @@ namespace VeroScript
 				{
 					const auto& Value = static_cast<const FMethodCallExpr&>(Expression);
 					Add(Value.Method);
+					Number(static_cast<std::size_t>(Value.Separator));
 					Names(Value.TypeArgs);
 					Number(Value.Arguments.size());
 					break;
@@ -314,6 +315,7 @@ namespace VeroScript
 				{
 					const auto& Value = static_cast<const FMemberAccessExpr&>(Expression);
 					Add(Value.Member);
+					Number(static_cast<std::size_t>(Value.Separator));
 					Names(Value.TypeArgs);
 					break;
 				}

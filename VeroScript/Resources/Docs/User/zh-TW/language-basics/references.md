@@ -4,7 +4,7 @@
 
 ## 引用參數
 
-建議使用帶尾隨 `&` 的寫法宣告引用參數：
+使用尾隨 `&` 宣告引用參數。呼叫端通常直接傳入實參而無須前綴；當所選形參為參考時，編譯器會自動繫結參考：
 
 ```VeroScript
 void increment(int& value)
@@ -15,33 +15,25 @@ void increment(int& value)
 int main()
 {
 	int value = 1;
-	increment(&value);
+	increment(value);
 	print(value);
 	return 0;
 }
 ```
 
-`ref T` 和 `const ref T` 是等價的關鍵字式寫法：
+### 明確 `&x` 消歧
 
-```VeroScript
-void reset(ref int value)
-{
-	value = 0;
-}
+可以在呼叫點寫出 `&expression`，明確要求該實參必須繫結至參考形參：
 
-int main()
-{
-	int value = 1;
-	reset(ref value);
-	return 0;
-}
-```
+- `&x` 會拒絕傳值形參以及沒有底層儲存位置的暫時值。
+- 當同時存在傳值多載 `f(T)` 與參考多載 `f(T&)` 時，`f(&x)` 會無歧義地選擇參考多載。
+- 當 `f(x)` 與 `f(&x)` 解析至同一宣告時，兩者繫結至同一個底層槽位並選擇相同的範本具現化。
 
-兩種宣告風格必須與對應的呼叫標記相符：`T&` 使用 `&expression`，`ref T` 使用 `ref expression`。引用實參必須是可定位的儲存位置，例如變數、陣列元素、映射元素或物件欄位。
+由於一般呼叫（例如 `increment(value)`）會自動繫結 `int&`，呼叫端應注意接收 `T&` 的函式可能會寫回呼叫端變數。當多載集同時包含 `f(int&)` 與 `f(double)` 時，傳入 `int` 變數 `f(a)` 會優先選擇精確匹配的 `int&`，而非向 `double` 的數值轉換；若需強制呼叫傳值多載且不修改 `a`，請寫作 `f(cast<double>(a))`。
 
-## 唯讀引用
+## 唯讀引用與兩層 `const`
 
-只讀參考可以使用 `const T&` 或 `const ref T`。它可以讀取目標，但不能透過該別名修改目標：
+對於純量、結構體等值型別，`const T&`（以及 `T const&`）表示唯讀參考。它可以繫結至 `const` 變數、可變變數或暫時值／轉換後的值（此時會建立一個呼叫作用域的暫時槽位）：
 
 ```VeroScript
 int read_value(const int& value)
@@ -52,12 +44,36 @@ int read_value(const int& value)
 int main()
 {
 	const int value = 42;
-	print(read_value(&value));
+	print(read_value(value));
+	print(read_value(10 + 5));
 	return 0;
 }
 ```
 
-可變引用不能綁定到只讀物件或只讀引用回傳值。如果函式只需要讀取對象，應優先使用唯讀參考。
+對於類別控制代碼（`class C`），`const` 獨立作用於目標物件與控制代碼槽位：
+
+| 形參型別 | 可修改物件欄位？ | 可重新繫結呼叫端控制代碼槽位？ |
+| --- | --- | --- |
+| `C&` | 可以 | 可以 |
+| `C const&` | 可以 | 不可以 |
+| `const C&` | 不可以 | 可以 |
+| `const C const&` | 不可以 | 不可以 |
+
+將可變控制代碼 `C` 傳入 `const C const&` 時，編譯器會先將該控制代碼一次性轉換為呼叫作用域的唯讀暫時槽位，而非直接借用呼叫端的可變控制代碼槽位（與區域 `const C const&` 初始化語意一致）。透過其他可變控制代碼對原物件的修改依然可見，但在呼叫期間重新繫結呼叫端的原 `C` 變數不會重定向該形參。傳入 `const C` 變數時則直接借用原槽位。
+
+可變引用不能綁定到唯讀物件或唯讀引用回傳值。如果函式只需要讀取對象，應優先使用 `const T&`（或 `const C const&`）。
+
+### 自 0.6.1 `ref` 語法移轉
+
+0.7.1 已移除 `ref` 關鍵字與 `ref x` 呼叫標記，請依下表更新宣告與呼叫：
+
+| 0.6.1 語法 | 0.7.1 替代寫法 | 說明 |
+| --- | --- | --- |
+| `ref T`（值型別或類別） | `T&` | 可變槽位參考。 |
+| `const ref T`（純量 / 結構體） | `const T&` | 唯讀值參考。 |
+| `const ref C`（類別控制代碼） | `C const&` | **注意**：在 0.6.1 中 `const ref C` 固定控制代碼槽位但保持 `C` 物件可變；僅當希望物件與槽位皆唯讀時才使用 `const C const&`。 |
+| `f(ref x)` | `f(x)` 或 `f(&x)` | 預設使用自動繫結 `f(x)`；需要明確消歧時使用 `f(&x)`。 |
+| `catch (ref E e)` | `catch (E& e)` | 參考例外繫結。 |
 
 ## 局部引用別名
 
@@ -119,8 +135,8 @@ void bump(int& value)
 	value += 1;
 }
 
-bump(&values[0]);
-bump(&counts["total"]);
+bump(values[0]);
+bump(counts["total"]);
 ```
 
 元素引用不會複製元素，函式傳回後透過引用產生的修改仍然保留在原始容器中。嵌套欄位和容器元素也可以形成引用路徑，但路徑中的每一層物件都必須仍然有效。
@@ -164,7 +180,7 @@ int main()
 
 ## 引用與函式類型
 
-引用方向是函式類型的一部分。函式值和 Lambda 的參數類型可以使用 `int&` 或 `const int&`，呼叫時仍必須傳入 `&` 的實參：
+引用方向是函式類型的一部分。函式值和 Lambda 的參數類型可以使用 `int&` 或 `const int&`；呼叫會自動繫結參考實參（也可使用明確 `&value` 進行消歧）：
 
 ```VeroScript
 void add_one(int& value)
@@ -176,17 +192,22 @@ int main()
 {
 	function(int&) -> void mutate = add_one;
 	int value = 3;
-	mutate(&value);
+	mutate(value);
 	print(value);
 	return 0;
 }
 ```
 
+## 帶參考的重載排序
+
+存在多個可行重載時，編譯器使用 Pareto 支配規則逐參數比較：若某候選在所有參數上均不差於對方，且至少在一個參數上嚴格更優，則該候選勝出。對於可變左值的精確類型匹配，`T&` 優於 `const T&`，且兩者皆優於隱式數值轉換。相同精確類型的傳值 `f(T)` 與參考 `f(T&)` 在 `f(x)` 處存在歧義，可透過 `f(&x)`（選擇 `T&`）或明確值轉換／暫時值消歧。
+
 ## 限制和生命週期
 
 - 可寫入參考參數不能宣告預設值；唯讀參考參數可使用支援的常值預設值，綁定呼叫端保存的暫存值。參考參數不能是可變參數。
 - 引用不擁有對象，不進行指針運算，也不會自動延長一般對象的生命週期。
-- `ref`、`const ref`、`T&` 和 `const T&` 會影響函式類型、重載和綁定檢查。
+- `T&`、`T const&`、`const T&` 和 `const T const&` 會影響函式類型、重載和綁定檢查。
+- 繫結至唯讀參考的暫時值存活至整個外層呼叫結束；傳回或擷取對暫時值的參考會被拒絕。
 - 普通引用必須在目標儲存位置有效期間使用。
 - Lambda 的引用擷取使用受管理的共享引用單元，可以安全地讓閉包離開定義它的函式；具體規則見[Lambda 和函式值](lambdas.md)。
 
@@ -200,4 +221,4 @@ int main()
 
 [使用者文件](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../../en-US/language-basics/references.md) · [fr-FR](../../fr-FR/language-basics/references.md) · [ja-JP](../../ja-JP/language-basics/references.md) · [ko-KR](../../ko-KR/language-basics/references.md) · [zh-CN](../../zh-CN/language-basics/references.md) · [zh-TW](references.md)
+語言: [en-US](../../en-US/language-basics/references.md) · [de-DE](../../de-DE/language-basics/references.md) · [es-ES](../../es-ES/language-basics/references.md) · [fr-FR](../../fr-FR/language-basics/references.md) · [it-IT](../../it-IT/language-basics/references.md) · [ja-JP](../../ja-JP/language-basics/references.md) · [ko-KR](../../ko-KR/language-basics/references.md) · [pt-BR](../../pt-BR/language-basics/references.md) · [ru-RU](../../ru-RU/language-basics/references.md) · [zh-CN](../../zh-CN/language-basics/references.md) · [zh-TW](references.md)

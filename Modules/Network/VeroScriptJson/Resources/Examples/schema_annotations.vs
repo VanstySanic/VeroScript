@@ -19,7 +19,7 @@ int main()
 	if (report.annotation_count() != 0 || report.truncated()) return 5;
 	options.set_max_annotations(0);
 	VS::Json::error error = VS::Json::error();
-	if (!VS::Json::try_validate_schema_with_options(schema, VS::Json::from_int(3), options, ref report, ref error)) return 6;
+	if (!VS::Json::try_validate_schema_with_options(schema, VS::Json::from_int(3), options, &report, &error)) return 6;
 	if (!report.valid() || !report.annotations_truncated() || !report.truncated()) return 7;
 	report = schema.validate(VS::Json::from_string("bad"));
 	if (report.valid() || report.annotation_count() != 0 || report.size() != 1) return 8;

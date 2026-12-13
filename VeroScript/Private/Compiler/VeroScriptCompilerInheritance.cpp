@@ -742,17 +742,19 @@ namespace VeroScript
 				return false;
 			}
 			const std::size_t ParamIndex = bHostStatic ? ArgumentIndex : ArgumentIndex + 1;
-			if (Arguments[ArgumentIndex]->Kind == EExprKind::Ref && !NativeParamFlagIsRef(NativeParamFlagAt(HostNative, ParamIndex)))
+			const auto Flag = NativeParamFlagAt(HostNative, ParamIndex);
+			const bool bNativeParamIsRef = NativeParamFlagIsRef(Flag);
+			if (Arguments[ArgumentIndex]->Kind == EExprKind::Ref && !bNativeParamIsRef)
 			{
 				ReportErrorId("diag.native_does_not_accept_ref_arguments", Location);
 				return false;
 			}
 			const std::string ParamTypeName = ResolveNativeParamTypeName(HostNative, ParamIndex);
-			if (Arguments[ArgumentIndex]->Kind == EExprKind::Ref)
+			if (bNativeParamIsRef)
 			{
-				const auto Flag = NativeParamFlagAt(HostNative, ParamIndex);
 				if (!CompileOperatorArgument(Emitter, *Arguments[ArgumentIndex],
-				        ((Flag & NativeParamFlagConstRef) ? "const ref " : "ref ") + ParamTypeName, Location))
+				        ((Flag & NativeParamFlagConstRef) ? "const ref " : "ref ") + ParamTypeName, Location,
+				        ParamIndex < HostNative.ParamTypes.size() && HostNative.ParamTypes[ParamIndex] == ENativeType::HostObject))
 				{
 					return false;
 				}
@@ -902,23 +904,7 @@ namespace VeroScript
 		ArgTypeNames.reserve(MethodArguments.size());
 		for (const FExpr* ArgExpr : MethodArguments)
 		{
-			if (!ArgExpr)
-			{
-				ArgTypeNames.emplace_back();
-				continue;
-			}
-			const bool bArgIsRef = ArgExpr->Kind == EExprKind::Ref;
-			const FExpr& Arg = UnwrapRefOperand(*ArgExpr);
-			std::string ArgType;
-			if (!TryResolveExprTypeName(Arg, ArgType))
-			{
-				ArgType.clear();
-			}
-			else if (bArgIsRef && !ArgType.empty())
-			{
-				ArgType = EncodeRefCallArgType(Arg, std::move(ArgType));
-			}
-			ArgTypeNames.push_back(std::move(ArgType));
+			ArgTypeNames.push_back(ArgExpr ? EncodeOperatorArgType(*ArgExpr) : std::string{});
 		}
 
 		std::string BaseOwnerLinkage;
@@ -1121,6 +1107,444 @@ namespace VeroScript
 		}
 		ReportError("unknown base method: " + MethodCall.Method, MethodCall.Location);
 		return false;
+	}
+
+	bool VeroScriptCompiler::TryExtractExplicitReceiverAncestorCall(
+	    const FMethodCallExpr& MethodCall,
+	    FQualifiedAncestorCallInfo& OutInfo,
+	    const bool bEmitDiagnostics)
+	{
+		OutInfo = {};
+		if (MethodCall.Separator != EMemberAccessSeparator::Scope || !MethodCall.Object)
+		{
+			return false;
+		}
+		std::vector<const FMemberAccessExpr*> ScopeSegments;
+		const FExpr* Cursor = MethodCall.Object.get();
+		while (Cursor && Cursor->Kind == EExprKind::MemberAccess)
+		{
+			const auto& Access = static_cast<const FMemberAccessExpr&>(*Cursor);
+			if (Access.Separator == EMemberAccessSeparator::Dot)
+			{
+				break;
+			}
+			ScopeSegments.push_back(&Access);
+			Cursor = Access.Object.get();
+		}
+		if (!Cursor || Cursor->Kind != EExprKind::MemberAccess)
+		{
+			return false;
+		}
+		const auto& DotNode = static_cast<const FMemberAccessExpr&>(*Cursor);
+		if (DotNode.Separator != EMemberAccessSeparator::Dot || !DotNode.Object)
+		{
+			return false;
+		}
+
+		const auto FormatSegment = [](const FMemberAccessExpr& Seg) -> std::string
+		{
+			std::string Result = Seg.Member;
+			if (Seg.bExplicitTemplateArguments || !Seg.TypeArgs.empty())
+			{
+				Result.push_back('<');
+				for (std::size_t Index = 0; Index < Seg.TypeArgs.size(); ++Index)
+				{
+					if (Index > 0) Result.push_back(',');
+					Result += Seg.TypeArgs[Index];
+				}
+				Result.push_back('>');
+			}
+			return Result;
+		};
+
+		std::string RawQualifier = FormatSegment(DotNode);
+		for (auto It = ScopeSegments.rbegin(); It != ScopeSegments.rend(); ++It)
+		{
+			RawQualifier.push_back('.');
+			RawQualifier += FormatSegment(**It);
+		}
+		const std::string CanonicalQualifier = CanonicalTypeNameForCoercion(
+		    QualifyTypeName(SubstituteTypeName(RawQualifier), CurrentModulePath));
+
+		std::string GenericBase;
+		std::vector<std::string> GenericArgs;
+		const bool bQualifierIsType = !CanonicalQualifier.empty() &&
+		    (FindGenericTypeMarker(CanonicalQualifier) != std::string::npos ||
+		        SplitUserGenericTypeApp(CanonicalQualifier, GenericBase, GenericArgs) ||
+		        IsTypeNameWithoutValueBinding(CanonicalQualifier) ||
+		        IsInterfaceTypeName(CanonicalQualifier));
+
+		std::string ReceiverType;
+		const bool bHasReceiverType = TryResolveExprTypeName(*DotNode.Object, ReceiverType);
+		std::string UnconstReceiver;
+		bool bFirstSegmentIsField = false;
+		if (bHasReceiverType && !ReceiverType.empty())
+		{
+			UnconstReceiver.assign(Runtime::StripAllConstQualifiers(ReceiverType));
+			std::string UnusedFieldType;
+			bFirstSegmentIsField = FindFieldTypeOnOwnerType(UnconstReceiver, DotNode.Member, UnusedFieldType);
+		}
+
+		if (bFirstSegmentIsField)
+		{
+			if (bQualifierIsType && ScopeSegments.empty() && !UnconstReceiver.empty() &&
+			    IsSubtypeOf(UnconstReceiver, CanonicalQualifier))
+			{
+				if (bEmitDiagnostics)
+				{
+					ReportError(
+					    "ambiguous '::' after field '" + DotNode.Member +
+					        "' which also names an ancestor type; use '.' for field access or an unshadowed type alias for ancestor method call",
+					    MethodCall.SeparatorLocation.Line > 0 ? MethodCall.SeparatorLocation : MethodCall.Location);
+				}
+				return true;
+			}
+			// Only a field (not an ancestor type) — let normal value separator check reject '::'.
+			return false;
+		}
+
+		if (!bQualifierIsType)
+		{
+			return false;
+		}
+
+		OutInfo.ExplicitReceiver = DotNode.Object.get();
+		OutInfo.QualifierTypeName = CanonicalQualifier;
+		OutInfo.FirstSegmentName = DotNode.Member;
+		OutInfo.QualifierLocation = DotNode.Location;
+		OutInfo.bHasExplicitReceiver = true;
+		return true;
+	}
+
+	bool VeroScriptCompiler::ResolveQualifiedAncestorMethod(
+	    const FQualifiedAncestorCallInfo& Info,
+	    const FMethodCallExpr& MethodCall,
+	    const std::vector<std::string>& ArgTypeNames,
+	    std::string& OutReceiverStaticType,
+	    bool& OutReceiverIsConst,
+	    std::string& OutResolvedOwnerLinkage,
+	    const FMethodDecl*& OutMethod,
+	    const bool bEmitDiagnostics)
+	{
+		OutReceiverStaticType.clear();
+		OutReceiverIsConst = false;
+		OutResolvedOwnerLinkage.clear();
+		OutMethod = nullptr;
+
+		if (Info.bHasExplicitReceiver)
+		{
+			std::string RawReceiverType;
+			if (!Info.ExplicitReceiver || !TryResolveExprTypeName(*Info.ExplicitReceiver, RawReceiverType) || RawReceiverType.empty())
+			{
+				if (bEmitDiagnostics)
+				{
+					ReportError("could not resolve receiver type for qualified method call", MethodCall.Location);
+				}
+				return false;
+			}
+			const bool bOwnerObjectConst = Runtime::HasLeadingConstQualifier(RawReceiverType);
+			OutReceiverStaticType.assign(Runtime::StripAllConstQualifiers(RawReceiverType));
+			const bool bOwnerIsObjectHandle = IsObjectHandleType(OutReceiverStaticType, CurrentModulePath);
+			OutReceiverIsConst = bOwnerIsObjectHandle
+			    ? bOwnerObjectConst
+			    : IsConstAssignTarget(*Info.ExplicitReceiver);
+		}
+		else
+		{
+			if (!Module || !CurrentFunction || !CurrentFunction->bIsMethod ||
+			    CurrentFunction->OwnerTypeIndex >= Module->Types.size())
+			{
+				if (bEmitDiagnostics)
+				{
+					ReportError(
+					    "cannot call non-static method '" + MethodCall.Method + "' without an instance",
+					    MethodCall.Location);
+				}
+				return false;
+			}
+			OutReceiverStaticType = Module->Types[CurrentFunction->OwnerTypeIndex].Name;
+			OutReceiverIsConst = CurrentFunction->bIsConstMethod;
+		}
+
+		std::string QualifierLinkage = ResolveTypeLinkageName(Info.QualifierTypeName, CurrentModulePath);
+		if (QualifierLinkage.empty())
+		{
+			QualifierLinkage = Info.QualifierTypeName;
+		}
+		if (FindGenericTypeMarker(Info.QualifierTypeName) != std::string::npos)
+		{
+			QualifierLinkage = Info.QualifierTypeName;
+		}
+
+		if (!IsSubtypeOf(OutReceiverStaticType, QualifierLinkage))
+		{
+			if (bEmitDiagnostics)
+			{
+				ReportError(
+				    "type '" + DisplayTypeName(QualifierLinkage) + "' is not an ancestor of '" +
+				        DisplayTypeName(OutReceiverStaticType) + "'",
+				    Info.QualifierLocation.Line > 0 ? Info.QualifierLocation : MethodCall.Location);
+			}
+			return false;
+		}
+
+		if (!ResolveMethodForCall(
+		        QualifierLinkage,
+		        MethodCall.Method,
+		        ArgTypeNames,
+		        OutResolvedOwnerLinkage,
+		        OutMethod,
+		        MethodCall.Location,
+		        true,
+		        bEmitDiagnostics,
+		        nullptr,
+		        OutReceiverIsConst,
+		        (MethodCall.bExplicitTemplateArguments || !MethodCall.TypeArgs.empty()) ? &MethodCall.TypeArgs : nullptr) ||
+		    !OutMethod)
+		{
+			return false;
+		}
+		if (OutResolvedOwnerLinkage.empty())
+		{
+			OutResolvedOwnerLinkage = QualifierLinkage;
+		}
+		return true;
+	}
+
+	bool VeroScriptCompiler::CompileQualifiedAncestorMethodCall(
+	    const FQualifiedAncestorCallInfo& Info,
+	    const FMethodCallExpr& MethodCall,
+	    FEmitter& Emitter)
+	{
+		const auto& MethodArguments = MethodCall.GetArguments();
+		std::vector<std::string> ArgTypeNames;
+		ArgTypeNames.reserve(MethodArguments.size());
+		for (const FExpr* ArgExpr : MethodArguments)
+		{
+			ArgTypeNames.push_back(ArgExpr ? EncodeOperatorArgType(*ArgExpr) : std::string{});
+		}
+
+		std::string ReceiverStaticType;
+		bool bReceiverIsConst = false;
+		std::string BaseOwnerLinkage;
+		const FMethodDecl* BaseMethod = nullptr;
+		if (!ResolveQualifiedAncestorMethod(
+		        Info,
+		        MethodCall,
+		        ArgTypeNames,
+		        ReceiverStaticType,
+		        bReceiverIsConst,
+		        BaseOwnerLinkage,
+		        BaseMethod,
+		        true))
+		{
+			// Check direct host base fallback for implicit `this` (`HostBase::f()`).
+			if (!HasError() && !Info.bHasExplicitReceiver && CurrentFunction && CurrentFunction->bIsMethod)
+			{
+				const std::string HostBase = CurrentMethodHostBaseTypeName();
+				if (!HostBase.empty() &&
+				    (Info.QualifierTypeName == HostBase || DisplayTypeName(Info.QualifierTypeName) == DisplayTypeName(HostBase)))
+				{
+					std::uint16_t HostNativeIndex = static_cast<std::uint16_t>(-1);
+					if (const FNativeFunction* const HostNative = FindNativeForCall(
+					        MakeHostMethodNativeName(HostBase, MethodCall.Method),
+					        MethodArguments, HostNativeIndex, MethodCall.Location, true, 0,
+					        CurrentFunction->bIsConstMethod))
+					{
+						return EmitHostBaseMethodCall(
+						    Emitter,
+						    MethodCall.Method,
+						    *HostNative,
+						    HostNativeIndex,
+						    MethodArguments,
+						    MethodCall.Location);
+					}
+				}
+			}
+			if (!HasError())
+			{
+				ReportError("unknown ancestor method: " + MethodCall.Method, MethodCall.Location);
+			}
+			return false;
+		}
+
+		if (BaseMethod->bDeleted)
+		{
+			ReportErrorId("diag.use_of_deleted_declaration", MethodCall.Location, {MethodCall.Method});
+			return false;
+		}
+		if (BaseMethod->bIsStatic)
+		{
+			ReportError(
+			    "cannot call static method '" + MethodCall.Method + "' with explicit ancestor qualification",
+			    MethodCall.Location);
+			return false;
+		}
+		if (BaseMethod->bPureVirtual)
+		{
+			ReportError(
+			    "cannot call pure virtual method: " + MethodCall.Method,
+			    MethodCall.Location);
+			return false;
+		}
+		if (bReceiverIsConst && !BaseMethod->bIsConst)
+		{
+			ReportErrorId(
+			    "diag.cannot_call_mutating_method_on_const",
+			    MethodCall.Location,
+			    {MethodCall.Method});
+			return false;
+		}
+		if (!ValidateMemberAccess(
+		        MethodCall.Location,
+		        ReceiverStaticType,
+		        MethodCall.Method,
+		        true,
+		        ArgTypeNames.size(),
+		        BaseMethod) ||
+		    !ValidateMemberAccess(
+		        MethodCall.Location,
+		        BaseOwnerLinkage,
+		        MethodCall.Method,
+		        true,
+		        ArgTypeNames.size(),
+		        BaseMethod))
+		{
+			return false;
+		}
+		if (!ParamsAcceptArgCount(BaseMethod->Parameters, MethodArguments.size()))
+		{
+			ReportError("wrong argument count for method: " + MethodCall.Method, MethodCall.Location);
+			return false;
+		}
+
+		const std::string BaseModulePath = [&]() -> std::string
+		{
+			const std::string Resolved = ResolveOwnerModulePath(BaseOwnerLinkage);
+			return Resolved.empty() ? CurrentModulePath : Resolved;
+		}();
+		std::unordered_map<std::string, std::string> OwnerSubst;
+		if (!GenericTemplateBaseLinkage(BaseOwnerLinkage).empty() &&
+		    !TryBuildGenericOwnerSubst(BaseOwnerLinkage, OwnerSubst, MethodCall.Location))
+		{
+			ReportError(
+			    "could not decode generic base type: " + DisplayTypeName(BaseOwnerLinkage),
+			    MethodCall.Location);
+			return false;
+		}
+
+		const std::string MethodKey = MakeMethodFunctionName(
+		    BaseOwnerLinkage,
+		    MethodCall.Method,
+		    CanonicalMethodParamTypeNames(*BaseMethod, BaseModulePath, OwnerSubst),
+		    BaseMethod->bIsConst);
+		const std::uint16_t FunctionIndex = FindFunctionIndex(MethodKey);
+		if (FunctionIndex == static_cast<std::uint16_t>(-1))
+		{
+			ReportError(
+			    "ancestor method has no concrete implementation: " + MethodCall.Method,
+			    MethodCall.Location);
+			return false;
+		}
+
+		if (Info.bHasExplicitReceiver)
+		{
+			if (!CompileBorrowedReceiver(Emitter, *Info.ExplicitReceiver))
+			{
+				return false;
+			}
+		}
+		else
+		{
+			Emitter.Emit(EOpcode::LoadThis);
+		}
+
+		const bool bVariadic = IsVariadicParamList(BaseMethod->Parameters);
+		const std::size_t FixedCount = FixedParamCount(BaseMethod->Parameters);
+		const std::size_t ArgCount = MethodArguments.size();
+		const std::size_t FixedCompile = bVariadic ? (std::min)(ArgCount, FixedCount) : ArgCount;
+		for (std::size_t ArgumentIndex = 0; ArgumentIndex < FixedCompile; ++ArgumentIndex)
+		{
+			const FExpr& RawArgument = *MethodArguments[ArgumentIndex];
+			const bool bParamIsRef = ArgumentIndex < BaseMethod->Parameters.size() && BaseMethod->Parameters[ArgumentIndex].bIsRef;
+			const FExpr& Argument = UnwrapRefOperand(RawArgument);
+			const std::string ParamType = ArgumentIndex < BaseMethod->Parameters.size()
+			    ? QualifyTypeName(
+			          SubstituteTypeNameWith(
+			              BaseMethod->Parameters[ArgumentIndex].TypeName,
+			              OwnerSubst),
+			          BaseModulePath)
+			    : std::string{};
+			if (!ParamType.empty() && !ValidateDynamicArrayAssignment(ParamType, Argument, MethodCall.Location))
+			{
+				return false;
+			}
+			if (bParamIsRef || RawArgument.Kind == EExprKind::Ref)
+			{
+				const bool bSlotConst = ArgumentIndex < BaseMethod->Parameters.size() &&
+				    NormalizeTypeQualifiers(ParamType, BaseMethod->Parameters[ArgumentIndex].bIsConst, BaseModulePath).bSlotConst;
+				const std::string EncodedParam = bParamIsRef
+				    ? ((bSlotConst ? "const ref " : "ref ") + ParamType)
+				    : ParamType;
+				if (!CompileOperatorArgument(Emitter, RawArgument, EncodedParam, MethodCall.Location))
+				{
+					return false;
+				}
+				continue;
+			}
+			const std::string PreviousExpectedType = ExpressionExpectedType;
+			if (!ParamType.empty())
+			{
+				ExpressionExpectedType = ParamType;
+			}
+			const bool bCompiledArg = CompileExpression(Argument);
+			bool bCoerced = bCompiledArg;
+			if (bCompiledArg && !ParamType.empty())
+			{
+				bCoerced = EmitValueCoercionForTarget(
+				    Emitter,
+				    ParamType,
+				    Argument,
+				    MethodCall.Location);
+			}
+			ExpressionExpectedType = PreviousExpectedType;
+			if (!bCompiledArg || !bCoerced)
+			{
+				return false;
+			}
+			if (!ParamType.empty() && NeedsPassByValueCopy(ParamType) && !CanTransferCoercedValue(Argument, ParamType))
+			{
+				EmitValueCopy(Emitter, ParamType);
+			}
+		}
+		if (bVariadic && ArgCount > FixedCount)
+		{
+			if (!EmitVariadicRestArgument(
+			        Emitter,
+			        BaseMethod->Parameters,
+			        MethodArguments,
+			        FixedCount,
+			        BaseModulePath,
+			        OwnerSubst,
+			        MethodCall.Location))
+			{
+				return false;
+			}
+		}
+		else if (!EmitTrailingDefaultArguments(
+		             Emitter,
+		             BaseMethod->Parameters,
+		             bVariadic ? FixedCompile : ArgCount,
+		             BaseModulePath,
+		             OwnerSubst,
+		             MethodCall.Location))
+		{
+			return false;
+		}
+		Emitter.EmitCallBoundMethod(
+		    FunctionIndex,
+		    static_cast<std::uint8_t>(BaseMethod->Parameters.size()));
+		return true;
 	}
 
 	bool VeroScriptCompiler::TryResolveSuperScriptMethod(

@@ -312,12 +312,12 @@
 			"int saved_target(int x) { return x * 3; }\n"
 			"int add_ten(int x) { return x + 10; }\n"
 			"int bad_return() { return 7; }\n"
-			"void add_five(ref int x) { x = x + 5; }\n"
+			"void add_five(int& x) { x = x + 5; }\n"
 			"void main() {\n"
 			"  function(int)->int twice = function(int x)->int => x * 2;\n"
 			"  function(int)->int saved = saved_target;\n"
 			"  store_callable(saved);\n"
-			"  function(ref int)->void mutate = add_five;\n"
+			"  function(int&)->void mutate = add_five;\n"
 			"  int capturedBase = 8;\n"
 			"  function(int)->int captured = function(int x)->int => capturedBase + x;\n"
 			"  array<function(int)->int> callables = array<function(int)->int>();\n"
@@ -334,7 +334,7 @@
 			"  print(invoke_callable(captured, 2));\n"
 			"  print(reject_bad_capture(captured));\n"
 			"  print(reject_bad_named_return());\n"
-			"  reentrant_ref_write(ref values[0], grow);\n"
+			"  reentrant_ref_write(&values[0], grow);\n"
 			"  print(values[0]);\n"
 			"}\n",
 			"<nested_host_script_invocation>",
@@ -555,7 +555,7 @@
 				RefCtorRegistry, RefCtorId, NativeParamFlagRef, &RefCtorCalls))
 		{
 			std::cerr << RefCtorError << '\n';
-			return Fail("value/ref host constructor overloads should register");
+			return Fail("value/host& constructor overloads should register");
 		}
 		const FHostTypeDesc* RefCtorType = RefCtorRegistry.FindType(RefCtorId);
 		std::string ValueNativeName;
@@ -623,13 +623,13 @@
 		FCompileOptions RefCtorOptions = VeroScript::Test::MakeCompileOptions();
 		RefCtorOptions.Bindings = &RefCtorRegistry;
 		const FCompileResult RefCtorCompile = VeroScriptCompile::CompileSource(
-			"void main() { int value = 7; RefCtor a(value); RefCtor b(ref value); }\n",
+			"void main() { int value = 7; RefCtor a(value); RefCtor b(&value); }\n",
 			"<host_ref_constructor>",
 			RefCtorOptions);
 		if (!RefCtorCompile.bSuccess || !RefCtorCompile.Module)
 		{
 			std::cerr << RefCtorCompile.Error.Message << '\n';
-			return Fail("value/ref host constructor overloads should resolve");
+			return Fail("value/host& constructor overloads should resolve");
 		}
 		VeroScriptVm RefCtorVm(std::cout);
 		VeroScript::Test::Configure(RefCtorVm);
@@ -641,7 +641,7 @@
 			|| ValueCtorCalls != 1 || RefCtorCalls != 1)
 		{
 			std::cerr << RefCtorVm.GetError().Message << '\n';
-			return Fail("value/ref host constructor overloads should dispatch distinctly");
+			return Fail("value/host& constructor overloads should dispatch distinctly");
 		}
 	}
 
@@ -1143,7 +1143,7 @@
 		if (!RefNumericRegistry.RegisterType(
 				"RefNumeric", EHostTypeKind::Struct, RefNumericId, NumericError))
 		{
-			return Fail("numeric ref overload host type should register");
+			return Fail("numeric overload& host type should register");
 		}
 		FHostMemberDesc RefDoubleCtor = DoubleCtor;
 		RefDoubleCtor.ParamTypes = {ENativeType::Double};
@@ -1151,17 +1151,17 @@
 		if (!RefNumericRegistry.RegisterMember(
 				RefNumericId, RefDoubleCtor, NumericError))
 		{
-			return Fail("numeric ref overload should register");
+			return Fail("numeric overload& should register");
 		}
 		FCompileOptions RefNumericOptions = VeroScript::Test::MakeCompileOptions();
 		RefNumericOptions.Bindings = &RefNumericRegistry;
 		const FCompileResult RefNumericCompile = VeroScriptCompile::CompileSource(
-			"void main() { float x = 1.0; RefNumeric value(ref x); }\n",
+			"void main() { float x = 1.0; RefNumeric value(&x); }\n",
 			"<numeric_ref_overload>",
 			RefNumericOptions);
 		if (RefNumericCompile.bSuccess)
 		{
-			return Fail("ref parameters must not bind through numeric temporaries");
+			return Fail("parameters& must not bind through numeric temporaries");
 		}
 	}
 

@@ -49,7 +49,7 @@ int a = increment(41);
 int b = square(5);
 ```
 
-Lorsqu'un type de fonction a un paramètre de référence, l'appel doit utiliser un marqueur de référence explicite. Les exemples publics préfèrent `T&` et `&expression` ; `ref T` et `ref expression` restent les orthographes prises en charge :
+Lorsqu'un type de fonction a un paramètre de référence, les appels lient la référence automatiquement (ou acceptent un marqueur explicite `&expression` pour lever l'ambiguïté) :
 
 ```VeroScript
 void add_to(int& value, int amount)
@@ -59,7 +59,7 @@ void add_to(int& value, int amount)
 
 function(int&, int) -> void mutate = add_to;
 int value = 40;
-mutate(&value, 2);
+mutate(value, 2);
 ```
 
 ## Captures de valeur
@@ -203,4 +203,4 @@ Une variable statique locale est initialisée au premier passage et partagée en
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/language-basics/lambdas.md) · [fr-FR](lambdas.md) · [ja-JP](../../ja-JP/language-basics/lambdas.md) · [ko-KR](../../ko-KR/language-basics/lambdas.md) · [zh-CN](../../zh-CN/language-basics/lambdas.md) · [zh-TW](../../zh-TW/language-basics/lambdas.md)
+Langue: [en-US](../../en-US/language-basics/lambdas.md) · [de-DE](../../de-DE/language-basics/lambdas.md) · [es-ES](../../es-ES/language-basics/lambdas.md) · [fr-FR](lambdas.md) · [it-IT](../../it-IT/language-basics/lambdas.md) · [ja-JP](../../ja-JP/language-basics/lambdas.md) · [ko-KR](../../ko-KR/language-basics/lambdas.md) · [pt-BR](../../pt-BR/language-basics/lambdas.md) · [ru-RU](../../ru-RU/language-basics/lambdas.md) · [zh-CN](../../zh-CN/language-basics/lambdas.md) · [zh-TW](../../zh-TW/language-basics/lambdas.md)

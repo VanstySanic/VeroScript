@@ -1,6 +1,6 @@
 # 泛型
 
-泛型允許類型或函式在宣告時使用類型參數，並在使用時替換為具體類型。 VeroScript 支援泛型結構體、類別、介面和函式，也支援 `where` 類型約束。
+泛型允許類型或函式在宣告時使用類型與值參數，並在使用時替換為具體實參。VeroScript 支援泛型結構體、類別、介面和函式，以及 `where` 介面約束、尾置 `requires (...)` 編譯期約束與可重用的 `concept` 宣告。
 
 ## 泛型類型
 
@@ -81,6 +81,97 @@ T describe<T>(T value) where T : IReadable, IName
 
 介面類型別名或別名鏈也可以作為約束：宣告 `using Readable = IReadable;` 後，可寫 `where T : Readable`。指向 `IBox<int>` 等具體泛型介面實例的別名同樣支援。別名在宣告所屬模組中解析，實際類型仍須實作解析後的介面。
 
+## 編譯期約束（`requires`）、`concept` 與 `if constexpr`
+
+VeroScript 將介面約束、編譯期布林約束、可重用結構化 concept 以及函式本體層級的編譯期分支清晰區分：
+
+| 語法構造 | 作用 | 範例 |
+| --- | --- | --- |
+| `template<...>` 或名稱後置 `<...>` | 宣告型別與值範本參數 | `template<T, int N>` 或 `readBlock<T, int N>` |
+| `template<Concept T>` | 單參數 concept 約束簡寫 | `template<Addable T>` 或 `combine<Addable T>` |
+| `where` | 要求滿足介面契約 | `where T : IReader` |
+| `requires (...)` | 使用編譯期 `bool` 運算式篩選候選 | `requires (N > 0 && N <= 64)` |
+| `concept` | 命名可重用的編譯期約束或運算式探測 | `concept Readable<T> = requires(T x) { x.read(); };` |
+| `if constexpr (...)` | 在已選中的函式本體內選擇編譯期分支 | `if constexpr (std::Hashable<T>) { ... }` |
+
+### 尾置 `requires (...)` 子句
+
+泛型自由函式、方法範本、泛型類別、結構體與介面皆可在 `where`（以及方法限定詞或繼承清單）之後附帶選用的尾置 `requires` 子句：
+
+```VeroScript
+interface IReader
+{
+	virtual int read(int size) = 0;
+};
+
+class Reader : public IReader
+{
+public:
+	int read(int size) override
+	{
+		return size;
+	}
+};
+
+template<T, int N>
+int readBlock(T input)
+	where T : IReader
+	requires (N > 0 && N <= 64)
+{
+	return input.read(N);
+}
+
+int main()
+{
+	print(readBlock<Reader, 16>(Reader())); // 16
+	return 0;
+}
+```
+
+- 條件必須求值為編譯期 `bool`（整數不會隱式轉換）。支援標準短路求值（`&&`、`||`、`!`），因此當 `N == 0` 時，`requires (N != 0 && 64 / N > 0)` 會安全求值為 `false`。
+- 當整個條件僅為單一 concept 參照時，可省略外層括號（`requires Readable<T>`）。
+- 約束依序檢查：先檢查 `where`，再由左至右檢查參數清單中的 concept 簡寫，最後檢查尾置 `requires`。約束為 `false` 會直接淘汰該候選而不具現化函式本體，從而允許選中其他可行多載。
+- **v1 範圍邊界**：0.7.1 暫不支援獨立前置 `requires` 子句、別名範本約束、非範本宣告上的約束，以及僅透過不同 `requires` 子句區分兩個簽章完全相同的多載。
+
+### `concept` 宣告與 `requires(T x) { ... }` 探測
+
+使用 `concept` 為型別或值參數上的可重用約束命名。`requires(params) { ... }` 運算式檢查子運算式是否合法，並可透過 `{ expr } -> ExpectedType;` 額外校驗其精確結果型別：
+
+```VeroScript
+template<T>
+concept Addable = requires(T a, T b)
+{
+	a + b;
+};
+
+template<T>
+concept ClosedAddable = requires(T a, T b)
+{
+	{ a + b } -> T;
+};
+
+template<Addable T>
+T sum_two(T a, T b)
+{
+	return a + b;
+}
+
+int main()
+{
+	print(sum_two(20, 22)); // 42
+	if constexpr (ClosedAddable<int>)
+	{
+		print("closed");
+	}
+	return 0;
+}
+```
+
+- `template<T> concept Name = ...;` 與 `concept Name<T> = ...;` 兩種寫法皆受支援。
+- `concept` 與 `requires` 為上下文關鍵字：在約束位置之外，名為 `concept` 或 `requires` 的一般函式、變數或型別依然有效。
+- concept 探測僅檢查運算式合法性與存取權限，不會執行建構函式、方法或宿主回呼。
+- 內建容器鍵 concept（`std::Equatable<T>` 與 `std::Hashable<K>`）請參閱[容器](containers.md)。
+
 ## 泛型成員和介面
 
 泛型類型可以繼承介面或泛型基底類，介面本身也可以帶類型參數：
@@ -131,4 +222,4 @@ public:
 
 [使用者文件](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../../en-US/language-basics/generics.md) · [fr-FR](../../fr-FR/language-basics/generics.md) · [ja-JP](../../ja-JP/language-basics/generics.md) · [ko-KR](../../ko-KR/language-basics/generics.md) · [zh-CN](../../zh-CN/language-basics/generics.md) · [zh-TW](generics.md)
+語言: [en-US](../../en-US/language-basics/generics.md) · [de-DE](../../de-DE/language-basics/generics.md) · [es-ES](../../es-ES/language-basics/generics.md) · [fr-FR](../../fr-FR/language-basics/generics.md) · [it-IT](../../it-IT/language-basics/generics.md) · [ja-JP](../../ja-JP/language-basics/generics.md) · [ko-KR](../../ko-KR/language-basics/generics.md) · [pt-BR](../../pt-BR/language-basics/generics.md) · [ru-RU](../../ru-RU/language-basics/generics.md) · [zh-CN](../../zh-CN/language-basics/generics.md) · [zh-TW](generics.md)

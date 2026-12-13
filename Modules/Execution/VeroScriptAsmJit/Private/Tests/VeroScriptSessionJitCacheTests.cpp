@@ -484,7 +484,7 @@ int main()
 			"for(int i=0;i<n;i++)values.push(i+2);int total=0;"
 			"for(int i=0;i<n;i++)total+=values[i];return total+recur(6);}\n"
 			"int divide(int n){print(n);return 100/n;}\n"
-			"void bump(ref int n){n+=5;}\n"
+			"void bump(int& n){n+=5;}\n"
 			"void main(){}\n";
 		for (const auto Backend : {EExecutionBackend::Mixed, EExecutionBackend::Jit})
 		{

@@ -236,4 +236,4 @@ IReadable readable = point;
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/language-reference/type-conversions.md) · [fr-FR](../../fr-FR/language-reference/type-conversions.md) · [ja-JP](../../ja-JP/language-reference/type-conversions.md) · [ko-KR](../../ko-KR/language-reference/type-conversions.md) · [zh-CN](type-conversions.md) · [zh-TW](../../zh-TW/language-reference/type-conversions.md)
+语言: [en-US](../../en-US/language-reference/type-conversions.md) · [de-DE](../../de-DE/language-reference/type-conversions.md) · [es-ES](../../es-ES/language-reference/type-conversions.md) · [fr-FR](../../fr-FR/language-reference/type-conversions.md) · [it-IT](../../it-IT/language-reference/type-conversions.md) · [ja-JP](../../ja-JP/language-reference/type-conversions.md) · [ko-KR](../../ko-KR/language-reference/type-conversions.md) · [pt-BR](../../pt-BR/language-reference/type-conversions.md) · [ru-RU](../../ru-RU/language-reference/type-conversions.md) · [zh-CN](type-conversions.md) · [zh-TW](../../zh-TW/language-reference/type-conversions.md)

@@ -466,7 +466,7 @@ void main()
 	assert(len(text) == 0 && len(wide) == 1 && len(numbers) == 2);
 	text = "a\x00b";
 	string snapshot = text;
-	assign(ref text);
+	assign(&text);
 	assert(len(snapshot) == 3 && len(text) == 7);
 	assert(choose(false) == 7 && choose(true) == 5);
 	assert(readStatic(1) == 3 && readStatic(0) == 3);
@@ -941,7 +941,7 @@ void main()
 		const auto Module = Compile(
 			"export int scalar_work(int x){return scalar_memory_probe(x);}"
 			"void main(){int x=4;auto address=std::memory::address_of(&x);"
-			"assert(ref_memory_probe(ref x,address));}", &Natives);
+			"assert(ref_memory_probe(&x,address));}", &Natives);
 		if (!Expect(static_cast<bool>(Module), "native memory reference reentry compile")) return false;
 		const auto Result = Run(*Module, EExecutionBackend::Jit, &Natives);
 		if (!Result.bSuccess)
@@ -1194,7 +1194,7 @@ void main()
     values[unsignedIndex] = values[smallIndex] + 1;
     assert(values[index] == 10 && values[unsignedIndex] == 5, "wide indexing failed");
     int total = 0;
-    for (ref int value : values) { value += 1; total += value; }
+    for (int& value : values) { value += 1; total += value; }
     assert(total == 17, "wide foreach failed");
     values.remove_at(0i64);
     int narrowed = len(values);
@@ -1780,7 +1780,7 @@ void main()
 			"values[index] = values[index == 0 ? 1 : 0]; "
 			"if (values[index] == values[0]) total++; } return total; } "
 			"void main() { array<string> values = {\"a\", \"b\"}; "
-			"print(mutate(ref values)); print(values[0]); print(values[1]); }",
+			"print(mutate(&values)); print(values[0]); print(values[1]); }",
 			"parameter string array mutation stays ownership-aware")
 		&& ExpectEquivalent(
 			"int work() { array<int> values = array<int>(); values.reserve(256); "
@@ -2154,7 +2154,7 @@ void main()
 			"void main(){F32Add operation=F32Add();print(to_int(work(operation)));}",
 			"multi-argument f32 virtual call declines before source mutation")
 		&& ExpectEquivalent(
-			"int work(){int x=7;ref int alias=x;"
+			"int work(){int x=7;int& alias=x;"
 			"assert(std::memory::address_of(&x)==std::memory::address_of(&alias));"
 			"auto b=new std::memory::buffer(8);std::memory::write<uint64>(b,0,42u64);"
 			"auto v=b.readonly_slice(0,8);return to_int(std::memory::read<uint64>(v,0));}"
@@ -2300,7 +2300,7 @@ int main()
 			"void selectSecond(Callback& callback){callback=secondNeeded;}"
 			"int returnedWork(){auto before=current();selectFirst();selectZero();selectFirst();"
 			"auto read=current();return read();}"
-			"int refWork(){Config::read=zero;auto before=Config::read;selectSecond(ref Config::read);"
+			"int refWork(){Config::read=zero;auto before=Config::read;selectSecond(&Config::read);"
 			"auto read=Config::read;return read();}"
 			"class State{public:static int first=returnedWork();static int second=refWork();};"
 			"void main(){assert(State::first==7 && State::second==7);"

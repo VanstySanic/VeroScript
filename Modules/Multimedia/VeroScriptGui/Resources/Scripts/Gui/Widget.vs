@@ -139,10 +139,10 @@ namespace VS::Gui
 		};
 
 		// Unbound string snapshots can release their storage without changing generic value lifetimes.
-		export void DiscardNativeStringSnapshot<T>(ref T value)
+		export void DiscardNativeStringSnapshot<T>(T& value)
 		{
 		}
-		export void DiscardNativeStringSnapshot(ref string value)
+		export void DiscardNativeStringSnapshot(string& value)
 		{
 			value = "";
 		}
@@ -164,7 +164,7 @@ namespace VS::Gui
 				configuration = value;
 				if (!nextConfigured)
 				{
-					VS::Gui::Internal::DiscardNativeStringSnapshot(ref snapshotValue);
+					VS::Gui::Internal::DiscardNativeStringSnapshot(&snapshotValue);
 				}
 				previous.reset();
 			}
@@ -178,7 +178,7 @@ namespace VS::Gui
 			void SetSharedReader(std::attribute<T> expected, Binding<T> value)
 			{
 				// A previous payload destructor may have installed another source.
-				if (configuration.has_same_configuration(ref expected))
+				if (configuration.has_same_configuration(&expected))
 				{
 					sharedHasValue = value.VsguiAlwaysHasValue();
 					sharedReader = value;
@@ -212,14 +212,14 @@ namespace VS::Gui
 					return optional<T>(committedValue);
 				}
 				T output = committedValue;
-				if (Read(currentEpoch, safe, ref output))
+				if (Read(currentEpoch, safe, &output))
 				{
 					return optional<T>(output);
 				}
 				return optional<T>();
 			}
 
-			bool Read(int64 currentEpoch, bool safe, ref T output) const
+			bool Read(int64 currentEpoch, bool safe, T& output) const
 			{
 				if (!configured)
 				{
@@ -251,7 +251,7 @@ namespace VS::Gui
 					bool found = false;
 					if (sharedReader == nullptr)
 					{
-						found = configuration.try_get(ref output);
+						found = configuration.try_get(&output);
 					}
 					else if (sharedHasValue)
 					{
@@ -1277,7 +1277,7 @@ namespace VS::Gui
 			}
 			double current = 0;
 			bool found = false;
-			found = nativeAttributes.bindingGap.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingGap.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -1763,7 +1763,7 @@ namespace VS::Gui
 			}
 			bool current = false;
 			bool found = false;
-			found = nativeAttributes.bindingEnabled.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingEnabled.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -1861,7 +1861,7 @@ namespace VS::Gui
 			}
 			bool current = false;
 			bool found = false;
-			found = nativeAttributes.bindingFocusable.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingFocusable.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -1959,7 +1959,7 @@ namespace VS::Gui
 			}
 			double current = 0;
 			bool found = false;
-			found = nativeAttributes.bindingOpacity.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingOpacity.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -2154,7 +2154,7 @@ namespace VS::Gui
 			}
 			string current = "";
 			bool found = false;
-			found = nativeAttributes.bindingText.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingText.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -2252,7 +2252,7 @@ namespace VS::Gui
 			}
 			string current = "";
 			bool found = false;
-			found = nativeAttributes.bindingImage.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingImage.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return VS::Gui::__NativeResources::ResolveFrom(imageRequester, current);
@@ -2351,7 +2351,7 @@ namespace VS::Gui
 			}
 			string current = "";
 			bool found = false;
-			found = nativeAttributes.bindingFontFamily.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingFontFamily.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -2449,7 +2449,7 @@ namespace VS::Gui
 			}
 			double current = 0;
 			bool found = false;
-			found = nativeAttributes.bindingFontSize.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingFontSize.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -2547,7 +2547,7 @@ namespace VS::Gui
 			}
 			double current = 0;
 			bool found = false;
-			found = nativeAttributes.bindingFontWeight.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingFontWeight.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -2645,7 +2645,7 @@ namespace VS::Gui
 			}
 			string current = "";
 			bool found = false;
-			found = nativeAttributes.bindingFontStyle.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingFontStyle.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -2937,7 +2937,7 @@ namespace VS::Gui
 			}
 			string current = "";
 			bool found = false;
-			found = nativeAttributes.bindingTextAlign.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingTextAlign.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -3035,7 +3035,7 @@ namespace VS::Gui
 			}
 			string current = "";
 			bool found = false;
-			found = nativeAttributes.bindingWhiteSpace.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingWhiteSpace.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -3133,7 +3133,7 @@ namespace VS::Gui
 			}
 			string current = "";
 			bool found = false;
-			found = nativeAttributes.bindingTextOverflow.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingTextOverflow.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -3231,7 +3231,7 @@ namespace VS::Gui
 			}
 			double current = 0;
 			bool found = false;
-			found = nativeAttributes.bindingLineHeight.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingLineHeight.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -3329,7 +3329,7 @@ namespace VS::Gui
 			}
 			double current = 0;
 			bool found = false;
-			found = nativeAttributes.bindingLetterSpacing.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingLetterSpacing.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -3427,7 +3427,7 @@ namespace VS::Gui
 			}
 			string current = "";
 			bool found = false;
-			found = nativeAttributes.bindingDirection.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingDirection.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -3525,7 +3525,7 @@ namespace VS::Gui
 			}
 			string current = "";
 			bool found = false;
-			found = nativeAttributes.bindingLanguage.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingLanguage.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -3623,7 +3623,7 @@ namespace VS::Gui
 			}
 			double current = 0;
 			bool found = false;
-			found = nativeAttributes.bindingCornerRadius.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingCornerRadius.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -3721,7 +3721,7 @@ namespace VS::Gui
 			}
 			double current = 0;
 			bool found = false;
-			found = nativeAttributes.bindingBorderWidth.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingBorderWidth.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -3819,7 +3819,7 @@ namespace VS::Gui
 			}
 			bool current = false;
 			bool found = false;
-			found = nativeAttributes.bindingClipContent.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingClipContent.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -3917,7 +3917,7 @@ namespace VS::Gui
 			}
 			string current = "";
 			bool found = false;
-			found = nativeAttributes.bindingFilter.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingFilter.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -4015,7 +4015,7 @@ namespace VS::Gui
 			}
 			string current = "";
 			bool found = false;
-			found = nativeAttributes.bindingBackdropFilter.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingBackdropFilter.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -4113,7 +4113,7 @@ namespace VS::Gui
 			}
 			string current = "";
 			bool found = false;
-			found = nativeAttributes.bindingBackgroundImage.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingBackgroundImage.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return VS::Gui::__NativeResources::ResolveStyleImages(backgroundRequester, current);
@@ -4212,7 +4212,7 @@ namespace VS::Gui
 			}
 			string current = "";
 			bool found = false;
-			found = nativeAttributes.bindingMaskImage.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingMaskImage.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return VS::Gui::__NativeResources::ResolveStyleImages(maskRequester, current);
@@ -4311,7 +4311,7 @@ namespace VS::Gui
 			}
 			string current = "";
 			bool found = false;
-			found = nativeAttributes.bindingBoxShadow.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingBoxShadow.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -4409,7 +4409,7 @@ namespace VS::Gui
 			}
 			string current = "";
 			bool found = false;
-			found = nativeAttributes.bindingTransform.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+			found = nativeAttributes.bindingTransform.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 			if (found)
 			{
 				return current;
@@ -5720,7 +5720,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 1i64) != 0)
 			{
 				Length current = Length();
-				found = nativeAttributes.bindingWidth.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingWidth.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyWidth(current);
@@ -5734,7 +5734,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 2i64) != 0)
 			{
 				Length current = Length();
-				found = nativeAttributes.bindingHeight.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingHeight.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyHeight(current);
@@ -5748,7 +5748,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 4i64) != 0)
 			{
 				Insets current = Insets();
-				found = nativeAttributes.bindingPadding.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingPadding.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyPadding(current);
@@ -5762,7 +5762,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 8i64) != 0)
 			{
 				double current = 0;
-				found = nativeAttributes.bindingGap.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingGap.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyGap(current);
@@ -5781,7 +5781,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 16i64) != 0)
 			{
 				Layout current = Layout::Vertical;
-				found = nativeAttributes.bindingLayout.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingLayout.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyLayout(current);
@@ -5795,7 +5795,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 32i64) != 0)
 			{
 				Visibility current = Visibility::Visible;
-				found = nativeAttributes.bindingVisibility.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingVisibility.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyVisibility(current);
@@ -5809,7 +5809,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 64i64) != 0)
 			{
 				HitTestMode current = HitTestMode::SelfAndChildren;
-				found = nativeAttributes.bindingHitTest.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingHitTest.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyHitTest(current);
@@ -5823,7 +5823,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 128i64) != 0)
 			{
 				Cursor current = Cursor::Default;
-				found = nativeAttributes.bindingCursor.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingCursor.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyCursor(current);
@@ -5842,7 +5842,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 256i64) != 0)
 			{
 				bool current = false;
-				found = nativeAttributes.bindingEnabled.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingEnabled.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyEnabled(current);
@@ -5856,7 +5856,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 512i64) != 0)
 			{
 				bool current = false;
-				found = nativeAttributes.bindingFocusable.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingFocusable.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyFocusable(current);
@@ -5870,7 +5870,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 1024i64) != 0)
 			{
 				double current = 0;
-				found = nativeAttributes.bindingOpacity.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingOpacity.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyOpacity(current);
@@ -5884,7 +5884,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 2048i64) != 0)
 			{
 				Color current = Color();
-				found = nativeAttributes.bindingBackground.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingBackground.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyBackground(current);
@@ -5903,7 +5903,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 4096i64) != 0)
 			{
 				string current = "";
-				found = nativeAttributes.bindingText.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingText.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyText(current);
@@ -5917,7 +5917,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 8192i64) != 0)
 			{
 				string current = "";
-				found = nativeAttributes.bindingImage.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingImage.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyImage(VS::Gui::__NativeResources::ResolveFrom(imageRequester, current));
@@ -5931,7 +5931,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 16384i64) != 0)
 			{
 				string current = "";
-				found = nativeAttributes.bindingFontFamily.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingFontFamily.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyFontFamily(current);
@@ -5945,7 +5945,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 32768i64) != 0)
 			{
 				double current = 0;
-				found = nativeAttributes.bindingFontSize.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingFontSize.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyFontSize(current);
@@ -5964,7 +5964,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 65536i64) != 0)
 			{
 				double current = 0;
-				found = nativeAttributes.bindingFontWeight.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingFontWeight.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyFontWeight(current);
@@ -5978,7 +5978,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 131072i64) != 0)
 			{
 				string current = "";
-				found = nativeAttributes.bindingFontStyle.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingFontStyle.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyFontStyle(current);
@@ -5992,7 +5992,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 262144i64) != 0)
 			{
 				Color current = Color();
-				found = nativeAttributes.bindingTextColor.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingTextColor.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyTextColor(current);
@@ -6006,7 +6006,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 524288i64) != 0)
 			{
 				Color current = Color();
-				found = nativeAttributes.bindingBorderColor.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingBorderColor.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyBorderColor(current);
@@ -6025,7 +6025,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 1048576i64) != 0)
 			{
 				string current = "";
-				found = nativeAttributes.bindingTextAlign.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingTextAlign.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyTextAlign(current);
@@ -6039,7 +6039,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 2097152i64) != 0)
 			{
 				string current = "";
-				found = nativeAttributes.bindingWhiteSpace.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingWhiteSpace.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyWhiteSpace(current);
@@ -6053,7 +6053,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 4194304i64) != 0)
 			{
 				string current = "";
-				found = nativeAttributes.bindingTextOverflow.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingTextOverflow.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyTextOverflow(current);
@@ -6067,7 +6067,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 8388608i64) != 0)
 			{
 				double current = 0;
-				found = nativeAttributes.bindingLineHeight.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingLineHeight.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyLineHeight(current);
@@ -6086,7 +6086,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 16777216i64) != 0)
 			{
 				double current = 0;
-				found = nativeAttributes.bindingLetterSpacing.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingLetterSpacing.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyLetterSpacing(current);
@@ -6100,7 +6100,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 33554432i64) != 0)
 			{
 				string current = "";
-				found = nativeAttributes.bindingDirection.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingDirection.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyDirection(current);
@@ -6114,7 +6114,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 67108864i64) != 0)
 			{
 				string current = "";
-				found = nativeAttributes.bindingLanguage.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingLanguage.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyLanguage(current);
@@ -6128,7 +6128,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 134217728i64) != 0)
 			{
 				double current = 0;
-				found = nativeAttributes.bindingCornerRadius.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingCornerRadius.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyCornerRadius(current);
@@ -6147,7 +6147,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 268435456i64) != 0)
 			{
 				double current = 0;
-				found = nativeAttributes.bindingBorderWidth.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingBorderWidth.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyBorderWidth(current);
@@ -6161,7 +6161,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 536870912i64) != 0)
 			{
 				bool current = false;
-				found = nativeAttributes.bindingClipContent.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingClipContent.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyClipContent(current);
@@ -6175,7 +6175,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 1073741824i64) != 0)
 			{
 				string current = "";
-				found = nativeAttributes.bindingFilter.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingFilter.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyFilter(current);
@@ -6189,7 +6189,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 2147483648i64) != 0)
 			{
 				string current = "";
-				found = nativeAttributes.bindingBackdropFilter.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingBackdropFilter.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyBackdropFilter(current);
@@ -6208,7 +6208,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 4294967296i64) != 0)
 			{
 				string current = "";
-				found = nativeAttributes.bindingBackgroundImage.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingBackgroundImage.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyBackgroundImage(VS::Gui::__NativeResources::ResolveStyleImages(backgroundRequester, current));
@@ -6222,7 +6222,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 8589934592i64) != 0)
 			{
 				string current = "";
-				found = nativeAttributes.bindingMaskImage.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingMaskImage.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyMaskImage(VS::Gui::__NativeResources::ResolveStyleImages(maskRequester, current));
@@ -6236,7 +6236,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 17179869184i64) != 0)
 			{
 				string current = "";
-				found = nativeAttributes.bindingBoxShadow.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingBoxShadow.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyBoxShadow(current);
@@ -6250,7 +6250,7 @@ namespace VS::Gui
 			if ((nativeAttributeMask & 34359738368i64) != 0)
 			{
 				string current = "";
-				found = nativeAttributes.bindingTransform.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, ref current);
+				found = nativeAttributes.bindingTransform.Read(VS::Gui::PropertyEvaluation::Epoch, VS::Gui::PropertyEvaluation::SafeDepth > 0, &current);
 				if (found)
 				{
 					handle.ApplyTransform(current);

@@ -49,4 +49,4 @@ Cette section décrit les règles de base du langage VeroScript par sujet. Chaqu
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/language-basics/index.md) · [fr-FR](index.md) · [ja-JP](../../ja-JP/language-basics/index.md) · [ko-KR](../../ko-KR/language-basics/index.md) · [zh-CN](../../zh-CN/language-basics/index.md) · [zh-TW](../../zh-TW/language-basics/index.md)
+Langue: [en-US](../../en-US/language-basics/index.md) · [de-DE](../../de-DE/language-basics/index.md) · [es-ES](../../es-ES/language-basics/index.md) · [fr-FR](index.md) · [it-IT](../../it-IT/language-basics/index.md) · [ja-JP](../../ja-JP/language-basics/index.md) · [ko-KR](../../ko-KR/language-basics/index.md) · [pt-BR](../../pt-BR/language-basics/index.md) · [ru-RU](../../ru-RU/language-basics/index.md) · [zh-CN](../../zh-CN/language-basics/index.md) · [zh-TW](../../zh-TW/language-basics/index.md)

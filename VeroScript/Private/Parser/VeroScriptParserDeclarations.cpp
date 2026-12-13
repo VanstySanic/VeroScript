@@ -63,7 +63,7 @@ namespace VeroScript
 		{
 			++Index;
 		}
-		if (Index < Tokens.size() && ((Tokens[Index].Kind == ETokenKind::Keyword && Tokens[Index].Lexeme == "ref") || (Tokens[Index].Kind == ETokenKind::Symbol && Tokens[Index].Lexeme == "&")))
+		if (bCanonicalTypeFragment && Index < Tokens.size() && Tokens[Index].Kind == ETokenKind::Identifier && Tokens[Index].Lexeme == "ref")
 		{
 			++Index;
 		}
@@ -251,7 +251,7 @@ namespace VeroScript
 					}
 					if (Angles || Parentheses || Brackets) return false;
 				}
-				if (Index + 1 >= Tokens.size() || (Tokens[Index].Lexeme != "." && Tokens[Index].Lexeme != "::") ||
+				if (Index + 1 >= Tokens.size() || (Tokens[Index].Lexeme != "::" && (!bCanonicalTypeFragment || Tokens[Index].Lexeme != ".")) ||
 				    Tokens[Index + 1].Kind != ETokenKind::Identifier)
 				{
 					break;
@@ -567,6 +567,11 @@ namespace VeroScript
 		}
 
 		if (!ParseOptionalFunctionBounds(Function))
+		{
+			ClearTypeParams();
+			return false;
+		}
+		if (!ParseOptionalRequiresClause(!TemplateParameterNames(Function).empty(), Function.RequiresClause, "function"))
 		{
 			ClearTypeParams();
 			return false;
@@ -1159,7 +1164,7 @@ namespace VeroScript
 				FBaseCtorInit Init;
 				Init.BaseName.assign(Previous().Lexeme);
 				Init.Location = Previous().Location;
-				while (MatchMemberAccessOp())
+				while (MatchSymbol("::"))
 				{
 					if (!MatchName())
 					{
@@ -1168,6 +1173,11 @@ namespace VeroScript
 					}
 					Init.BaseName.push_back('.');
 					Init.BaseName.append(Previous().Lexeme);
+				}
+				if (CheckSymbol("."))
+				{
+					ReportErrorAt(Peek(), "use '::' instead of '.' in base type path");
+					return false;
 				}
 				Init.BaseName = ResolveNamespacedTypeName(std::move(Init.BaseName));
 				if (!MatchSymbol("("))
@@ -1436,6 +1446,11 @@ namespace VeroScript
 		}
 
 		if (!ParseOptionalWhereBounds(StructDecl.TypeParams, StructDecl.Bounds, "type"))
+		{
+			ClearTypeParams();
+			return false;
+		}
+		if (!ParseOptionalRequiresClause(!TemplateParameterNames(StructDecl).empty(), StructDecl.RequiresClause, "type"))
 		{
 			ClearTypeParams();
 			return false;
@@ -1787,6 +1802,11 @@ namespace VeroScript
 		}
 
 		if (!ParseOptionalWhereBounds(ClassDecl.TypeParams, ClassDecl.Bounds, "type"))
+		{
+			ClearTypeParams();
+			return false;
+		}
+		if (!ParseOptionalRequiresClause(!TemplateParameterNames(ClassDecl).empty(), ClassDecl.RequiresClause, "type"))
 		{
 			ClearTypeParams();
 			return false;
@@ -2252,16 +2272,22 @@ namespace VeroScript
 					return false;
 				}
 				std::string ParentName(Previous().Lexeme);
-				while (MatchMemberAccessOp())
+				while (MatchSymbol("::"))
 				{
 					if (!Match(ETokenKind::Identifier))
 					{
 						ClearTypeParams();
-						ReportErrorAt(Peek(), "expected identifier after '.' or '::' in type name");
+						ReportErrorAt(Peek(), "expected identifier after '::' in type name");
 						return false;
 					}
 					ParentName += '.';
 					ParentName += Previous().Lexeme;
+				}
+				if (CheckSymbol("."))
+				{
+					ClearTypeParams();
+					ReportErrorAt(Peek(), "use '::' instead of '.' in interface parent path");
+					return false;
 				}
 				ParentName = ResolveNamespacedTypeName(std::move(ParentName));
 				if (!IsInterfaceName(ParentName))
@@ -2322,6 +2348,11 @@ namespace VeroScript
 		}
 
 		if (!ParseOptionalWhereBounds(InterfaceDecl.TypeParams, InterfaceDecl.Bounds, "type"))
+		{
+			ClearTypeParams();
+			return false;
+		}
+		if (!ParseOptionalRequiresClause(!TemplateParameterNames(InterfaceDecl).empty(), InterfaceDecl.RequiresClause, "type"))
 		{
 			ClearTypeParams();
 			return false;
@@ -2721,6 +2752,14 @@ namespace VeroScript
 		std::vector<std::string> EffectiveDefaults;
 		if (!PrefixTemplateParameters.IsEmpty())
 		{
+			for (const auto& Param : PrefixTemplateParameters.GetParameters())
+			{
+				if (!Param.ConceptConstraintName.empty() || Param.bPendingShorthandDisambiguation)
+				{
+					ReportErrorAt(Param.Location, "concept-constrained template parameter shorthand is not supported on alias templates");
+					return false;
+				}
+			}
 			EffectiveTypeParams.clear();
 			for (const auto& Param : PrefixTemplateParameters.GetParameters())
 			{
@@ -2807,6 +2846,11 @@ namespace VeroScript
 			}
 		}
 
+		if (Check(ETokenKind::Identifier) && Peek().Lexeme == "requires")
+		{
+			ReportErrorAt(Peek(), "'requires' clause is not supported on alias templates");
+			return false;
+		}
 		if (!MatchSymbol(";"))
 		{
 			ReportErrorAt(Peek(), std::string("expected ';' after ") + KeywordNoun + " declaration");
@@ -2849,7 +2893,7 @@ namespace VeroScript
 		std::string NamespaceName = bGlobalQualified
 		    ? "::" + std::string(Previous().Lexeme)
 		    : std::string(Previous().Lexeme);
-		while (MatchSymbol("::") || MatchSymbol("."))
+		while (MatchSymbol("::"))
 		{
 			if (!Match(ETokenKind::Identifier))
 			{
@@ -2858,6 +2902,11 @@ namespace VeroScript
 			}
 			NamespaceName += '.';
 			NamespaceName += Previous().Lexeme;
+		}
+		if (CheckSymbol("."))
+		{
+			ReportErrorAt(Peek(), "use '::' instead of '.' in using namespace directive");
+			return false;
 		}
 		if (!MatchSymbol(";"))
 		{
@@ -3212,6 +3261,24 @@ namespace VeroScript
 				continue;
 			}
 
+			if (LooksLikeConceptDecl(!PrefixTypeParams.empty() || !PrefixTemplateParameters.IsEmpty()))
+			{
+				if (!ParseConceptDecl(
+				        bExported,
+				        std::move(PendingDeclMeta),
+				        std::move(PrefixTypeParams),
+				        std::move(PrefixTypeParamDefaults),
+				        std::move(PrefixTemplateParameters)))
+				{
+					if (!RecoverAfterDeclarationError())
+					{
+						ActiveNamespacePrefix = PreviousPrefix;
+						return false;
+					}
+				}
+				continue;
+			}
+
 			if (Check(ETokenKind::Keyword) && Peek().Lexeme == "enum")
 			{
 				if ((!PrefixTypeParams.empty() || !PrefixTemplateParameters.IsEmpty()))
@@ -3506,15 +3573,97 @@ namespace VeroScript
 			auto ValueTypeEnd = Current;
 			const bool TypedValue = TrySkipTypeNameTokens(ValueTypeEnd) && ValueTypeEnd < Tokens.size() && Tokens[ValueTypeEnd].Kind == ETokenKind::Identifier;
 			const bool Introducer = (Check(ETokenKind::Keyword) && Peek().Lexeme == "class") || (Check(ETokenKind::Identifier) && Peek().Lexeme == "typename");
+			// Also detect qualified/unqualified concept or deferred lead `[::] Ident (:: Ident)* Ident`
+			// because TrySkipTypeNameTokens may not recognize concept names as types.
+			std::size_t ConceptLeadEnd = Current;
+			std::string ConceptLeadText;
+			bool bHasSimpleLead = false;
+			if (!Introducer)
+			{
+				std::size_t Scan = Current;
+				if (Scan < Tokens.size() && Tokens[Scan].Kind == ETokenKind::Symbol && Tokens[Scan].Lexeme == "::")
+				{
+					ConceptLeadText = "::";
+					++Scan;
+				}
+				if (Scan < Tokens.size() && Tokens[Scan].Kind == ETokenKind::Identifier)
+				{
+					ConceptLeadText.append(Tokens[Scan].Lexeme);
+					++Scan;
+					while (Scan + 1 < Tokens.size() && Tokens[Scan].Kind == ETokenKind::Symbol && Tokens[Scan].Lexeme == "::" &&
+					    Tokens[Scan + 1].Kind == ETokenKind::Identifier)
+					{
+						ConceptLeadText += "::";
+						ConceptLeadText.append(Tokens[Scan + 1].Lexeme);
+						Scan += 2;
+					}
+					if (Scan < Tokens.size() && Tokens[Scan].Kind == ETokenKind::Identifier)
+					{
+						ConceptLeadEnd = Scan;
+						bHasSimpleLead = true;
+					}
+				}
+			}
 			if (Introducer)
 			{
 				Advance();
 			}
-			else if (TypedValue)
+			else if (TypedValue || bHasSimpleLead)
 			{
-				Parameter.Kind = ETemplateParameterKind::Value;
-				Parameter.ValueTypeName = ParseTypeName();
-				if (bHasError) return false;
+				const std::size_t LeadStart = Current;
+				const bool bUseSimpleLead = bHasSimpleLead && ActiveTypeParams.count(ConceptLeadText) == 0 &&
+				    !ParserDetail::IsTypeKeyword(ConceptLeadText);
+				if (bUseSimpleLead)
+				{
+					const auto Class = ClassifyTemplateParamLead(ConceptLeadText);
+					if (Class.bMatchesConcept && !Class.bMatchesType)
+					{
+						Current = ConceptLeadEnd;
+						Parameter.Kind = ETemplateParameterKind::Type;
+						Parameter.ConceptConstraintName = ConceptLeadText;
+						if (!SourceText.empty() && ConceptLeadEnd > LeadStart)
+						{
+							Parameter.ConceptConstraintRange = CaptureSourceRange(LeadStart, ConceptLeadEnd);
+						}
+						else
+						{
+							Parameter.ConceptConstraintRange.Position.Begin = {std::string(FileLabel), Tokens[LeadStart].Location.Line, Tokens[LeadStart].Location.Column};
+							const FToken& EndTok = ConceptLeadEnd > 0 ? Tokens[ConceptLeadEnd - 1] : Tokens[LeadStart];
+							Parameter.ConceptConstraintRange.Position.End = {std::string(FileLabel), EndTok.Location.Line, EndTok.Location.Column};
+						}
+					}
+					else if (Class.bMatchesType && !Class.bMatchesConcept)
+					{
+						Parameter.Kind = ETemplateParameterKind::Value;
+						Parameter.ValueTypeName = ParseTypeName();
+						if (bHasError) return false;
+					}
+					else
+					{
+						// Ambiguous (both concept & type at same priority) or not yet resolved:
+						// defer final disambiguation/diagnostics to ProgramPreparation.
+						Current = ConceptLeadEnd;
+						Parameter.Kind = ETemplateParameterKind::Type;
+						Parameter.bPendingShorthandDisambiguation = true;
+						Parameter.PendingLeadingName = ConceptLeadText;
+						if (!SourceText.empty() && ConceptLeadEnd > LeadStart)
+						{
+							Parameter.ConceptConstraintRange = CaptureSourceRange(LeadStart, ConceptLeadEnd);
+						}
+						else
+						{
+							Parameter.ConceptConstraintRange.Position.Begin = {std::string(FileLabel), Tokens[LeadStart].Location.Line, Tokens[LeadStart].Location.Column};
+							const FToken& EndTok = ConceptLeadEnd > 0 ? Tokens[ConceptLeadEnd - 1] : Tokens[LeadStart];
+							Parameter.ConceptConstraintRange.Position.End = {std::string(FileLabel), EndTok.Location.Line, EndTok.Location.Column};
+						}
+					}
+				}
+				else
+				{
+					Parameter.Kind = ETemplateParameterKind::Value;
+					Parameter.ValueTypeName = ParseTypeName();
+					if (bHasError) return false;
+				}
 			}
 			if (!Match(ETokenKind::Identifier))
 			{
@@ -3534,7 +3683,14 @@ namespace VeroScript
 			if (MatchSymbol("="))
 			{
 				SawDefault = true;
-				if (Parameter.Kind == ETemplateParameterKind::Type)
+				if (Parameter.bPendingShorthandDisambiguation)
+				{
+					Parameter.PendingDefaultLocation = Peek().Location;
+					Parameter.PendingDefaultSource = ParseTemplateValueSource();
+					Parameter.DefaultSource = Parameter.PendingDefaultSource;
+					Parameter.DefaultTypeName = Parameter.PendingDefaultSource;
+				}
+				else if (Parameter.Kind == ETemplateParameterKind::Type)
 				{
 					++TypeNameParseDepth;
 					Parameter.DefaultTypeName = ParseTypeName();
@@ -3822,15 +3978,20 @@ namespace VeroScript
 		// preceding identifiers (normalized to `.`) form the optional base type:
 		// `using Base::Get`, `using Base.Get`, `using N::M::Base::Get`.
 		std::string Path(Previous().Lexeme);
-		while (MatchMemberAccessOp())
+		while (MatchSymbol("::"))
 		{
 			if (!Match(ETokenKind::Identifier))
 			{
-				ReportErrorAt(Peek(), "expected identifier after '.' / '::' in using declaration");
+				ReportErrorAt(Peek(), "expected identifier after '::' in using declaration");
 				return false;
 			}
 			Path += '.';
 			Path += Previous().Lexeme;
+		}
+		if (CheckSymbol("."))
+		{
+			ReportErrorAt(Peek(), "use '::' instead of '.' in using declaration");
+			return false;
 		}
 		std::string MemberName;
 		std::string BaseTypeName;
@@ -3969,7 +4130,7 @@ namespace VeroScript
 			}
 			return false;
 		}
-		while (MatchMemberAccessOp())
+		while (MatchSymbol("::"))
 		{
 			const std::string Component = ParseNameComponent();
 			if (bHasError || Component.empty())
@@ -3982,6 +4143,11 @@ namespace VeroScript
 			}
 			Friend.FunctionName += '.';
 			Friend.FunctionName += Component;
+		}
+		if (CheckSymbol("."))
+		{
+			ReportErrorAt(Peek(), "use '::' instead of '.' in friend declaration");
+			return false;
 		}
 		if (!MatchSymbol("("))
 		{

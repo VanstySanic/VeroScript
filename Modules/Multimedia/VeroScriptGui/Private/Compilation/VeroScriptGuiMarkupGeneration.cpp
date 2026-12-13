@@ -152,7 +152,7 @@ namespace VeroScript::Gui
 				Result += "private: @GuiProperty " + Unit.Script.Type + " BindingContext;\n";
 				Result +=
 				    "public: void VsguiFinalizeConfiguration() "
-				    "override{Super.VsguiFinalizeConfiguration();if(GetBindingContext()==nullptr){SetBindingContext(" +
+				    "override{Super::VsguiFinalizeConfiguration();if(GetBindingContext()==nullptr){SetBindingContext(" +
 				    Unit.Script.Type + "());}}\n";
 			}
 			Result += "private: VS::Gui::Elements VsguiElements_" + GuiScopeSuffix(Name) +
@@ -780,7 +780,7 @@ namespace VeroScript::Gui
 				return;
 			}
 			const auto Root = Input.Unit.bComponent ? std::string("this") : std::string("root");
-			std::string Code = Input.Unit.bComponent ? "{Super.VsguiInstallTemplate();" : "{";
+			std::string Code = Input.Unit.bComponent ? "{Super::VsguiInstallTemplate();" : "{";
 			if (!Input.Unit.bComponent)
 			{
 				const bool External = !Input.Unit.Script.bInline && !Input.Unit.Script.Source.Text.empty();

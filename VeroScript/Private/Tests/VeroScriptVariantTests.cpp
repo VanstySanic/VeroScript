@@ -178,9 +178,9 @@ void caught() {
 }
 caught();
 assert(type<variant>().kind() == "variant");
-int cref(const ref variant value) { return cast<int>(value); }
+int cref(variant const& value) { return cast<int>(value); }
 variant ref_value = 5;
-assert(cref(ref ref_value) == 5);
+assert(cref(&ref_value) == 5);
 enum Color { Red = 3 };
 enum class State { Ready = 4 };
 Color color = Red; variant e = color;

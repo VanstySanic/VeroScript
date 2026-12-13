@@ -35,7 +35,7 @@ Le tableau ci-dessous donne un aperçu rapide du langage. La syntaxe et les règ
 | Structures de données | Tableaux, cartes, ensembles, files d'attente, piles, deques, files d'attente prioritaires et canaux |
 | Système de types | `struct`, `class`, `interface`, espaces de noms, alias de type et contrôle d'accès |
 | Programmation orientée objet | Héritage, interfaces, méthodes virtuelles, remplacements, membres statiques, constructeurs et destructeurs |
-| Génériques et surcharges | Types et fonctions génériques, contraintes `where`, paramètres de type par défaut et surcharge de fonctions/méthodes/opérateurs |
+| Génériques et surcharges | Types et fonctions génériques, contraintes `where`, `requires` et `concept`, paramètres de type/valeur par défaut et surcharge de fonctions/méthodes/opérateurs |
 | Fonctions | Arguments par défaut, arguments variadiques, paramètres de référence, retours de référence, alias de référence, valeurs de fonction, lambdas et captures de référence |
 | Flux de contrôle | Conditions, boucles, `foreach`, `switch`, sauts, étiquettes et instructions return |
 | Bibliothèque standard | Chaînes, chemins, mathématiques, formatage, fichiers, entrées/sorties et concurrence |
@@ -72,7 +72,7 @@ Un script doit fournir un point d'entrée `main`. Le point d'entrée peut renvoy
 ```VeroScript
 int main()
 {
-	print("Hello, VeroScript!");
+	print("Hello, World!");
 	return 0;
 }
 ```
@@ -109,7 +109,7 @@ Pour les déploiements qui ne nécessitent pas de chargement dynamique, le backe
 
 Ce document décrit les fonctionnalités publiques actuelles de VeroScript. Les scripts, les caches de bytecode, les paquets et les liaisons d'hôte doivent utiliser des versions compatibles.
 
-VeroScript maintient délibérément sa propre limite d'exécution. La version actuelle ne fournit pas de sémantique de pointeur de script ni de syntaxe de concept C++ autonome ; `__VA_OPT__` pour les macros variadiques, les captures de références, les retours de références et la réflexion d'exécution sont des fonctionnalités publiques soumises aux propres règles de type et de durée de vie de VeroScript. Les interfaces utilisateur graphiques sont en dehors du runtime principal.
+VeroScript maintient délibérément sa propre limite d'exécution. La version actuelle ne fournit pas de sémantique de pointeur de script ; les clauses finales `requires (...)`, les déclarations `concept`, les formes abrégées `template<Concept T>` (dans le périmètre v1 documenté), `__VA_OPT__` pour les macros variadiques, les captures de références, les retours de références et la réflexion d'exécution sont des fonctionnalités publiques soumises aux propres règles de type et de durée de vie de VeroScript. Les interfaces utilisateur graphiques sont en dehors du runtime principal.
 
 Commencez par la [page d’accueil de la documentation](../../../../../Resources/Docs/User/fr-FR/index.md). Voir [Bases du langage](language-basics/index.md) pour la syntaxe et la sémantique, [Référence de la bibliothèque standard](standard-library/index.md) pour les API de bibliothèque et [Chaîne d’outils](../../../../../Resources/Docs/User/fr-FR/toolchain/index.md) pour la ligne de commande, le débogage, l'AOT, l'intégration d'hôte, WebAssembly/WASM et les SDK Interop.
 
@@ -129,4 +129,4 @@ La sélection intervient à la création des fabriques et à la préparation, ja
 
 [Documentation utilisateur](index.md) · [VeroScript](../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../en-US/introduction.md) · [fr-FR](introduction.md) · [ja-JP](../ja-JP/introduction.md) · [ko-KR](../ko-KR/introduction.md) · [zh-CN](../zh-CN/introduction.md) · [zh-TW](../zh-TW/introduction.md)
+Langue: [en-US](../en-US/introduction.md) · [de-DE](../de-DE/introduction.md) · [es-ES](../es-ES/introduction.md) · [fr-FR](introduction.md) · [it-IT](../it-IT/introduction.md) · [ja-JP](../ja-JP/introduction.md) · [ko-KR](../ko-KR/introduction.md) · [pt-BR](../pt-BR/introduction.md) · [ru-RU](../ru-RU/introduction.md) · [zh-CN](../zh-CN/introduction.md) · [zh-TW](../zh-TW/introduction.md)

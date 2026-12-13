@@ -1,7 +1,7 @@
 {
   "version": 1,
   "package": "vs-gui-cef",
-  "moduleVersion": "0.6.1",
+  "moduleVersion": "0.7.1",
   "entryPoint": "GuiCEF/VeroScriptGuiCEF.vs",
   "widgets": [
     {

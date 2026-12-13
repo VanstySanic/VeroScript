@@ -1,6 +1,6 @@
 # Génériques
 
-Les génériques permettent à un type ou à une fonction d'utiliser des paramètres de type dans sa déclaration et de remplacer des types concrets sur les sites d'utilisation. VeroScript prend en charge les structures, classes, interfaces et fonctions génériques, ainsi que les contraintes de type `where`.
+Les génériques permettent à un type ou à une fonction d'utiliser des paramètres de type et de valeur dans sa déclaration et de substituer des arguments concrets sur les sites d'utilisation. VeroScript prend en charge les structures, classes, interfaces et fonctions génériques, ainsi que les bornes d'interface `where`, les clauses finales de contraintes à la compilation `requires (...)` et les déclarations réutilisables `concept`.
 
 ## Types génériques
 
@@ -81,6 +81,97 @@ Les contraintes sont vérifiées au moment de la compilation. Un type concret ut
 
 Un alias de type d'interface ou une chaîne d'alias peut servir de contrainte : après `using Readable = IReadable;`, écrivez `where T : Readable`. Les alias d'interfaces génériques concrètes telles que `IBox<int>` sont également pris en charge. L'alias est résolu dans le module de la déclaration ; le type concret doit toujours implémenter l'interface obtenue.
 
+## Contraintes à la compilation (`requires`), `concept` et `if constexpr`
+
+VeroScript sépare les bornes d'interface, les contraintes booléennes à la compilation, les concepts structurels réutilisables et le branchement à la compilation dans le corps :
+
+| Construction | Rôle | Exemple |
+| --- | --- | --- |
+| `template<...>` ou `<...>` après le nom | Déclarer des paramètres de modèle de type et de valeur | `template<T, int N>` ou `readBlock<T, int N>` |
+| `template<Concept T>` | Raccourci de contrainte de concept à un paramètre | `template<Addable T>` ou `combine<Addable T>` |
+| `where` | Exiger la conformité à une interface | `where T : IReader` |
+| `requires (...)` | Filtrer un candidat par une expression `bool` à la compilation | `requires (N > 0 && N <= 64)` |
+| `concept` | Nommer une contrainte ou une vérification d'expression réutilisable à la compilation | `concept Readable<T> = requires(T x) { x.read(); };` |
+| `if constexpr (...)` | Sélectionner une branche à la compilation dans un corps déjà choisi | `if constexpr (std::Hashable<T>) { ... }` |
+
+### Clauses finales `requires (...)`
+
+Les fonctions libres génériques, modèles de méthodes, classes génériques, structures et interfaces acceptent une clause finale `requires` facultative après `where` (et après tout qualificatif de méthode ou liste d'héritage) :
+
+```VeroScript
+interface IReader
+{
+	virtual int read(int size) = 0;
+};
+
+class Reader : public IReader
+{
+public:
+	int read(int size) override
+	{
+		return size;
+	}
+};
+
+template<T, int N>
+int readBlock(T input)
+	where T : IReader
+	requires (N > 0 && N <= 64)
+{
+	return input.read(N);
+}
+
+int main()
+{
+	print(readBlock<Reader, 16>(Reader())); // 16
+	return 0;
+}
+```
+
+- La condition doit s'évaluer en un `bool` à la compilation (les entiers ne sont pas convertis implicitement). L'évaluation en court-circuit standard (`&&`, `||`, `!`) s'applique, de sorte que `requires (N != 0 && 64 / N > 0)` s'évalue sûrement à `false` lorsque `N == 0`.
+- Lorsque la condition entière est une unique référence de concept, les parenthèses extérieures peuvent être omises (`requires Readable<T>`).
+- Les contraintes sont vérifiées dans l'ordre : `where` d'abord, puis les raccourcis de concepts de la liste de paramètres de gauche à droite, puis la clause finale `requires`. Une contrainte `false` élimine le candidat sans instancier son corps, permettant de sélectionner d'autres surcharges viables.
+- **Limites du périmètre v1** : les clauses `requires` en préfixe autonomes, les contraintes sur modèles d'alias, les contraintes sur déclarations non modèles et la déclaration de deux surcharges de signature par ailleurs identique distinguées uniquement par des clauses `requires` différentes ne sont pas prises en charge en 0.7.1.
+
+### Déclarations `concept` et vérifications `requires(T x) { ... }`
+
+Utilisez `concept` pour nommer des contraintes réutilisables sur des paramètres de type ou de valeur. Une expression `requires(params) { ... }` vérifie si des expressions sont valides et contrôle éventuellement leur type de résultat exact avec `{ expr } -> ExpectedType;` :
+
+```VeroScript
+template<T>
+concept Addable = requires(T a, T b)
+{
+	a + b;
+};
+
+template<T>
+concept ClosedAddable = requires(T a, T b)
+{
+	{ a + b } -> T;
+};
+
+template<Addable T>
+T sum_two(T a, T b)
+{
+	return a + b;
+}
+
+int main()
+{
+	print(sum_two(20, 22)); // 42
+	if constexpr (ClosedAddable<int>)
+	{
+		print("closed");
+	}
+	return 0;
+}
+```
+
+- Les formes `template<T> concept Name = ...;` et `concept Name<T> = ...;` sont toutes deux prises en charge.
+- `concept` et `requires` sont des mots-clés contextuels : les fonctions, variables ou types ordinaires nommés `concept` ou `requires` restent valides en dehors des positions de contrainte.
+- Les sondes de concept vérifient la validité des expressions et l'accès sans exécuter de constructeurs, de méthodes ni de callbacks hôte.
+- Pour les concepts intégrés de clés de conteneurs (`std::Equatable<T>` et `std::Hashable<K>`), voir [Conteneurs](containers.md).
+
 ## Membres et interfaces génériques
 
 Un type générique peut hériter d'une interface ou d'un type de base générique, et une interface peut elle-même avoir des paramètres de type :
@@ -133,4 +224,4 @@ Voir [method_templates.vs](../../../../Scripts/examples/method_templates.vs), [v
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/language-basics/generics.md) · [fr-FR](generics.md) · [ja-JP](../../ja-JP/language-basics/generics.md) · [ko-KR](../../ko-KR/language-basics/generics.md) · [zh-CN](../../zh-CN/language-basics/generics.md) · [zh-TW](../../zh-TW/language-basics/generics.md)
+Langue: [en-US](../../en-US/language-basics/generics.md) · [de-DE](../../de-DE/language-basics/generics.md) · [es-ES](../../es-ES/language-basics/generics.md) · [fr-FR](generics.md) · [it-IT](../../it-IT/language-basics/generics.md) · [ja-JP](../../ja-JP/language-basics/generics.md) · [ko-KR](../../ko-KR/language-basics/generics.md) · [pt-BR](../../pt-BR/language-basics/generics.md) · [ru-RU](../../ru-RU/language-basics/generics.md) · [zh-CN](../../zh-CN/language-basics/generics.md) · [zh-TW](../../zh-TW/language-basics/generics.md)

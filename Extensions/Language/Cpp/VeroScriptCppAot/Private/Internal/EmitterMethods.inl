@@ -1260,12 +1260,19 @@
 				ValueExpression = Runtime::IsReferenceTypeName(Target) || ValueExpr.Kind == EExprKind::Ref
 					|| ReferenceExpression == &ValueExpr ? nullptr : &ValueExpr;
 				std::string HandlePayload;
-				if (ValueExpr.Kind == EExprKind::Call && OpenGenericTypes.find("handle") == OpenGenericTypes.end()
+				const bool bExplicitStdHandleTarget = Target.compare(0, 11, "std.handle<") == 0
+					|| Target.compare(0, 12, "std::handle<") == 0
+					|| Target.compare(0, 11, "std.shared<") == 0
+					|| Target.compare(0, 12, "std::shared<") == 0;
+				if (ValueExpr.Kind == EExprKind::Call
+					&& (bExplicitStdHandleTarget || OpenGenericTypes.find("handle") == OpenGenericTypes.end())
 					&& TryParseHandleType(Target, HandlePayload))
 				{
 					const auto& Call = static_cast<const FCallExpr&>(ValueExpr);
-					if (Call.Callee == "handle" && Call.TypeArgs.empty()
-						&& !HasNonGenericHandleType())
+					if (((Call.Callee == "handle" && !HasNonGenericHandleType())
+							|| Call.Callee == "std.handle" || Call.Callee == "std::handle"
+							|| Call.Callee == "std.shared" || Call.Callee == "std::shared")
+						&& Call.TypeArgs.empty())
 					{
 						FCallExpr TypedCall(Target, {});
 						TypedCall.Location = Call.Location;
@@ -1360,9 +1367,18 @@
 					EmitExpr(ValueExpr);
 					return;
 				}
-				if (ValueType != "nullptr" && OpenGenericTypes.find("handle") == OpenGenericTypes.end()
+				if (ValueType != "nullptr"
+					&& (bExplicitStdHandleTarget || OpenGenericTypes.find("handle") == OpenGenericTypes.end())
 					&& TryParseHandleType(Target, HandlePayload))
 				{
+					std::string SourceHandlePayload;
+					if (TryParseHandleType(ValueType, SourceHandlePayload)
+						&& ResolveAliasChain(ApplyTypeSubst(HandlePayload))
+							== ResolveAliasChain(ApplyTypeSubst(SourceHandlePayload)))
+					{
+						EmitExpr(ValueExpr);
+						return;
+					}
 					bNeedsMemory = true;
 					bNeedsHandle = true;
 					Out << "std::make_shared<vs_SoftHandle<" << MapType(HandlePayload) << ">>(";

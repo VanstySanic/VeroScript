@@ -35,7 +35,7 @@ VeroScript 適合把一部分邏輯從宿主程式中分離出來，讓這部分
 | 資料結構 | 陣列、映射、集合、佇列、堆疊、雙端佇列、優先權佇列和通道 |
 | 類型系統 | `struct`、`class`、`interface`、命名空間、型別別名與存取控制 |
 | 物件導向 | 繼承、介面、虛函式、重寫、靜態成員、建構子與析構函式 |
-| 泛型與重載 | 泛型類型與函式、`where` 約束、預設型別參數、函式/方法/運算子重載 |
+| 泛型與重載 | 泛型類型與函式、`where`、`requires` 與 `concept` 約束、預設型別／值參數、函式/方法/運算子重載 |
 | 函式能力 | 預設參數、可變參數、引用參數、引用傳回、引用別名、函式值、Lambda 和引用擷取 |
 | 控制流程 | 條件、循環、`foreach`、`switch`、跳躍、標籤和傳回 |
 | 標準函式庫 | 字串、路徑、數學、格式化、檔案、輸入輸出與並發 |
@@ -72,7 +72,7 @@ veroscript --emit-package app.vsapp hello.vs
 ```VeroScript
 int main()
 {
-	print("Hello, VeroScript!");
+	print("Hello, World!");
 	return 0;
 }
 ```
@@ -109,7 +109,7 @@ VeroScript 的一個主要用途是嵌入 C++ 應用。宿主程式可以載入�
 
 本文文件描述目前公開的語言能力。腳本、位元組碼快取、套件和宿主綁定應使用相互相容的版本。
 
-VeroScript 有意保持獨立的執行階段邊界。目前版本不提供腳本指標語意和獨立的 C++ 概念語法；可變參數巨集的 `__VA_OPT__`、引用擷取、引用回傳和執行階段反射屬於目前公開語言能力，但仍遵循 VeroScript 自己的生命週期與型別規則。圖形介面也不屬於核心執行階段。
+VeroScript 有意保持獨立的執行階段邊界。目前版本不提供腳本指標語意；尾置 `requires (...)` 子句、`concept` 宣告、`template<Concept T>` 簡寫（在文件規定的 v1 範圍內）、可變參數巨集的 `__VA_OPT__`、引用擷取、引用回傳和執行階段反射屬於目前公開語言能力，但仍遵循 VeroScript 自己的生命週期與型別規則。圖形介面也不屬於核心執行階段。
 
 完整檔案從[檔案首頁](../../../../../Resources/Docs/User/zh-TW/index.md)開始。語言基本語法與語意見[語言基本特性](language-basics/index.md)，標準函式庫 API 見[標準函式庫參考](standard-library/index.md)，指令列、除錯、AOT、宿主整合、WebAssembly/WASM 和 Interop SDK 見[工具鏈](../../../../../Resources/Docs/User/zh-TW/toolchain/index.md)。
 
@@ -129,4 +129,4 @@ VeroScript 有意保持獨立的執行階段邊界。目前版本不提供腳本
 
 [使用者文件](index.md) · [VeroScript](../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../en-US/introduction.md) · [fr-FR](../fr-FR/introduction.md) · [ja-JP](../ja-JP/introduction.md) · [ko-KR](../ko-KR/introduction.md) · [zh-CN](../zh-CN/introduction.md) · [zh-TW](introduction.md)
+語言: [en-US](../en-US/introduction.md) · [de-DE](../de-DE/introduction.md) · [es-ES](../es-ES/introduction.md) · [fr-FR](../fr-FR/introduction.md) · [it-IT](../it-IT/introduction.md) · [ja-JP](../ja-JP/introduction.md) · [ko-KR](../ko-KR/introduction.md) · [pt-BR](../pt-BR/introduction.md) · [ru-RU](../ru-RU/introduction.md) · [zh-CN](../zh-CN/introduction.md) · [zh-TW](introduction.md)

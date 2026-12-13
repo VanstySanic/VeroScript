@@ -101,7 +101,7 @@ Method information provides:
 | `metadata_count()`, `metadata_key(i)`, `metadata_value(i)` | Queries metadata on the method declaration. |
 | `has_metadata(key)`, `metadata(key)`, `has_annotation(name)` | Looks up method metadata and annotations by name. |
 
-`parameter_type(i)` returns the underlying type after removing `ref` or `const ref`. To reconstruct the full parameter semantics, also inspect `parameter_is_ref(i)` and `parameter_is_const(i)`.
+`parameter_type(i)` returns the target type after removing the trailing `&` (for example, `C&`, `C const&`, `const C&`, and `const C const&` report `parameter_is_ref(i)` as `true`, `parameter_type(i)` as `C`, `C`, `const C`, `const C`, and `parameter_is_const(i)` as `false`, `true`, `false`, `true`). Note that `parameter_is_const(i)` reports slot constness; inspect `parameter_type(i)` as well to determine whether a class target is read-only.
 
 ## Executable reflection
 
@@ -109,8 +109,8 @@ Method information provides:
 For a `const` receiver, only a `mutable` field can be written. `get<V>` can
 still read these fields.
 
-After selecting descriptors for `Counter.value`, `Counter.add`, and
-`Counter.twice` and creating an instance named `counter`, use an explicit value
+After selecting descriptors for `Counter::value`, `Counter::add`, and
+`Counter::twice` and creating an instance named `counter`, use an explicit value
 or return type:
 
 ```VeroScript
@@ -136,9 +136,9 @@ executable reflection at compile time. Bytecode packages from older development 
 Rebuild them from source with the current compiler.
 See the [complete executable example](../../../../Scripts/examples/reflection_executable.vs).
 
-`invoke` and `invoke_static` support reference parameters and reference returns. Pass reference arguments explicitly as `&value` or `ref value`; their types must match exactly, and writable references cannot bind read-only storage. Use `invoke<int&>(receiver, ...)` or `invoke<const int&>(receiver, ...)` for reference returns, and the same type arguments with `invoke_static`. Returned references preserve aliasing and constness; ordinary value reads dereference them. Storage uses the same managed reference cells as ordinary calls, without copying arguments to simulate writeback. All arguments are validated before entering the method. Changes made before a method throws follow ordinary call semantics.
+`invoke` and `invoke_static` support reference parameters and reference returns. Pass reference arguments explicitly as `&value`; their types must match exactly, and writable references cannot bind read-only storage. Use `invoke<int&>(receiver, ...)` or `invoke<const int&>(receiver, ...)` for reference returns, and the same type arguments with `invoke_static`. Returned references preserve aliasing and constness; ordinary value reads dereference them. Storage uses the same managed reference cells as ordinary calls, without copying arguments to simulate writeback. All arguments are validated before entering the method. Changes made before a method throws follow ordinary call semantics.
 
-To pass a returned reference as another reference argument, first bind it to a local reference, then pass `&alias` or `ref alias`.
+To pass a returned reference as another reference argument, first bind it to a local reference, then pass `&alias`.
 
 Object arguments are also validated using their static types at the call site: valid upcasts and null handles are accepted, while implicit downcasts are rejected before entering the method body. Use an explicit `cast<T>` before passing a downcast value. `set<V>` checks source-type assignability to `V` at compile time. `void` expressions cannot be arguments.
 
@@ -150,7 +150,7 @@ Struct and fixed-array arguments passed by value are copied at each argument eva
 
 `module_info()` exposes the declarations visible from the entry module. Use `function_count()`, `global_count()`, and `type_count()` as bounds, then construct `function_info(i)` or `global_info(i)`. `type_name(i)` returns each visible script type name. Imported private declarations are not exposed; entry-module private declarations and exported imported declarations remain visible according to the normal import/export rules.
 
-`function_info` reports the name, stable linkage name, module path, return and parameter signature, `ref`/`const` flags, deleted/exported flags, and declaration metadata. `global_info` reports the name, linkage name, module path, declared/runtime types, const/exported flags, and declaration metadata. Static data members remain fields and are not duplicated in `global_info`.
+`function_info` reports the name, stable linkage name, module path, return and parameter signature, reference/`const` flags, deleted/exported flags, and declaration metadata. `global_info` reports the name, linkage name, module path, declared/runtime types, const/exported flags, and declaration metadata. Static data members remain fields and are not duplicated in `global_info`.
 
 For an enum `E`, construct `enum_member_info<E>(type<E>().qualified_name, i)` to inspect an enumerator's name, full `int64` value, and declaration metadata. This complements the compact enum queries already available on `type<E>`.
 
@@ -319,4 +319,4 @@ Use `display_name()`, `is_nested()`, `is_local()`, `declaring_type_name()`, `dec
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](reflection.md) · [fr-FR](../../fr-FR/language-basics/reflection.md) · [ja-JP](../../ja-JP/language-basics/reflection.md) · [ko-KR](../../ko-KR/language-basics/reflection.md) · [zh-CN](../../zh-CN/language-basics/reflection.md) · [zh-TW](../../zh-TW/language-basics/reflection.md)
+Language: [en-US](reflection.md) · [de-DE](../../de-DE/language-basics/reflection.md) · [es-ES](../../es-ES/language-basics/reflection.md) · [fr-FR](../../fr-FR/language-basics/reflection.md) · [it-IT](../../it-IT/language-basics/reflection.md) · [ja-JP](../../ja-JP/language-basics/reflection.md) · [ko-KR](../../ko-KR/language-basics/reflection.md) · [pt-BR](../../pt-BR/language-basics/reflection.md) · [ru-RU](../../ru-RU/language-basics/reflection.md) · [zh-CN](../../zh-CN/language-basics/reflection.md) · [zh-TW](../../zh-TW/language-basics/reflection.md)

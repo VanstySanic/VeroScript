@@ -7,8 +7,8 @@ VeroScript는 C++ 호스트에 내장될 수 있습니다. 호스트는 일반�
 Core는 암시적 인터프리터를 제공하지 않습니다. 아래 예제는 별도로 배포되는 정적 바이트코드 VM을 사용합니다. 두 SDK 패키지를 찾고 두 대상을 링크한 뒤 각 엔진 설정 또는 Session을 명시적으로 구성하세요. 링크만으로는 백엔드가 선택되지 않습니다.
 
 ```cmake
-find_package(VeroScriptCpp 0.6.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.7.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -506,4 +506,4 @@ Core, C++ 임베딩, Application 소스는 `PathUtil::FromUtf8` / `ToUtf8`로 C+
 
 [사용자 문서](index.md) · [VeroScript](../../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../en-US/embedding.md) · [fr-FR](../fr-FR/embedding.md) · [ja-JP](../ja-JP/embedding.md) · [ko-KR](embedding.md) · [zh-CN](../zh-CN/embedding.md) · [zh-TW](../zh-TW/embedding.md)
+언어: [en-US](../en-US/embedding.md) · [de-DE](../de-DE/embedding.md) · [es-ES](../es-ES/embedding.md) · [fr-FR](../fr-FR/embedding.md) · [it-IT](../it-IT/embedding.md) · [ja-JP](../ja-JP/embedding.md) · [ko-KR](embedding.md) · [pt-BR](../pt-BR/embedding.md) · [ru-RU](../ru-RU/embedding.md) · [zh-CN](../zh-CN/embedding.md) · [zh-TW](../zh-TW/embedding.md)

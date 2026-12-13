@@ -10,7 +10,7 @@
 			if (Token.Kind == ETokenKind::Keyword)
 			{
 				// Type-name fragments — shared classifiers + qualifiers (no `signed`).
-				return VeroScript::IsTypeKeyword(Token.Lexeme) || VeroScript::IsContainerTypeKeyword(Token.Lexeme) || (Token.Lexeme == "const" || Token.Lexeme == "constexpr") || Token.Lexeme == "ref";
+				return VeroScript::IsTypeKeyword(Token.Lexeme) || VeroScript::IsContainerTypeKeyword(Token.Lexeme) || (Token.Lexeme == "const" || Token.Lexeme == "constexpr");
 			}
 			if (Token.Kind == ETokenKind::Symbol)
 			{
@@ -60,7 +60,7 @@
 					}
 					--TypeEnd;
 				}
-				while (TypeEnd > 0 && Tokens[TypeEnd].Kind == ETokenKind::Keyword && (Tokens[TypeEnd].Lexeme == "ref" || Tokens[TypeEnd].Lexeme == "const" || Tokens[TypeEnd].Lexeme == "constexpr"))
+				while (TypeEnd > 0 && Tokens[TypeEnd].Kind == ETokenKind::Keyword && (Tokens[TypeEnd].Lexeme == "const" || Tokens[TypeEnd].Lexeme == "constexpr"))
 				{
 					--TypeEnd;
 				}
@@ -79,7 +79,7 @@
 				std::string TypeName;
 				for (std::size_t TokenIndex = TypeStart; TokenIndex <= TypeEnd; ++TokenIndex)
 				{
-					if (Tokens[TokenIndex].Kind == ETokenKind::Keyword && (Tokens[TokenIndex].Lexeme == "const" || Tokens[TokenIndex].Lexeme == "constexpr" || Tokens[TokenIndex].Lexeme == "ref"))
+					if (Tokens[TokenIndex].Kind == ETokenKind::Keyword && (Tokens[TokenIndex].Lexeme == "const" || Tokens[TokenIndex].Lexeme == "constexpr"))
 					{
 						continue;
 					}
@@ -1109,7 +1109,7 @@
 					}
 					--TypeIndex;
 				}
-				while (TypeIndex > 0 && Tokens[TypeIndex].Kind == ETokenKind::Keyword && (Tokens[TypeIndex].Lexeme == "ref" || Tokens[TypeIndex].Lexeme == "const" || Tokens[TypeIndex].Lexeme == "constexpr"))
+				while (TypeIndex > 0 && Tokens[TypeIndex].Kind == ETokenKind::Keyword && (Tokens[TypeIndex].Lexeme == "const" || Tokens[TypeIndex].Lexeme == "constexpr"))
 				{
 					--TypeIndex;
 				}
@@ -1628,6 +1628,50 @@
 				{
 					return EmptyCompletionAtCaret(Source, Position, Caret);
 				}
+				if (!bMemberSite && !IsInsideExecutableBrace(Source, Position))
+				{
+					std::size_t DeclStart = 0;
+					for (const FToken& Tok : ContextTokens)
+					{
+						if (Tok.Location.Line > Position.Line || (Tok.Location.Line == Position.Line && Tok.Location.Column >= Position.Column))
+						{
+							break;
+						}
+						if (Tok.Kind == ETokenKind::Symbol && (Tok.Lexeme == ";" || Tok.Lexeme == "}" || Tok.Lexeme == "{"))
+						{
+							std::size_t EndOff = 0;
+							if (FindSourceOffset(Source, Tok.Location.Line, Tok.Location.Column + 1, EndOff))
+							{
+								DeclStart = EndOff;
+							}
+						}
+					}
+					if (DeclStart < Caret)
+					{
+						std::size_t LineEnd = Caret;
+						while (LineEnd < Source.size() && Source[LineEnd] != '\n' && Source[LineEnd] != '\r')
+						{
+							++LineEnd;
+						}
+						const std::string_view Slice = Source.substr(DeclStart, LineEnd - DeclStart);
+						if (Slice.find(':') == std::string_view::npos &&
+						    (Slice.find("template") != std::string_view::npos || Slice.find("requires") != std::string_view::npos))
+						{
+							Recovered.assign(Source);
+							for (std::size_t Index = DeclStart; Index < LineEnd; ++Index)
+							{
+								if (Recovered[Index] != '\n' && Recovered[Index] != '\r')
+								{
+									Recovered[Index] = ' ';
+								}
+							}
+							if (TryCompleteRecovered(Recovered) && !Result.Items.empty())
+							{
+								return Result;
+							}
+						}
+					}
+				}
 
 				{
 					FGotoCompletionContext GotoContext;
@@ -2144,6 +2188,58 @@
 				return false;
 			}
 			const FToken& Receiver = Tokens[DotIndex - 1];
+			// Detect `obj.A::` / `this.A::` / `obj.N::A<int>::` (CORE-01 explicit ancestor selection).
+			if (Tokens[DotIndex].Kind == ETokenKind::Symbol && Tokens[DotIndex].Lexeme == "::" && DotIndex >= 3
+			    && (Receiver.Kind == ETokenKind::Identifier || (Receiver.Kind == ETokenKind::Symbol && (Receiver.Lexeme == ">" || Receiver.Lexeme == ">>"))))
+			{
+				std::size_t QualStart = DotIndex - 1;
+				if (Receiver.Kind == ETokenKind::Symbol)
+				{
+					std::size_t GenericOpen = 0;
+					if (MatchOpening(Tokens, QualStart, "<", ">", GenericOpen) && GenericOpen > 0)
+					{
+						QualStart = GenericOpen - 1;
+					}
+					else
+					{
+						QualStart = 0;
+					}
+				}
+				if (QualStart > 0 && Tokens[QualStart].Kind == ETokenKind::Identifier)
+				{
+					while (QualStart >= 2 && Tokens[QualStart - 1].Kind == ETokenKind::Symbol && Tokens[QualStart - 1].Lexeme == "::"
+					       && Tokens[QualStart - 2].Kind == ETokenKind::Identifier)
+					{
+						QualStart -= 2;
+					}
+					if (QualStart >= 2 && Tokens[QualStart - 1].Kind == ETokenKind::Symbol && Tokens[QualStart - 1].Lexeme == ".")
+					{
+						std::string AncestorType;
+						for (std::size_t TokenIdx = QualStart; TokenIdx < DotIndex; ++TokenIdx)
+						{
+							if (Tokens[TokenIdx].Kind == ETokenKind::Symbol && Tokens[TokenIdx].Lexeme == "::")
+							{
+								AncestorType.push_back('.');
+							}
+							else
+							{
+								AncestorType.append(Tokens[TokenIdx].Lexeme.data(), Tokens[TokenIdx].Lexeme.size());
+							}
+						}
+						if (FillMemberContextFromReceiverToken(Tokens, QualStart - 1, Out))
+						{
+							const FToken& BeforeDot = Tokens[QualStart - 2];
+							if (BeforeDot.Kind == ETokenKind::Symbol && (BeforeDot.Lexeme == ")" || BeforeDot.Lexeme == "]" || BeforeDot.Lexeme == "}"))
+							{
+								Out.bPostfixReceiver = true;
+							}
+							Out.bQualifiedAncestor = true;
+							Out.AncestorTypeName = std::move(AncestorType);
+							return true;
+						}
+					}
+				}
+			}
 			if (Receiver.Kind == ETokenKind::Symbol && (Receiver.Lexeme == ">" || Receiver.Lexeme == ">>"))
 			{
 				// Retain the complete type application before `::`, including outer
@@ -2338,6 +2434,7 @@
 				}
 
 				Out.bActive = true;
+				Out.bScopeOperator = Dot.Lexeme == "::";
 				Out.bHasReplaceRange = true;
 				Out.ReplaceLine = Token.Location.Line;
 				Out.ReplaceStartColumn = Token.Location.Column;
@@ -2393,6 +2490,7 @@
 				}
 				Out = std::move(Candidate);
 				Out.bActive = true;
+				Out.bScopeOperator = Dot.Lexeme == "::";
 				Out.Prefix.clear();
 				Out.bHasReplaceRange = false;
 				Out.bNamespacePrefix = Dot.Lexeme == "::" && FindStandardNamespaceMetadata(Out.ReceiverName);

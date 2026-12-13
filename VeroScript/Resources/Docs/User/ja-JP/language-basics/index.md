@@ -49,4 +49,4 @@
 
 [ユーザー文書](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../../en-US/language-basics/index.md) · [fr-FR](../../fr-FR/language-basics/index.md) · [ja-JP](index.md) · [ko-KR](../../ko-KR/language-basics/index.md) · [zh-CN](../../zh-CN/language-basics/index.md) · [zh-TW](../../zh-TW/language-basics/index.md)
+言語: [en-US](../../en-US/language-basics/index.md) · [de-DE](../../de-DE/language-basics/index.md) · [es-ES](../../es-ES/language-basics/index.md) · [fr-FR](../../fr-FR/language-basics/index.md) · [it-IT](../../it-IT/language-basics/index.md) · [ja-JP](index.md) · [ko-KR](../../ko-KR/language-basics/index.md) · [pt-BR](../../pt-BR/language-basics/index.md) · [ru-RU](../../ru-RU/language-basics/index.md) · [zh-CN](../../zh-CN/language-basics/index.md) · [zh-TW](../../zh-TW/language-basics/index.md)

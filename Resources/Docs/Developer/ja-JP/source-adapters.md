@@ -14,7 +14,7 @@ React Native 0.76+ モバイルビルド（JavaScript と TypeScript で共有�
 
 ## TypeScript
 
-[パッケージマニフェスト](../../../../Extensions/Language/TypeScript/package.json)は、ホスト、フロントエンド、変換、バインディング生成、AOT のエクスポートを個別に定義します。TypeScript への依存関係はソースツールで使います。ホスト用インポートは JavaScript SDK のバージョンと機能を検査します。[AOT 生成器](../../../../Extensions/Language/TypeScript/VeroScriptTypeScriptAot/CMakeLists.txt)は CMake 3.25 以上、C++17、Core SDK 0.6.1 以上を使ってホスト上でビルドします。AOT の実装は生成器の `Private` ディレクトリにあります。
+[パッケージマニフェスト](../../../../Extensions/Language/TypeScript/package.json)は、ホスト、フロントエンド、変換、バインディング生成、AOT のエクスポートを個別に定義します。TypeScript への依存関係はソースツールで使います。ホスト用インポートは JavaScript SDK のバージョンと機能を検査します。[AOT 生成器](../../../../Extensions/Language/TypeScript/VeroScriptTypeScriptAot/CMakeLists.txt)は CMake 3.25 以上、C++17、Core SDK 0.7.1 以上を使ってホスト上でビルドします。AOT の実装は生成器の `Private` ディレクトリにあります。
 
 <a id="lua"></a>
 
@@ -52,4 +52,4 @@ CMake 3.25 以降、C++17、JDK 17+（`--release 17`）、および対応する 
 
 ---
 
-[en-US](../en-US/source-adapters.md) · [fr-FR](../fr-FR/source-adapters.md) · [ja-JP](source-adapters.md) · [ko-KR](../ko-KR/source-adapters.md) · [zh-CN](../zh-CN/source-adapters.md) · [zh-TW](../zh-TW/source-adapters.md)
+[en-US](../en-US/source-adapters.md) · [de-DE](../de-DE/source-adapters.md) · [es-ES](../es-ES/source-adapters.md) · [fr-FR](../fr-FR/source-adapters.md) · [it-IT](../it-IT/source-adapters.md) · [ja-JP](source-adapters.md) · [ko-KR](../ko-KR/source-adapters.md) · [pt-BR](../pt-BR/source-adapters.md) · [ru-RU](../ru-RU/source-adapters.md) · [zh-CN](../zh-CN/source-adapters.md) · [zh-TW](../zh-TW/source-adapters.md)

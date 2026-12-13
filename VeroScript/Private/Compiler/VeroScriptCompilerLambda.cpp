@@ -624,6 +624,29 @@ namespace VeroScript
 			case EExprKind::MethodCall:
 				{
 					const FMethodCallExpr& MethodCall = static_cast<const FMethodCallExpr&>(Expression);
+					if (MethodCall.Separator == EMemberAccessSeparator::Scope && MethodCall.Object)
+					{
+						std::string StaticObjName;
+						if (TryResolveTypeNameReceiver(*MethodCall.Object, StaticObjName) &&
+						    !IsEnumTypeName(StaticObjName) &&
+						    CurrentFunction && CurrentFunction->bIsMethod && Module &&
+						    CurrentFunction->OwnerTypeIndex < Module->Types.size() &&
+						    IsSubtypeOf(Module->Types[CurrentFunction->OwnerTypeIndex].Name, StaticObjName))
+						{
+							std::string ResolvedOwner;
+							const FMethodDecl* MethodDecl = nullptr;
+							if (ResolveMethodForCall(StaticObjName, MethodCall.Method, {}, ResolvedOwner, MethodDecl,
+							        MethodCall.Location, true, false, nullptr, CurrentFunction->bIsConstMethod) &&
+							    MethodDecl && !MethodDecl->bIsStatic)
+							{
+								OutNeedsThis = true;
+								if (!RequireThisContext())
+								{
+									return false;
+								}
+							}
+						}
+					}
 					if (!WalkReceiver(*MethodCall.Object))
 					{
 						return false;

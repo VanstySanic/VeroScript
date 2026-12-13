@@ -188,7 +188,7 @@ void main(){
 	    "    catch (int value) { print(value); }\n"
 	    "    try { try { throw 22; } catch (int& value) { value = 23; throw; } }\n"
 	    "    catch (int value) { print(value); }\n"
-	    "    try { try { throw 24; } catch (ref int value) { value = 25; throw; } }\n"
+	    "    try { try { throw 24; } catch (int& value) { value = 25; throw; } }\n"
 	    "    catch (int value) { print(value); }\n"
 	    "    try { try { throw 26; } catch (int& value) { GenericCtor<int> item(); throw; } }\n"
 	    "    catch (int value) { print(value); }\n"
@@ -247,8 +247,8 @@ void main(){
 	const std::string RefReplacementSource =
 	    "void deep(int n) { if (n > 0) { deep(n - 1); } } "
 	    "class Trace { public: ~Trace() { deep(100); print(78); } }; "
-	    "void replace(ref Trace value) { value = Trace(); } "
-	    "void main() { Trace value(); replace(ref value); print(79); }";
+	    "void replace(Trace& value) { value = Trace(); } "
+	    "void main() { Trace value(); replace(&value); print(79); }";
 	for (const VeroScript::EExecutionBackend Backend : {
 	         VeroScript::EExecutionBackend::Vm,
 	         VeroScript::EExecutionBackend::Mixed})
@@ -302,7 +302,7 @@ void main(){
 				return EXIT_FAILURE;
 			}
 			if (!Expect(ExpectOutput(RefReplacementSource, "78\n79\n78\n", Backend, Mode),
-			        "ref replacement must reacquire frame storage after reentrant destruction"))
+			        "replacement& must reacquire frame storage after reentrant destruction"))
 			{
 				return EXIT_FAILURE;
 			}
@@ -476,10 +476,10 @@ void main(){
 	const auto RefCleanupModule = CompileSource(
 	    "void deep(int n) { if (n > 0) { deep(n - 1); } } "
 	    "struct Trace { public: int value = 1; ~Trace() { deep(100); print(78); } }; "
-	    "void fail(ref Trace left, ref Trace right) { throw 9; } "
-	    "void noop(ref Trace left, ref Trace right) {} "
-	    "function(ref Trace, ref Trace)->void get_fail() { return fail; } "
-	    "function(ref Trace, ref Trace)->void get_noop() { return noop; } "
+	    "void fail(Trace& left, Trace& right) { throw 9; } "
+	    "void noop(Trace& left, Trace& right) {} "
+	    "function(Trace&, Trace&)->void get_fail() { return fail; } "
+	    "function(Trace&, Trace&)->void get_noop() { return noop; } "
 	    "void main() {}",
 	    RefCleanupError);
 	if (!Expect(static_cast<bool>(RefCleanupModule), "compile ref cleanup fixture"))
@@ -500,14 +500,14 @@ void main(){
 				VeroScript::FObjectHandle Left;
 				VeroScript::FObjectHandle Right;
 				if (!Expect(FactoryVm.ConstructObject(*RefCleanupModule, "Trace", {}, Left, nullptr) && FactoryVm.ConstructObject(*RefCleanupModule, "Trace", {}, Right, nullptr),
-				        "construct ref entry fixture"))
+				        "construct entry& fixture"))
 				{
 					return EXIT_FAILURE;
 				}
 				VeroScript::FValue CallableValue;
 				if (!Expect(FactoryVm.ExecuteFreeFunction(*RefCleanupModule,
 				                bFail ? "get_fail" : "get_noop", {}, nullptr, nullptr, &CallableValue),
-				        "obtain ref entry callable"))
+				        "obtain entry& callable"))
 				{
 					return EXIT_FAILURE;
 				}
@@ -529,9 +529,9 @@ void main(){
 				    : Vm.ExecuteFreeFunction(*RefCleanupModule, Name, Args, nullptr,
 				          nullptr, nullptr, nullptr, &Args);
 				if (!Expect(bOk == !bFail && Vm.HasError() == bFail && Output.str() == "78\n78\n" && (!bFail || (std::get<VeroScript::FObjectHandle>(Args[0]).get() == OriginalLeft && std::get<VeroScript::FObjectHandle>(Args[1]).get() == OriginalRight)),
-				        "ref entry cleanup/write-back must survive reentrant destructors") ||
+				        "entry& cleanup/write-back must survive reentrant destructors") ||
 				    !Expect(Vm.Execute(*RecoveryModule, VeroScript::ERunMode::Script) && !Vm.HasError() && Output.str() == "78\n78\n79\n",
-				        "VM must recover after ref entry cleanup/write-back"))
+				        "VM must recover after entry& cleanup/write-back"))
 				{
 					std::cerr << "backend=" << static_cast<int>(Backend)
 					          << " callable=" << bCallable << " fail=" << bFail
@@ -661,7 +661,7 @@ void main(){
 	    InvalidRefThrowError);
 	if (!Expect(
 	        !InvalidRefThrow,
-	        "throwing a ref binding must be rejected before it reaches the VM"))
+	        "throwing a binding& must be rejected before it reaches the VM"))
 	{
 		std::cerr << InvalidRefThrowError << '\n';
 		return EXIT_FAILURE;

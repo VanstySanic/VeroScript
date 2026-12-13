@@ -97,7 +97,7 @@ void VerifyBindings()
 			{
 				Game::Host::Counter counter = Game::Host::Counter(34);
 				int input = 6;
-				int result = counter.Touch(ref input);
+				int result = counter.Touch(&input);
 				array<int> values = counter.Scale(array<int>{1, 2});
 				return result + input + counter.Read() + values[1];
 			}

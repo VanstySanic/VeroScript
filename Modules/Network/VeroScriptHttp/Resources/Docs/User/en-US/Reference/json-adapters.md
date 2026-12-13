@@ -7,7 +7,7 @@ TrySetJsonBody encodes completely before atomically replacing body/Content-Type;
 ## Examples
 
 ```cmake
-find_package(VeroScriptHttp 0.6.1 EXACT REQUIRED COMPONENTS Json)
+find_package(VeroScriptHttp 0.7.1 EXACT REQUIRED COMPONENTS Json)
 target_link_libraries(my_app PRIVATE VeroScript::HttpJson)
 ```
 
@@ -17,4 +17,4 @@ target_link_libraries(my_app PRIVATE VeroScript::HttpJson)
 
 [Http](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/en-US/index.md)
 
-[en-US](json-adapters.md) · [fr-FR](../../fr-FR/Reference/json-adapters.md) · [ja-JP](../../ja-JP/Reference/json-adapters.md) · [ko-KR](../../ko-KR/Reference/json-adapters.md) · [zh-CN](../../zh-CN/Reference/json-adapters.md) · [zh-TW](../../zh-TW/Reference/json-adapters.md)
+[en-US](json-adapters.md) · [de-DE](../../de-DE/Reference/json-adapters.md) · [es-ES](../../es-ES/Reference/json-adapters.md) · [fr-FR](../../fr-FR/Reference/json-adapters.md) · [it-IT](../../it-IT/Reference/json-adapters.md) · [ja-JP](../../ja-JP/Reference/json-adapters.md) · [ko-KR](../../ko-KR/Reference/json-adapters.md) · [pt-BR](../../pt-BR/Reference/json-adapters.md) · [ru-RU](../../ru-RU/Reference/json-adapters.md) · [zh-CN](../../zh-CN/Reference/json-adapters.md) · [zh-TW](../../zh-TW/Reference/json-adapters.md)

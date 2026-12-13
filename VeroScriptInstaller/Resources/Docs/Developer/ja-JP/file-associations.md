@@ -6,7 +6,7 @@
 
 インストール記録の任意フィールド `fileAssociations` は設定、所有者、値、作成したキーを保持し、省略時は関連付け記録なしとして扱います。変更前に意図をジャーナルへ記録し、適用時に以前の値と所有者マーカーを再確認し、逆順でロールバックします。修復・更新は後からのユーザー変更を取り戻さず、tombstone が所有権の喪失を記録します。所有する空のキーだけを削除し、他のアプリや並行書込みを保持します。
 
-バンドル Tool の `install` は値なしフラグ `--associate-vs`、`--associate-vsapp`、`--package-icon`、`--choose-defaults` を受け付け、最後のフラグには最初の二つのうち一つ以上が必要です。これらは Tool 用で、GUI インストーラー引数ではありません。App は任意のウィザードページと `App/Resources/Localization/<locale>/associations.json` を管理します。六言語のキーとプレースホルダーを揃え、設定画面を開けない場合もインストールの成否と区別します。
+バンドル Tool の `install` は値なしフラグ `--associate-vs`、`--associate-vsapp`、`--package-icon`、`--choose-defaults` を受け付け、最後のフラグには最初の二つのうち一つ以上が必要です。これらは Tool 用で、GUI インストーラー引数ではありません。App は任意のウィザードページと `App/Resources/Localization/<locale>/associations.json` を管理します。全登録言語のキーとプレースホルダーを揃え、設定画面を開けない場合もインストールの成否と区別します。
 
 実行を許可された場合は、利用できない機能、Runtime の選択解除、既存所有者、ユーザー変更、修復・更新、部分適用、回復、削除を分離したレジストリアダプター／ハイブで検証します。実際の Windows シェル動作は別途検証します。静的文書検査だけではレジストリの副作用、アイコン更新、既定アプリ画面を保証できません。
 
@@ -18,4 +18,4 @@
 
 [Installer](index.md)
 
-[en-US](../en-US/file-associations.md) · [fr-FR](../fr-FR/file-associations.md) · [ja-JP](file-associations.md) · [ko-KR](../ko-KR/file-associations.md) · [zh-CN](../zh-CN/file-associations.md) · [zh-TW](../zh-TW/file-associations.md)
+[en-US](../en-US/file-associations.md) · [de-DE](../de-DE/file-associations.md) · [es-ES](../es-ES/file-associations.md) · [fr-FR](../fr-FR/file-associations.md) · [it-IT](../it-IT/file-associations.md) · [ja-JP](file-associations.md) · [ko-KR](../ko-KR/file-associations.md) · [pt-BR](../pt-BR/file-associations.md) · [ru-RU](../ru-RU/file-associations.md) · [zh-CN](../zh-CN/file-associations.md) · [zh-TW](../zh-TW/file-associations.md)

@@ -44,7 +44,7 @@ Public NotInheritable Class VeroScriptMobileHost
 			Dim script = String.Join(Environment.NewLine, {
 				"int64 counter = 9007199254740993i64;",
 				"int64 script_double(int64 x) { return x * 2; }",
-				"int64 bump(int64 delta) { int64 v = counter; int64 doubled = host_step(ref v, delta); counter = v; return doubled; }",
+				"int64 bump(int64 delta) { int64 v = counter; int64 doubled = host_step(&v, delta); counter = v; return doubled; }",
 				"int main() { print(""vb-mobile:{}"", counter); return 0; }"
 			})
 			Dim loaded = session.LoadSource(script, "mobile-vb.vs")

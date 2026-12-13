@@ -20,7 +20,7 @@ Schema 採 Draft 2020-12、精確數值、動態參考與 unevaluated 組合，�
 
 編譯/驗證檢查工作量、取消、節點、文字與深度。URI 最多 64 KiB、正規表示式 4096 位元組、一次表示式執行保留配置 16 MiB；堆疊/步數保護也可回報 Limit。報告為 1–16384 項，含子錯誤，截斷不代表成功。schema_report 提供 valid/truncated/size/issue 與 JSON details。
 
-另有 try_compile_schema、try_validate_schema、try_compile_schema_with_options(value,options,resources,ref schema,ref error)、try_validate_schema_with_limits(schema,value,max_issues,limits,ref report,ref error)、try_compile_pointer_with_limits、pointer.try_resolve[_with_limits]、document.try_get。根不存在時保留輸出並回傳 false。已編譯 Pointer 使用時重新檢查目前 token/depth/work 限額。
+另有 try_compile_schema、try_validate_schema、try_compile_schema_with_options(value,options,resources,schema,error)、try_validate_schema_with_limits(schema,value,max_issues,limits,report,error)、try_compile_pointer_with_limits、pointer.try_resolve[_with_limits]、document.try_get。根不存在時保留輸出並回傳 false。已編譯 Pointer 使用時重新檢查目前 token/depth/work 限額。
 
 - [C++ 型別對映](native-mapping.md)
 - [腳本物件對映](script-mapping.md)
@@ -37,7 +37,7 @@ print(report.issue(0).get("keyword").as_string());
 ```
 
 ```cmake
-find_package(VeroScriptJson 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptJson 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Json)
 ```
 
@@ -49,4 +49,4 @@ target_link_libraries(app PRIVATE VeroScript::Json)
 
 [JSON](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-[en-US](../../en-US/Reference/README.md) · [fr-FR](../../fr-FR/Reference/README.md) · [ja-JP](../../ja-JP/Reference/README.md) · [ko-KR](../../ko-KR/Reference/README.md) · [zh-CN](../../zh-CN/Reference/README.md) · [zh-TW](README.md)
+[en-US](../../en-US/Reference/README.md) · [de-DE](../../de-DE/Reference/README.md) · [es-ES](../../es-ES/Reference/README.md) · [fr-FR](../../fr-FR/Reference/README.md) · [it-IT](../../it-IT/Reference/README.md) · [ja-JP](../../ja-JP/Reference/README.md) · [ko-KR](../../ko-KR/Reference/README.md) · [pt-BR](../../pt-BR/Reference/README.md) · [ru-RU](../../ru-RU/Reference/README.md) · [zh-CN](../../zh-CN/Reference/README.md) · [zh-TW](README.md)

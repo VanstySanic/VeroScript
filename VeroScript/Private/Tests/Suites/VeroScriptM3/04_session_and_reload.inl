@@ -920,7 +920,7 @@
 		WriteScript(
 			"int Mark() { print(\"y\"); return 42; }\n"
 			"class Box<T> { public: static int Y = Mark(); T pad; }\n"
-			"int keep = Box<int>.Y;\n"
+			"int keep = Box<int>::Y;\n"
 			"void main() { print(keep); }\n");
 		Host.PrintText.clear();
 		Host.DiagnosticText.clear();
@@ -984,7 +984,7 @@
 		WriteScript(
 			"int Inc() { print(\"inc\"); return 7; }\n"
 			"class Side<T> { public: static int Y = Inc(); T pad; }\n"
-			"int probe = Side<int>.Y;\n"
+			"int probe = Side<int>::Y;\n"
 			"void main() { print(probe); }\n");
 		if (!Expect(Session.LoadFile(ScriptPath.generic_string()).bSuccess,
 				"reverse-nest initial load")
@@ -1000,7 +1000,7 @@
 			"int Inc() { print(\"inc\"); return 7; }\n"
 			"class Side<T> { public: static int Y = Inc(); T pad; }\n"
 			"int probe = 7;\n"
-			"int outer = Side<int>.Y;\n"
+			"int outer = Side<int>::Y;\n"
 			"void main() { print(probe); print(outer); }\n");
 		Host.PrintText.clear();
 		Host.DiagnosticText.clear();
@@ -1065,7 +1065,7 @@
 		WriteScript(
 			"int Seed() { print(\"seed\"); return 5; }\n"
 			"class Old<T> { public: static int B = Seed(); T pad; }\n"
-			"int probe = Old<int>.B;\n"
+			"int probe = Old<int>::B;\n"
 			"int keep = 1;\n"
 			"void main() { print(keep); print(probe); }\n");
 		if (!Expect(Session.LoadFile(ScriptPath.generic_string()).bSuccess,
@@ -1081,9 +1081,9 @@
 		WriteScript(
 			"int Seed() { print(\"seed\"); return 5; }\n"
 			"class Old<T> { public: static int B = Seed(); T pad; }\n"
-			"class New<T> { public: static int A = Old<int>.B; T pad; }\n"
+			"class New<T> { public: static int A = Old<int>::B; T pad; }\n"
 			"int probe = 5;\n"
-			"int keep = New<int>.A;\n"
+			"int keep = New<int>::A;\n"
 			"void main() { print(keep); }\n");
 		Host.PrintText.clear();
 		Host.DiagnosticText.clear();

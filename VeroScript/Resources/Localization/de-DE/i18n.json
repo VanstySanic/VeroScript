@@ -1,0 +1,20 @@
+{
+  "diag.i18n_invalid_argument": "Ungültiges i18n-Argument: {0}",
+  "diag.i18n_invalid_configuration": "Ungültige i18n-Konfiguration: {0}",
+  "diag.i18n_invalid_state": "Ungültiger i18n-Zustand: {0}",
+  "diag.i18n_missing_resolver": "Fehlender Ressourcen-Resolver: {0}",
+  "diag.i18n_missing_message": "Nachricht nicht gefunden: {0}",
+  "diag.i18n_unsupported_format": "Nicht unterstütztes Format: {0}",
+  "diag.i18n_missing_argument": "Fehlender benannter Parameter: {0}",
+  "diag.i18n_argument_type": "Ungültiger Parametertyp: {0}",
+  "diag.i18n_numeric_conversion": "Ungenaue oder außerhalb des Bereichs liegende numerische Konvertierung: {0}",
+  "diag.i18n_invalid_pattern": "Ungültiges Formatmuster: {0}",
+  "diag.i18n_unsupported_option": "Nicht unterstützte Formatoption: {0}",
+  "diag.i18n_provider_failure": "Ungültiges Anbieterergebnis: {0}",
+  "diag.i18n_resource_limit": "Ausgabelimit überschritten: {0}",
+  "diag.i18n_out_of_memory": "Speicherzuweisung fehlgeschlagen: {0}",
+  "diag.i18n_interrupted": "Vorgang unterbrochen: {0}",
+  "diag.i18n_reentrant_operation": "Rekursive i18n-Operation: {0}",
+  "diag.stdlib_native_limit": "Native Host-Funktionstabelle überschreitet die Kapazität einschließlich der Kern-Standardbindungen",
+  "diag.stdlib_reserved_binding": "Bindungen der Kern-Standardbibliothek können nicht ersetzt werden"
+}

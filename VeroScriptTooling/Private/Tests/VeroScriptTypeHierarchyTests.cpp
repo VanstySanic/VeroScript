@@ -274,14 +274,14 @@ int main()
 		    {"class B{public:virtual int Read(int value){return value;}};"
 		     "class D:public B{public:\n  \n};void main(){}",
 		        {"int Read(int value)"}},
-		    {"class B{public:virtual int Read(ref int value){return value;}"
-		     "virtual int Read(const ref int value){return value;}};"
-		     "class D:public B{public:int Read(ref int value) override{return value;}\n  \n};void main(){}",
-		        {"int Read(const ref int value)"}},
-		    {"class B{public:virtual int Read(ref int value){return value;}"
-		     "virtual int Read(const ref int value){return value;}};"
-		     "class D:public B{public:int Read(const ref int value) override{return value;}\n  \n};void main(){}",
-		        {"int Read(ref int value)"}},
+		    {"class B{public:virtual int Read(int& value){return value;}"
+		     "virtual int Read(const int& value){return value;}};"
+		     "class D:public B{public:int Read(int& value) override{return value;}\n  \n};void main(){}",
+		        {"int Read(const int& value)"}},
+		    {"class B{public:virtual int Read(int& value){return value;}"
+		     "virtual int Read(const int& value){return value;}};"
+		     "class D:public B{public:int Read(const int& value) override{return value;}\n  \n};void main(){}",
+		        {"int Read(int& value)"}},
 		    {"class B<T=int>{public:virtual T Read(T value){return value;}};"
 		     "class D:public B<>{public:\n  \n};void main(){}",
 		        {"int Read(int value)"}},
@@ -303,9 +303,9 @@ int main()
 		    {"class B<T>{public:T value;virtual fn()->const T& Factory() const{throw 0;}};"
 		     "class D:public B<int>{public:\n  \n};void main(){}",
 		        {"fn()->const int& Factory() const"}},
-		    {"class B<T>{public:virtual int Size(ref T values[2][3]){return 1;}};"
+		    {"class B<T>{public:virtual int Size(T[2][3]& values){return 1;}};"
 		     "class D:public B<int>{public:\n  \n};void main(){}",
-		        {"int Size(ref int[2][3] values)"}},
+		        {"int Size(int[2][3]& values)"}},
 		    {"class Box<T>{public:T value;};class B{public:virtual Box<long> operator Box<long>(){return Box<long>();}};"
 		     "class D:public B{public:Box<int64> operator Box<int64>(){return Box<int64>();}\n  \n};void main(){}",
 		        {}},

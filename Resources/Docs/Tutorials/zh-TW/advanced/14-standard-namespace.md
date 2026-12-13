@@ -136,4 +136,4 @@ namespace Feature
 
 [教學](../index.md)
 
-語言: [en-US](../../en-US/advanced/14-standard-namespace.md) · [fr-FR](../../fr-FR/advanced/14-standard-namespace.md) · [ja-JP](../../ja-JP/advanced/14-standard-namespace.md) · [ko-KR](../../ko-KR/advanced/14-standard-namespace.md) · [zh-CN](../../zh-CN/advanced/14-standard-namespace.md) · [zh-TW](14-standard-namespace.md)
+語言: [en-US](../../en-US/advanced/14-standard-namespace.md) · [de-DE](../../de-DE/advanced/14-standard-namespace.md) · [es-ES](../../es-ES/advanced/14-standard-namespace.md) · [fr-FR](../../fr-FR/advanced/14-standard-namespace.md) · [it-IT](../../it-IT/advanced/14-standard-namespace.md) · [ja-JP](../../ja-JP/advanced/14-standard-namespace.md) · [ko-KR](../../ko-KR/advanced/14-standard-namespace.md) · [pt-BR](../../pt-BR/advanced/14-standard-namespace.md) · [ru-RU](../../ru-RU/advanced/14-standard-namespace.md) · [zh-CN](../../zh-CN/advanced/14-standard-namespace.md) · [zh-TW](14-standard-namespace.md)

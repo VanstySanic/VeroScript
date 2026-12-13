@@ -80,4 +80,4 @@ Core는 해석과 활성 상태 필터링이 끝난 불변 스냅샷을 받고 �
 
 ---
 
-[개발자 문서](index.md) · [en-US](../en-US/module-environments.md) · [fr-FR](../fr-FR/module-environments.md) · [ja-JP](../ja-JP/module-environments.md) · [ko-KR](module-environments.md) · [zh-CN](../zh-CN/module-environments.md) · [zh-TW](../zh-TW/module-environments.md)
+[개발자 문서](index.md) · [en-US](../en-US/module-environments.md) · [de-DE](../de-DE/module-environments.md) · [es-ES](../es-ES/module-environments.md) · [fr-FR](../fr-FR/module-environments.md) · [it-IT](../it-IT/module-environments.md) · [ja-JP](../ja-JP/module-environments.md) · [ko-KR](module-environments.md) · [pt-BR](../pt-BR/module-environments.md) · [ru-RU](../ru-RU/module-environments.md) · [zh-CN](../zh-CN/module-environments.md) · [zh-TW](../zh-TW/module-environments.md)

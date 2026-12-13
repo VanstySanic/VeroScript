@@ -711,6 +711,18 @@ namespace VeroScript
 						if (!Self(Self, FValue{Key}, Depth + 1) || !Self(Self, Entry, Depth + 1)) return false;
 					}
 				}
+				if (H->StructEntries)
+				{
+					for (const auto& Bucket : H->StructEntries->Buckets)
+					{
+						for (const auto& Entry : Bucket.second)
+						{
+							if (!Entry) continue;
+							if (!Self(Self, FValue{Entry->Key}, Depth + 1)) return false;
+							if (Entry->ValueCell && !Self(Self, Entry->ValueCell->Value, Depth + 1)) return false;
+						}
+					}
+				}
 				return true;
 			};
 			if (const auto* H = std::get_if<FScriptVariantHandle>(&V))
@@ -772,11 +784,24 @@ namespace VeroScript
 			if (const auto* H = std::get_if<FSetHandle>(&V))
 			{
 				if (!Visitor(V, H->get())) return false;
-				if (*H && (*H)->ObjectElements && Seen.insert(H->get()).second)
+				if (*H && ((*H)->ObjectElements || (*H)->StructElements) && Seen.insert(H->get()).second)
 				{
-					for (const auto& Key : *(*H)->ObjectElements)
+					if ((*H)->ObjectElements)
 					{
-						if (!Self(Self, FValue{Key}, Depth + 1)) return false;
+						for (const auto& Key : *(*H)->ObjectElements)
+						{
+							if (!Self(Self, FValue{Key}, Depth + 1)) return false;
+						}
+					}
+					if ((*H)->StructElements)
+					{
+						for (const auto& Bucket : (*H)->StructElements->Buckets)
+						{
+							for (const auto& Key : Bucket.second)
+							{
+								if (!Self(Self, FValue{Key}, Depth + 1)) return false;
+							}
+						}
 					}
 				}
 				return true;

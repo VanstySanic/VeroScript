@@ -31,7 +31,7 @@ public:
 int main()
 {
 	Record source = Record();
-	VS::Json::value document = VS::Json::converter<Record>::write(ref source);
+	VS::Json::value document = VS::Json::converter<Record>::write(source);
 	Record result = VS::Json::converter<Record>::read(document);
 	VS::Json::schema shape = VS::Json::compile_schema(VS::Json::converter<Record>::schema());
 	assert(result.id == 7 && shape.is_valid(document));
@@ -39,7 +39,7 @@ int main()
 }
 ```
 
-`write` 的输入是 const ref，需要显式 `ref`。还提供 `write_with_options`、
+`write(value)` 接受只读引用（`const T&`）。还提供 `write_with_options`、
 `read_with_options`、`try_write`、`try_read` 及其 `*_with_options` 形式。
 try 入口以 bool 报告普通转换失败，提交 `VS::Json::error`，保留调用方原有输出；成功时清空 error。
 VM 已取消、超时或出现不可恢复执行错误时仍结束执行。
@@ -147,4 +147,4 @@ static VS::Json::value schema(VS::Json::mapping_context context);
 
 [JSON](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-[en-US](../../en-US/Reference/script-mapping.md) · [fr-FR](../../fr-FR/Reference/script-mapping.md) · [ja-JP](../../ja-JP/Reference/script-mapping.md) · [ko-KR](../../ko-KR/Reference/script-mapping.md) · [zh-CN](script-mapping.md) · [zh-TW](../../zh-TW/Reference/script-mapping.md)
+[en-US](../../en-US/Reference/script-mapping.md) · [de-DE](../../de-DE/Reference/script-mapping.md) · [es-ES](../../es-ES/Reference/script-mapping.md) · [fr-FR](../../fr-FR/Reference/script-mapping.md) · [it-IT](../../it-IT/Reference/script-mapping.md) · [ja-JP](../../ja-JP/Reference/script-mapping.md) · [ko-KR](../../ko-KR/Reference/script-mapping.md) · [pt-BR](../../pt-BR/Reference/script-mapping.md) · [ru-RU](../../ru-RU/Reference/script-mapping.md) · [zh-CN](script-mapping.md) · [zh-TW](../../zh-TW/Reference/script-mapping.md)

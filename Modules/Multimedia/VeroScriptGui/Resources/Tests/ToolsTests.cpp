@@ -466,11 +466,11 @@ int main(int Argc, char** Argv)
 			CheckDemand("#define_export DOUBLE(x) ((x)*2)\n", true);
 			CheckDemand("#if ENABLED\nint main(){return 42;}\n#endif\n", false);
 			CheckDemand("void main(){VS::Gui::Widget value;}", true);
-			CheckDemand("void main(){auto value=VS.Gui.Widget.Create();}", true);
+			CheckDemand("void main(){auto value=VS::Gui::Widget::Create();}", true);
 			CheckDemand("using namespace VS;void main(){Gui::Widget value;}", true);
-			CheckDemand("using namespace VS;void main(){auto value=Gui.Widget.Create();}", true);
+			CheckDemand("using namespace VS;void main(){auto value=Gui::Widget::Create();}", true);
 			CheckDemand("using namespace VS;using namespace Gui;void main(){Widget value;}", true);
-			CheckDemand("using namespace VS.Gui;void main(){Widget value;}", true);
+			CheckDemand("using namespace VS::Gui;void main(){Widget value;}", true);
 			CheckDemand("namespace VS { namespace Gui { class Extra : public Widget {}; } }", true);
 			CheckDemand("@GUIWIDGET export class Card {};", true);
 			CheckDemand("#define GUI_NS VS::Gui\n", true);
@@ -589,7 +589,7 @@ int main(int Argc, char** Argv)
 			Compile("import \"math.vs\";int main(){return 42;}", false);
 			Compile("#include \"math.vs\"\nint main(){return std::clamp_int(42,0,42);}", false);
 			Compile("int main(){int Gui=42;return Gui;}", false);
-			Compile("using namespace VS.Gui;void main(){Widget w=Widget.Create().Gap(6);assert(w.GetGap()==6);}", true);
+			Compile("using namespace VS::Gui;void main(){Widget w=Widget::Create().Gap(6);assert(w.GetGap()==6);}", true);
 			const auto Library = [&](const char* Name, const std::string& Source)
 			{
 				FCompileOptions Producer;

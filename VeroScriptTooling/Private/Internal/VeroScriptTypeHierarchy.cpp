@@ -1694,8 +1694,31 @@ namespace VeroScript::Tooling::Detail
 						OutCandidates.clear();
 						return;
 					}
-					const std::string Qualifier = std::string(Param.bIsConst ? "const " : "") + (Param.bIsRef ? "ref " : "");
-					const std::string ParamSignature = Qualifier + SourceParamType + (Param.bIsVariadic ? "..." : "");
+					std::string ParamSignature;
+					const bool bSimpleValue = Runtime::IsPrimitiveValueTypeName(SourceParamType) || SourceParamType == "string" || SourceParamType == "wstring";
+					if (Param.bIsRef)
+					{
+						if (Param.bIsConst)
+						{
+							ParamSignature = bSimpleValue ? ("const " + SourceParamType + "&") : (SourceParamType + " const&");
+						}
+						else
+						{
+							ParamSignature = SourceParamType + "&";
+						}
+					}
+					else if (Param.bIsConst)
+					{
+						ParamSignature = bSimpleValue ? ("const " + SourceParamType) : (SourceParamType + " const");
+					}
+					else
+					{
+						ParamSignature = SourceParamType;
+					}
+					if (Param.bIsVariadic)
+					{
+						ParamSignature += "...";
+					}
 					// Match the compiler's parameter identity: top-level const on a
 					// value parameter affects its declaration, not the override slot.
 					const std::string SlotQualifier = Param.bIsRef && !Param.bIsVariadic

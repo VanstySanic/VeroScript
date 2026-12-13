@@ -160,4 +160,4 @@ int main()
 
 [使用者文件](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../../en-US/standard-library/concurrent.md) · [fr-FR](../../fr-FR/standard-library/concurrent.md) · [ja-JP](../../ja-JP/standard-library/concurrent.md) · [ko-KR](../../ko-KR/standard-library/concurrent.md) · [zh-CN](../../zh-CN/standard-library/concurrent.md) · [zh-TW](concurrent.md)
+語言: [en-US](../../en-US/standard-library/concurrent.md) · [de-DE](../../de-DE/standard-library/concurrent.md) · [es-ES](../../es-ES/standard-library/concurrent.md) · [fr-FR](../../fr-FR/standard-library/concurrent.md) · [it-IT](../../it-IT/standard-library/concurrent.md) · [ja-JP](../../ja-JP/standard-library/concurrent.md) · [ko-KR](../../ko-KR/standard-library/concurrent.md) · [pt-BR](../../pt-BR/standard-library/concurrent.md) · [ru-RU](../../ru-RU/standard-library/concurrent.md) · [zh-CN](../../zh-CN/standard-library/concurrent.md) · [zh-TW](concurrent.md)

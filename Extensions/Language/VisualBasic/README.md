@@ -1,11 +1,11 @@
 # VeroScript for Visual Basic
 
-Put the downloaded 0.6.1 Visual Basic and C# `.nupkg` files in a local NuGet source. Add that folder to your `NuGet.Config` along with any other feeds your project uses.
+Put the downloaded 0.7.1 Visual Basic and C# `.nupkg` files in a local NuGet source. Add that folder to your `NuGet.Config` along with any other feeds your project uses.
 
 ```sh
-dotnet add package VeroScript.VisualBasic --version 0.6.1 --no-restore
+dotnet add package VeroScript.VisualBasic --version 0.7.1 --no-restore
 dotnet restore --configfile NuGet.Config
-dotnet tool install VeroScript.VisualBasicTools --version 0.6.1 --tool-path ./.tools --configfile NuGet.Config
+dotnet tool install VeroScript.VisualBasicTools --version 0.7.1 --tool-path ./.tools --configfile NuGet.Config
 ```
 
 The packaged library targets `.NET 8`, `.NET 9`, `net10.0-android` (Android API 26+, `arm64-v8a` / `x86_64`), and `net10.0-ios` (iOS 15.0+, `arm64` device and `arm64`/`x86_64` simulator) using the matching `VeroScript.CSharp` library and Interop ABI `0x00000102`. On desktop, set `VEROSCRIPT_INTEROP_LIBRARY` to the absolute path of the shared library if it is not available beside the application. `vs-vb` supplies `analyze`, `bind`, `transpile` and `aot`. AOT uses the matching VeroScript Runtime executable through `--runtime`.

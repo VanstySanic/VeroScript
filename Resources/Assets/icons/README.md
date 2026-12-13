@@ -2,7 +2,7 @@
 
 <!-- locale-navigation -->
 
-> **Documentation:** [English](../../Docs/User/en-US/index.md) · [Français](../../Docs/User/fr-FR/index.md) · [日本語](../../Docs/User/ja-JP/index.md) · [한국어](../../Docs/User/ko-KR/index.md) · [简体中文](../../Docs/User/zh-CN/index.md) · [繁體中文](../../Docs/User/zh-TW/index.md)
+> **Documentation:** [English](../../Docs/User/en-US/index.md) · [Deutsch](../../Docs/User/de-DE/index.md) · [Español](../../Docs/User/es-ES/index.md) · [Français](../../Docs/User/fr-FR/index.md) · [Italiano](../../Docs/User/it-IT/index.md) · [日本語](../../Docs/User/ja-JP/index.md) · [한국어](../../Docs/User/ko-KR/index.md) · [Português](../../Docs/User/pt-BR/index.md) · [Русский](../../Docs/User/ru-RU/index.md) · [简体中文](../../Docs/User/zh-CN/index.md) · [繁體中文](../../Docs/User/zh-TW/index.md)
 
 The default VeroScript application icon uses one symmetric `V`
 with a solid bright blue fill (`#60A5FA`). The canvas outside the mark is fully

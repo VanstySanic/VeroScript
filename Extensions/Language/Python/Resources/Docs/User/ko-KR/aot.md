@@ -81,7 +81,7 @@ Windows의 색상 설정, 스타일 초기화, 화면·줄 지우기와 커서 �
 
 ## 속성 소스 내보내기
 
-속성 설정 비교는 읽기 전용 builtin 예외입니다. `has_same_configuration(ref other)`는 쓰기 가능한 별칭을 만들지 않습니다. `try_get()`은 지원하고 `try_get(ref output)`은 여전히 지원하지 않습니다. 연산별 경계는 attribute 참조를 확인하세요.
+속성 설정 비교는 읽기 전용 builtin 예외입니다. `has_same_configuration(other)`는 쓰기 가능한 별칭을 만들지 않습니다. `try_get()`은 지원하고 `try_get(output)`은 여전히 지원하지 않습니다. 연산별 경계는 attribute 참조를 확인하세요.
 
 [std::attribute](../../../../../../../VeroScript/Resources/Docs/User/ko-KR/standard-library/attribute.md)
 
@@ -95,4 +95,4 @@ Windows의 색상 설정, 스타일 초기화, 화면·줄 지우기와 커서 �
 
 [사용자 문서](index.md) · [VeroScript](../../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../en-US/aot.md) · [fr-FR](../fr-FR/aot.md) · [ja-JP](../ja-JP/aot.md) · [ko-KR](aot.md) · [zh-CN](../zh-CN/aot.md) · [zh-TW](../zh-TW/aot.md)
+언어: [en-US](../en-US/aot.md) · [de-DE](../de-DE/aot.md) · [es-ES](../es-ES/aot.md) · [fr-FR](../fr-FR/aot.md) · [it-IT](../it-IT/aot.md) · [ja-JP](../ja-JP/aot.md) · [ko-KR](aot.md) · [pt-BR](../pt-BR/aot.md) · [ru-RU](../ru-RU/aot.md) · [zh-CN](../zh-CN/aot.md) · [zh-TW](../zh-TW/aot.md)

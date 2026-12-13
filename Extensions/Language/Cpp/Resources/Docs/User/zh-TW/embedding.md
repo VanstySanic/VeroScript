@@ -7,8 +7,8 @@ VeroScript 可以嵌入 C++ 宿主程式。宿主通常透過 `VeroScriptEngine`
 Core 不提供隱含的直譯器。以下範例使用獨立分發的靜態位元組碼 VM：尋找兩個 SDK 套件、連結兩個目標，並為每份引擎設定或 Session 明確裝配。僅連結程式庫不會自動選擇後端。
 
 ```cmake
-find_package(VeroScriptCpp 0.6.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.7.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -453,4 +453,4 @@ Core、C++ 嵌入層和 Application 原始碼透過 `PathUtil::FromUtf8` / `ToUt
 
 [使用者文件](index.md) · [VeroScript](../../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../en-US/embedding.md) · [fr-FR](../fr-FR/embedding.md) · [ja-JP](../ja-JP/embedding.md) · [ko-KR](../ko-KR/embedding.md) · [zh-CN](../zh-CN/embedding.md) · [zh-TW](embedding.md)
+語言: [en-US](../en-US/embedding.md) · [de-DE](../de-DE/embedding.md) · [es-ES](../es-ES/embedding.md) · [fr-FR](../fr-FR/embedding.md) · [it-IT](../it-IT/embedding.md) · [ja-JP](../ja-JP/embedding.md) · [ko-KR](../ko-KR/embedding.md) · [pt-BR](../pt-BR/embedding.md) · [ru-RU](../ru-RU/embedding.md) · [zh-CN](../zh-CN/embedding.md) · [zh-TW](embedding.md)

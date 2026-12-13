@@ -205,7 +205,7 @@ int main()
 	Result.struct_size = sizeof(Result);
 	Check(vs_interop_session_load_source(Session, Text("int destroyed=0; class Trace {public:~Trace(){destroyed+=1;}}; "
 	                                                   "variant make(){return Trace();} int count(){return destroyed;} variant bounced(){return echo_variant(19);} "
-	                                                   "int replace(){variant value=Trace(); replace_variant(ref value); return cast<int>(value);}"),
+	                                                   "int replace(){variant value=Trace(); replace_variant(&value); return cast<int>(value);}"),
 	          Text("variant-interop.vs"), &Result) == 0,
 	    "load boxed object");
 	Check(vs_interop_session_call_function(Session, Text("bounced"), nullptr, 0, Box, &Result) == 0 && vs_interop_variant_get(Box, Out) == 0 && vs_interop_value_get_int32(Out, &N) == 0 && N == 19, "implicit boxing before native callback");

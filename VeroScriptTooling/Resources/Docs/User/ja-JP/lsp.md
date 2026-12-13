@@ -44,7 +44,7 @@ UNC URI は network path として扱われ、host と share を失わずに rou
 
 インストール済み GUI の解析が有効なプロジェクトでは、文書診断をバックグラウンドで実行します。準備結果の検証後は、最近使用した文書間を切り替えたときに、その結果を意味トークン、定義への移動、ホバー、補完、シグネチャヘルプに再利用できます。文書、その入力、またはパッケージ環境の変更により結果が無効になった場合は、再解析します。
 
-大規模プロジェクトでは、初回解析や大きな編集後に既定のセマンティックトークン予算を超えることがあります。タイムアウト（`-32001`）した場合は、現在の文書バージョンのバックグラウンド解析完了後に再試行してください。リネーム（`textDocument/rename`）は変更後の意味束縛を検証し競合を拒否します（`TOOL-01`）。ワークスペース編集にはバージョン付き `documentChanges` を用い、古い `codeAction/resolve` やディスク変更済み対象を安全に拒否します（`TOOL-03`）。`maxWorkspaceFiles` は閉じたディスクファイルのみを計上します（`TOOL-04`）。
+大規模プロジェクトでは、初回解析や大きな編集後に既定のセマンティックトークン予算を超えることがあります。タイムアウト（`-32001`）した場合は、現在の文書バージョンのバックグラウンド解析完了後に再試行してください。同一バージョンの要求は厳密な世代分離を伴う正確なセマンティックスナップショットを共有するため、キャンセルまたは置換された処理から古い結果が漏れることはありません（`TOOL-01`）。リネーム（`textDocument/rename`）は変更後の意味束縛を検証し、競合するリネームを拒否し、仮想メソッドのオーバーライド辺を保持するため、リネームによって既存のオーバーライドが壊れたり意図しない新規オーバーライドディスパッチが発生したりすることはありません（`TOOL-03`）。ワークスペース編集にはバージョン付き `documentChanges` を用い、古い `codeAction/resolve` やディスク変更済み対象を安全に拒否します。`maxWorkspaceFiles` は閉じたディスクファイルのみを計上します。
 
 同じ URI を閉じて再度開くと、新しい文書ライフサイクルが始まります。バージョン番号が再開しても古いセマンティックトークン結果 ID は破棄します。古い ID の delta リクエストには完全なトークンデータを返すため、以降は新しい `resultId` を使用してください。
 
@@ -241,7 +241,9 @@ root を定義します。open buffer は常に優先され、`maxWorkspaceFiles
   language/type word、directive head、macro name も分類します。これは重複する LSP span を
   作らず有効なすべての physical line を対象にし、不完全な入力から declaration analysis が
   復旧している間も利用できます。
+- メンバー補完とナビゲーションは厳格な `.` / `::` 規則に従います。`obj.` はインスタンスメンバーとインスタンスからアクセス可能な静的メンバーを、`Type::` は静的メンバー・ネスト型・列挙値・適格な修飾メソッドを、`obj.Ancestor::` は直接呼び出し可能な祖先インスタンスメソッドを、`Super::` はアクセス可能な直接基底のフィールドおよびメソッドを提示します。補完、ホバー、シグネチャヘルプ、アウトライン、定義、参照、リネームは、`concept` 宣言、`template<Concept T>` 略記、後置 `requires (...)` 節、および 2 段階 `const` 参照シグネチャ（`T&`、`T const&`、`const T&`、`const T const&`）も認識します。
 - range formatting は安全に完全な physical line まで広げ、外側 block の indent を保ちます。
+  フォーマッタは `#` 文字列化に関与するマクロ引数のトークン空白をそのまま保持します（`TOOL-02`）。
   document 全体・範囲・入力中の各フォーマット要求は `insertSpaces` に従います。`false` では
   インデントレベルごとに tab を1つ出力し、`true` では `tabSize` 個の空白を出力します
   （最大16、未指定または無効の場合は4）。
@@ -308,4 +310,4 @@ server は CLI と runtime と同じ localization policy を使用します。`i
 
 [ユーザー文書](index.md) · [VeroScript](../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../en-US/lsp.md) · [fr-FR](../fr-FR/lsp.md) · [ja-JP](lsp.md) · [ko-KR](../ko-KR/lsp.md) · [zh-CN](../zh-CN/lsp.md) · [zh-TW](../zh-TW/lsp.md)
+言語: [en-US](../en-US/lsp.md) · [de-DE](../de-DE/lsp.md) · [es-ES](../es-ES/lsp.md) · [fr-FR](../fr-FR/lsp.md) · [it-IT](../it-IT/lsp.md) · [ja-JP](lsp.md) · [ko-KR](../ko-KR/lsp.md) · [pt-BR](../pt-BR/lsp.md) · [ru-RU](../ru-RU/lsp.md) · [zh-CN](../zh-CN/lsp.md) · [zh-TW](../zh-TW/lsp.md)

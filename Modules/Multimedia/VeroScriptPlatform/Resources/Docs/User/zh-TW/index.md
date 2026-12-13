@@ -9,7 +9,7 @@ Platform 提供視窗、邏輯／像素尺寸、鍵盤、滑鼠、觸控、UTF-8
 ## 使用已安裝的原生 SDK
 
 ```cmake
-find_package(VeroScriptPlatform 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPlatform 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Platform)
 ```
 
@@ -72,4 +72,4 @@ target_link_libraries(app PRIVATE VeroScript::Platform)
 
 [VeroScript](../../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](index.md)

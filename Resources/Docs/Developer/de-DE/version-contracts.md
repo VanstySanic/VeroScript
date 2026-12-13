@@ -1,0 +1,44 @@
+# Versions- und Vertragsregister
+
+Diese Seite definiert die sechs Versions- und Kompatibilitätsvertragsschichten von VeroScript, ihre kanonischen Quellorte, ihre aktuellen 0.7.1-Werte sowie die genauen Bedingungen, die eine Erhöhung erfordern. Automatisierte Konsistenzprüfungen befinden sich in `Resources/Tools/Packaging/tests/test_veroscript_version_contracts.py`.
+
+## Sechs-Schichten-Vertragsmatrix
+
+| Schicht | Vertragskennung | Aktueller 0.7.1-Wert | Kanonische Definition | Auslöser für Erhöhung |
+| --- | --- | --- | --- | --- |
+| 1. Produktversion | `VEROSCRIPT_VERSION`, `nativeVersion`, 48 registrierte Businesses, Modul-/GUI-/SDK-/Editor-Manifeste | `0.7.1` (`{0, 7, 1}`, 48 Businesses einschließlich `Java`, `Media`, `CEF`, `WebView` sowie `GuiMedia`/`GuiCEF`/`GuiWebView`) | `VeroScript/Public/VeroScriptVersion.h`, `Resources/Tools/Packaging/ReleaseVersions.json`, `Modules/Multimedia/VeroScriptGui/Public/VeroScriptGuiVersion.h` | Jede benutzersichtbare Major-, Minor- oder Patch-Version. Die Produktversion allein ersetzt niemals Format- oder ABI-Prüfungen. |
+| 2. Bytecode-Magic und Formatversion | `VEROSCRIPT_BC_MAGIC`, `VEROSCRIPT_BC_VERSION`, `VEROSCRIPT_BYTECODE_LAYOUT` | Magic: dauerhaft fest `"VSBC"` (`0x43425356`); Version: `0.7.1` (`{0, 7, 1}`); Layout: `0x71C4B8E29A530F61ull` | `VeroScript/Public/VeroScriptBytecode.h`, `VeroScript/Public/VeroScriptVersion.h`, `VeroScript/Public/VeroScriptBytecodeIO.h` | `VEROSCRIPT_BC_MAGIC` ist dauerhaft auf `"VSBC"` festgelegt und darf sich niemals ändern. Erhöhen Sie `VEROSCRIPT_BC_VERSION`, sobald sich Bytecode-Opcodes, das Serialisierungsschema oder kompilierte semantische Invarianten ändern; aktualisieren Sie `VEROSCRIPT_BYTECODE_LAYOUT` bei Änderungen am Binärlayout. Veraltete `.vsbc`-Caches werden automatisch ungültig und neu erstellt. |
+| 3. Binäres Paket-Image (`VSPK`) | `VEROSCRIPT_PACKAGE_MAGIC`, `VEROSCRIPT_PACKAGE_FORMAT_MAJOR`, `VEROSCRIPT_PACKAGE_FORMAT_MINOR` | Magic: dauerhaft fest `"VSPK"` (`0x4B505356`); Format: `1.1` | `VeroScript/Public/VeroScriptPackage.h` | Die `VSPK`-Magic ist dauerhaft festgelegt. Gilt für `.vslib`-Images und kompilierte `program/entry.bin`-Images in `.vsapp` (getrennt vom äußeren `.vsapp`-ZIP-Deskriptor in Schicht 6 und `.vsbc`-Startcaches in Schicht 2). Inkompatible Images werden vor dem Laden/Ausführen abgelehnt und müssen aus den Quellen neu erstellt werden. |
+| 4. C-Interop-ABI | `VS_INTEROP_ABI_VERSION`, `veroscript/interop-identity.json` (`REL-05`) | `0x00000102` (ABI `0.1.2`); Wheel-Sidecar `veroscript/interop-identity.json` | `VeroScriptInterop/Public/VeroScriptInterop.h` (3-Wege-Parität mit `VeroScriptInterop/Private/VeroScriptInterop.def` und `VeroScriptInterop/Private/Tests/VeroScriptInteropCHeaderTest.c`) | Nur erhöhen, wenn sich exportierte C-ABI-Symbole, Aufrufkonventionen, Struct-Feldlayouts oder Enum-Semantik ändern. In 0.7.1 unverändert; Sprachdistributionen prüfen die exakte native Core-/Interop-Paarung über `verify_bound_interop`, und Python-Wheels betten `veroscript/interop-identity.json` (`REL-05`) zur Bindung der mitgelieferten nativen Interop-Identität ein. |
+| 5. Automatische Core-Hash-Verträge | `VEROSCRIPT_JIT_PUBLIC_ABI`, `VEROSCRIPT_CORE_IMPLEMENTATION_ID`, `VEROSCRIPT_NATIVE_EXTENSION_CONTRACT` | Zur Build-Zeit automatisch berechnete SHA-256-Hashes | `VeroScript/CMakeLists.txt` -> `Generated/VeroScriptJitBuild.h` | Automatisch; niemals manuell bearbeiten. Wird bei jeder Änderung an gehashten Vertragseingaben in `VeroScript/Public/*.h`, `VeroScript/Private/*` oder `Shared/Private/*` neu berechnet, um die Paarung von Core, VM, AsmJit und nativen Erweiterungen aus demselben Build zu garantieren. |
+| 6. Anwendungs-ZIP-Deskriptoren, Runtime-, Build- und Paketmanager-Manifeste | `veroscript-app.json`, `veroscript-app.files.json`, `veroscript-runtime.json`, `veroscript-build.json`, `veroscript-lock.json`, `PackageManagerCapabilityVersion`, `CompileInputProofVersion`, C++-`.vsbc`-Cacheschlüssel & Proof-Sidecar | App/AppFiles/Runtime/Build: `formatVersion = "0.1.1"`; Package/Lock/InstallState/Deployment: `"0.2.1"`; Project/Component/Registry: `"0.1.1"`; Capability: `"0.7.1"`; `CompileInputProofVersion = 2`; C++-Dateicacheschlüssel: `"vs-env-vsbc-v2"`, Proof-Sidecar: `"vs-env-proof-v1"` | `VeroScriptApplication/Resources/Schemas/*.schema.json`, `VeroScriptBuild/Resources/Schemas/veroscript-build.schema.json`, `VeroScriptPackageManager/Public/VeroScriptPackageContracts.h`, `VeroScriptPackageManager/Resources/Schemas/*.schema.json`, `Extensions/Language/Cpp/VeroScriptCpp/Private/VeroScriptEngineInternal.cpp` | Äußere `.vsapp`-ZIP-Container validieren das Deskriptorschema, die exakte Core-Übereinstimmung von `requirements.coreVersion` und die Abhängigkeits-Lock-Identität (`source`-Einträge werden unter diesem Core kompiliert; `compiled-image`-Einträge validieren zusätzlich Schicht 3 `VSPK`). Erhöhen Sie `formatVersion` oder Proof-/Cache-Tags (`vs-env-vsbc-v2`, `vs-env-proof-v1`) bei inkompatiblen Schema-, Lock- oder Cacheschlüssel-Regeländerungen. |
+
+## Inkrementeller Datenträger-Cache (`CORE-11`, `VSIC v2`)
+
+`CORE-11` und `INC-01..06` pflegen einen unabhängigen lokalen inkrementellen Datenträger-Kompilierungscache, der von `.vsbc`-Startcaches, `.vslib`/`.vsapp`-(`VSPK`-)Images und äußeren `.vsapp`-ZIP-Containern getrennt ist:
+
+- **Shard-Layout & Header**: Modulbezogene Shard-Dateien namens `mod_<sha256_24>.vsic` mit `Magic = "VSIC"`, `FormatVersion = 2`, der Build-Zeit-Vertragszeichenkette `VEROSCRIPT_CORE_IMPLEMENTATION_ID`, einem SHA-256-Nutzdaten-Digest sowie zeigerfreien `FRelocatableFunctionRecord`-Einträgen einschließlich vollständiger Metadaten lokaler statischer Konstanten und transitiver Kompilierzeit-Abhängigkeitsnachweise. Ältere `VSIC v1`-Shards werden automatisch ungültig gemacht und sauber aktualisiert.
+- **Persistenz, Verdrängung & Sitzungsbudgets**: Schreibvorgänge verwenden atomares Erstellen temporärer Dateien mit anschließendem Umbenennen. Die Verzeichnisgröße wird durch `FCompileOptions::IncrementalCacheMaxBytes` (Standard `64 MiB`) mittels Verdrängung nach Änderungszeitpunkt (mtime) begrenzt, und `FCompileReuseSession` unterstützt konfigurierbare In-Memory-Wiederverwendungsbudgets über `FCompileReuseSessionOptions` (PIMPL-Konstruktorüberladung).
+- **Stiller In-Memory-Fallback**: Vertrags-/Versionsabweichungen, Shard-Beschädigungen, Compiler-Prozessoren mit `Cacheable = false`, Kompilierungswarnungen oder ein schreibgeschütztes/nicht beschreibbares Cache-Verzeichnis machen den Shard automatisch ungültig oder weichen still auf In-Memory-Kompilierung aus, ohne den Build fehlschlagen zu lassen.
+- **Eingefrorene ABI-/Formatgrenze**: `VSIC v2` ist strikt ein lokaler Compiler-Cache-Vertrag; er verändert **nicht** das eingefrorene `VSBC`-Bytecodeformat, die `.vsapp`/`.vslib`-(`VSPK`-)Paketstruktur oder die C-Interop-ABI `0x102`.
+
+## Dynamische GUI-Erweiterungsbrücken-ABI (`GUI-28`)
+
+Dynamisch geladene `vs-gui-*`-Erweiterungspakete (`VeroScriptGuiMedia`, `VeroScriptGuiCEF`, `VeroScriptGuiWebView`) binden sich über die schmale Brücke in `Modules/Multimedia/VeroScriptGui/Public/VeroScriptGuiExtensionBridge.h` an `VeroScriptGui`:
+
+- **Einstiegspunkt & Version**: Erweiterungen exportieren `veroscript_gui_extension_query` (`GuiExtensionQuerySymbol`) und prüfen `GuiExtensionBridgeAbiVersion = 1` sowohl auf `FGuiExtensionHostBridge` als auch auf `FGuiExtensionDescriptor`.
+- **Binärkompatibilitäts-Fingerabdruck**: `FGuiExtensionDescriptor` trägt `PointerSize` (`sizeof(void*)`) und `BuildAbiFingerprint` aus `GetGuiExtensionAbiFingerprint()` (Compiler, CRT/stdlib und Zeigerbreite), sodass nicht passende dynamische Erweiterungsbinärdateien vor der Initialisierung sauber fehlschlagen.
+
+## Verifikationsregeln
+
+1. Halten Sie `VEROSCRIPT_BC_MAGIC` dauerhaft auf `"VSBC"` (`0x43425356`) festgelegt; führen Sie niemals abweichende Magic-Bytes wie `VSB2` ein.
+2. Jede inkompatible Bytecode- oder Paket-Semantikgrenze muss bidirektional validiert werden (alter Leser lehnt neue Artefakte ab und neuer Leser lehnt alte Artefakte ab), zuzüglich automatischer Invalidierung und Neuerstellung von `.vsbc`-Startcaches.
+3. Führen Sie `python -m unittest discover -s Resources/Tools/Packaging/tests -p "test_veroscript_version_contracts.py"` nach jeder Änderung an einer der oben genannten Vertragsdateien aus.
+
+<!-- docs-navigation -->
+
+---
+
+[Entwicklerdokumentation](index.md)
+
+Sprache: [en-US](../en-US/version-contracts.md) · [de-DE](version-contracts.md) · [es-ES](../es-ES/version-contracts.md) · [fr-FR](../fr-FR/version-contracts.md) · [it-IT](../it-IT/version-contracts.md) · [ja-JP](../ja-JP/version-contracts.md) · [ko-KR](../ko-KR/version-contracts.md) · [pt-BR](../pt-BR/version-contracts.md) · [ru-RU](../ru-RU/version-contracts.md) · [zh-CN](../zh-CN/version-contracts.md) · [zh-TW](../zh-TW/version-contracts.md)

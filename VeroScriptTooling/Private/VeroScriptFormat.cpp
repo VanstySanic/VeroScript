@@ -15,6 +15,8 @@
 #include <iterator>
 #include <sstream>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace VeroScript::Tooling
@@ -169,7 +171,7 @@ namespace VeroScript::Tooling
 			{
 				return Before.Lexeme == "(" || Before.Lexeme == "[" || Before.Lexeme == "{" || Before.Lexeme == "," || Before.Lexeme == ";" || Before.Lexeme == ":" || Before.Lexeme == "=" || Before.Lexeme == "=>" || Before.Lexeme == "+" || Before.Lexeme == "-" || Before.Lexeme == "*" || Before.Lexeme == "/" || Before.Lexeme == "%" || Before.Lexeme == "&" || Before.Lexeme == "|" || Before.Lexeme == "^" || Before.Lexeme == "!" || Before.Lexeme == "~" || Before.Lexeme == "<" || Before.Lexeme == ">" || Before.Lexeme == "<=" || Before.Lexeme == ">=" || Before.Lexeme == "==" || Before.Lexeme == "!=" || Before.Lexeme == "&&" || Before.Lexeme == "||" || Before.Lexeme == "+=" || Before.Lexeme == "-=" || Before.Lexeme == "*=" || Before.Lexeme == "/=" || Before.Lexeme == "%=";
 			}
-			return Before.Kind == ETokenKind::Keyword && (Before.Lexeme == "return" || Before.Lexeme == "case" || Before.Lexeme == "throw" || Before.Lexeme == "ref");
+			return Before.Kind == ETokenKind::Keyword && (Before.Lexeme == "return" || Before.Lexeme == "case" || Before.Lexeme == "throw");
 		}
 
 		bool IsReferenceDeclarator(
@@ -1000,10 +1002,792 @@ namespace VeroScript::Tooling
 			return true;
 		}
 
+		bool IsMacroIdentStart(const unsigned char C)
+		{
+			return (C >= 'a' && C <= 'z') || (C >= 'A' && C <= 'Z') || C == '_' || C >= 0x80;
+		}
+
+		bool IsMacroIdentContinue(const unsigned char C)
+		{
+			return IsMacroIdentStart(C) || (C >= '0' && C <= '9');
+		}
+
+		void SkipHorizontalSpace(const std::string_view Text, std::size_t& Index)
+		{
+			while (Index < Text.size() && (Text[Index] == ' ' || Text[Index] == '\t'))
+			{
+				++Index;
+			}
+		}
+
+		void SkipAllSpace(const std::string_view Text, std::size_t& Index)
+		{
+			while (Index < Text.size() && (Text[Index] == ' ' || Text[Index] == '\t' || Text[Index] == '\r' || Text[Index] == '\n'))
+			{
+				++Index;
+			}
+		}
+
+		std::string ReadMacroIdentifier(const std::string_view Text, std::size_t& Index)
+		{
+			if (Index >= Text.size() || !IsMacroIdentStart(static_cast<unsigned char>(Text[Index])))
+			{
+				return {};
+			}
+			const std::size_t Start = Index;
+			++Index;
+			while (Index < Text.size() && IsMacroIdentContinue(static_cast<unsigned char>(Text[Index])))
+			{
+				++Index;
+			}
+			return std::string(Text.substr(Start, Index - Start));
+		}
+
+		bool SkipRawLiteralOrComment(const std::string_view Text, std::size_t& Index)
+		{
+			if (Index >= Text.size())
+			{
+				return false;
+			}
+			const char C = Text[Index];
+			const char Next = Index + 1 < Text.size() ? Text[Index + 1] : '\0';
+			if (C == '/' && Next == '/')
+			{
+				Index += 2;
+				while (Index < Text.size() && Text[Index] != '\n')
+				{
+					++Index;
+				}
+				return true;
+			}
+			if (C == '/' && Next == '*')
+			{
+				Index += 2;
+				while (Index + 1 < Text.size() && !(Text[Index] == '*' && Text[Index + 1] == '/'))
+				{
+					++Index;
+				}
+				Index = (Index + 1 < Text.size()) ? Index + 2 : Text.size();
+				return true;
+			}
+			if (C == '"' || C == '\'')
+			{
+				const bool bRaw = C == '"' && Index > 0 && Text[Index - 1] == 'r'
+				    && (Index < 2 || !IsMacroIdentContinue(static_cast<unsigned char>(Text[Index - 2])));
+				const char Quote = C;
+				++Index;
+				while (Index < Text.size())
+				{
+					if (!bRaw && Text[Index] == '\\' && Index + 1 < Text.size())
+					{
+						Index += 2;
+						continue;
+					}
+					if (!bRaw && (Text[Index] == '\n' || Text[Index] == '\r'))
+					{
+						break;
+					}
+					if (Text[Index] == Quote)
+					{
+						++Index;
+						break;
+					}
+					++Index;
+				}
+				return true;
+			}
+			return false;
+		}
+
+		std::string NormalizeDirectiveText(const std::string_view Raw)
+		{
+			std::string Out;
+			Out.reserve(Raw.size());
+			std::size_t Index = 0;
+			while (Index < Raw.size())
+			{
+				if (Raw[Index] == '\\')
+				{
+					if (Index + 1 < Raw.size() && Raw[Index + 1] == '\n')
+					{
+						Index += 2;
+						continue;
+					}
+					if (Index + 2 < Raw.size() && Raw[Index + 1] == '\r' && Raw[Index + 2] == '\n')
+					{
+						Index += 3;
+						continue;
+					}
+				}
+				const char C = Raw[Index];
+				const char Next = Index + 1 < Raw.size() ? Raw[Index + 1] : '\0';
+				if (C == '/' && Next == '/')
+				{
+					break;
+				}
+				if (C == '/' && Next == '*')
+				{
+					Out.push_back(' ');
+					Index += 2;
+					while (Index + 1 < Raw.size() && !(Raw[Index] == '*' && Raw[Index + 1] == '/'))
+					{
+						++Index;
+					}
+					Index = (Index + 1 < Raw.size()) ? Index + 2 : Raw.size();
+					continue;
+				}
+				if (C == '"' || C == '\'')
+				{
+					const std::size_t Start = Index;
+					SkipRawLiteralOrComment(Raw, Index);
+					Out.append(Raw.substr(Start, Index - Start));
+					continue;
+				}
+				Out.push_back(C);
+				++Index;
+			}
+			return Out;
+		}
+
+		struct FMacroDefinition
+		{
+			std::string Name;
+			bool bFunctionLike = false;
+			bool bVariadic = false;
+			std::vector<std::string> Params;
+			std::string Body;
+			std::vector<bool> ParamStringified;
+			bool bVariadicStringified = false;
+
+			bool HasAnyStringified() const
+			{
+				if (bVariadicStringified)
+				{
+					return true;
+				}
+				for (const bool bFlag : ParamStringified)
+				{
+					if (bFlag)
+					{
+						return true;
+					}
+				}
+				return false;
+			}
+		};
+
+		using FMacroTable = std::unordered_map<std::string, FMacroDefinition>;
+
+		bool ParseMacroParameterList(
+		    const std::string_view Text,
+		    std::size_t& Index,
+		    std::vector<std::string>& OutParams,
+		    bool& OutVariadic)
+		{
+			if (Index >= Text.size() || Text[Index] != '(')
+			{
+				return false;
+			}
+			++Index;
+			OutParams.clear();
+			OutVariadic = false;
+			SkipHorizontalSpace(Text, Index);
+			if (Index < Text.size() && Text[Index] == ')')
+			{
+				++Index;
+				return true;
+			}
+			while (Index < Text.size())
+			{
+				SkipHorizontalSpace(Text, Index);
+				if (Index + 2 < Text.size() && Text.substr(Index, 3) == "...")
+				{
+					OutVariadic = true;
+					Index += 3;
+					SkipHorizontalSpace(Text, Index);
+					if (Index < Text.size() && Text[Index] == ')')
+					{
+						++Index;
+						return true;
+					}
+					return false;
+				}
+				std::string Param = ReadMacroIdentifier(Text, Index);
+				if (Param.empty())
+				{
+					return false;
+				}
+				SkipHorizontalSpace(Text, Index);
+				if (Index + 2 < Text.size() && Text.substr(Index, 3) == "...")
+				{
+					// Named variadic parameter (GNU extension, treat as variadic).
+					OutVariadic = true;
+					Index += 3;
+					SkipHorizontalSpace(Text, Index);
+					if (Index < Text.size() && Text[Index] == ')')
+					{
+						++Index;
+						return true;
+					}
+					return false;
+				}
+				OutParams.push_back(std::move(Param));
+				if (Index < Text.size() && Text[Index] == ',')
+				{
+					++Index;
+					continue;
+				}
+				if (Index < Text.size() && Text[Index] == ')')
+				{
+					++Index;
+					return true;
+				}
+				return false;
+			}
+			return false;
+		}
+
+		bool ApplyDirectiveToMacroTable(const std::string_view RawDirective, FMacroTable& Table)
+		{
+			const std::string Normalized = NormalizeDirectiveText(RawDirective);
+			std::size_t Index = 0;
+			SkipAllSpace(Normalized, Index);
+			if (Index >= Normalized.size() || Normalized[Index] != '#')
+			{
+				return false;
+			}
+			++Index;
+			SkipHorizontalSpace(Normalized, Index);
+			const std::string Keyword = ReadMacroIdentifier(Normalized, Index);
+			if (Keyword == "undef")
+			{
+				SkipHorizontalSpace(Normalized, Index);
+				const std::string Name = ReadMacroIdentifier(Normalized, Index);
+				if (!Name.empty())
+				{
+					return Table.erase(Name) > 0;
+				}
+				return false;
+			}
+			if (Keyword != "define")
+			{
+				return false;
+			}
+			SkipHorizontalSpace(Normalized, Index);
+			const std::string Name = ReadMacroIdentifier(Normalized, Index);
+			if (Name.empty())
+			{
+				return false;
+			}
+			FMacroDefinition Def;
+			Def.Name = Name;
+			if (Index < Normalized.size() && Normalized[Index] == '(')
+			{
+				Def.bFunctionLike = true;
+				if (!ParseMacroParameterList(Normalized, Index, Def.Params, Def.bVariadic))
+				{
+					return false;
+				}
+			}
+			SkipHorizontalSpace(Normalized, Index);
+			std::size_t BodyEnd = Normalized.size();
+			while (BodyEnd > Index && (Normalized[BodyEnd - 1] == ' ' || Normalized[BodyEnd - 1] == '\t' || Normalized[BodyEnd - 1] == '\r' || Normalized[BodyEnd - 1] == '\n'))
+			{
+				--BodyEnd;
+			}
+			Def.Body = Normalized.substr(Index, BodyEnd - Index);
+			Table[Name] = std::move(Def);
+			return true;
+		}
+
+		void SeedMacroTableFromOptions(const FFormatOptions& Options, FMacroTable& Table)
+		{
+			for (const std::string_view Entry : Options.Defines)
+			{
+				if (Entry.empty())
+				{
+					continue;
+				}
+				const std::size_t Eq = Entry.find('=');
+				const std::string_view Head = Eq == std::string_view::npos ? Entry : Entry.substr(0, Eq);
+				const std::string_view Body = Eq == std::string_view::npos ? std::string_view("1") : Entry.substr(Eq + 1);
+				std::size_t Index = 0;
+				SkipHorizontalSpace(Head, Index);
+				const std::string Name = ReadMacroIdentifier(Head, Index);
+				if (Name.empty())
+				{
+					continue;
+				}
+				FMacroDefinition Def;
+				Def.Name = Name;
+				if (Index < Head.size() && Head[Index] == '(')
+				{
+					Def.bFunctionLike = true;
+					if (!ParseMacroParameterList(Head, Index, Def.Params, Def.bVariadic))
+					{
+						continue;
+					}
+				}
+				Def.Body = std::string(Body);
+				Table[Name] = std::move(Def);
+			}
+			for (const VeroScript::FPredefinedMacro& Macro : Options.PredefinedMacros)
+			{
+				if (Macro.Name.empty())
+				{
+					continue;
+				}
+				FMacroDefinition Def;
+				Def.Name = Macro.Name;
+				Def.Params = Macro.Parameters;
+				Def.bVariadic = Macro.bVariadic;
+				Def.bFunctionLike = !Macro.Parameters.empty() || Macro.bVariadic;
+				Def.Body = Macro.Body;
+				Table[Macro.Name] = std::move(Def);
+			}
+		}
+
+		const FMacroDefinition* ResolveFunctionLikeMacro(
+		    const FMacroTable& Table,
+		    const std::string_view Name)
+		{
+			std::string Current(Name);
+			for (int Depth = 0; Depth < 8; ++Depth)
+			{
+				const auto It = Table.find(Current);
+				if (It == Table.end())
+				{
+					return nullptr;
+				}
+				if (It->second.bFunctionLike)
+				{
+					return &It->second;
+				}
+				// Object-like macro aliasing a function-like macro name (`#define F STR`).
+				std::size_t Pos = 0;
+				SkipAllSpace(It->second.Body, Pos);
+				std::string Alias = ReadMacroIdentifier(It->second.Body, Pos);
+				SkipAllSpace(It->second.Body, Pos);
+				if (Alias.empty() || Pos != It->second.Body.size() || Alias == Current)
+				{
+					return nullptr;
+				}
+				Current = std::move(Alias);
+			}
+			return nullptr;
+		}
+
+		bool SplitMacroInvocationArgs(
+		    const std::string_view Text,
+		    const std::size_t OpenParenOffset,
+		    std::vector<FDirectiveSpan>& OutArgs,
+		    std::size_t& OutCloseParenOffset)
+		{
+			OutArgs.clear();
+			OutCloseParenOffset = std::string_view::npos;
+			if (OpenParenOffset >= Text.size() || Text[OpenParenOffset] != '(')
+			{
+				return false;
+			}
+			std::size_t Index = OpenParenOffset + 1;
+			std::size_t ArgStart = Index;
+			int ParenDepth = 0;
+			int BracketDepth = 0;
+			int BraceDepth = 0;
+			while (Index < Text.size())
+			{
+				if (SkipRawLiteralOrComment(Text, Index))
+				{
+					continue;
+				}
+				const char C = Text[Index];
+				if (C == '(')
+				{
+					++ParenDepth;
+				}
+				else if (C == ')')
+				{
+					if (ParenDepth == 0 && BracketDepth == 0 && BraceDepth == 0)
+					{
+						OutArgs.push_back(FDirectiveSpan{ArgStart, Index});
+						OutCloseParenOffset = Index;
+						return true;
+					}
+					if (ParenDepth > 0)
+					{
+						--ParenDepth;
+					}
+				}
+				else if (C == '[')
+				{
+					++BracketDepth;
+				}
+				else if (C == ']')
+				{
+					if (BracketDepth > 0)
+					{
+						--BracketDepth;
+					}
+				}
+				else if (C == '{')
+				{
+					++BraceDepth;
+				}
+				else if (C == '}')
+				{
+					if (BraceDepth > 0)
+					{
+						--BraceDepth;
+					}
+				}
+				else if (C == ',' && ParenDepth == 0 && BracketDepth == 0 && BraceDepth == 0)
+				{
+					OutArgs.push_back(FDirectiveSpan{ArgStart, Index});
+					ArgStart = Index + 1;
+				}
+				++Index;
+			}
+			return false;
+		}
+
+		void ComputeStringifiedParameters(FMacroTable& Table)
+		{
+			bool bAnyStringifyingMacro = false;
+			for (auto& [Name, Def] : Table)
+			{
+				Def.ParamStringified.assign(Def.Params.size(), false);
+				Def.bVariadicStringified = false;
+				if (!Def.bFunctionLike)
+				{
+					continue;
+				}
+				std::size_t Index = 0;
+				while (Index < Def.Body.size())
+				{
+					if (SkipRawLiteralOrComment(Def.Body, Index))
+					{
+						continue;
+					}
+					if (Def.Body[Index] == '#')
+					{
+						// Skip `##` token-pasting operator.
+						if (Index + 1 < Def.Body.size() && Def.Body[Index + 1] == '#')
+						{
+							Index += 2;
+							continue;
+						}
+						++Index;
+						SkipHorizontalSpace(Def.Body, Index);
+						const std::string Ident = ReadMacroIdentifier(Def.Body, Index);
+						if (!Ident.empty())
+						{
+							if (Def.bVariadic && Ident == "__VA_ARGS__")
+							{
+								Def.bVariadicStringified = true;
+								bAnyStringifyingMacro = true;
+							}
+							else
+							{
+								for (std::size_t ParamIndex = 0; ParamIndex < Def.Params.size(); ++ParamIndex)
+								{
+									if (Def.Params[ParamIndex] == Ident)
+									{
+										Def.ParamStringified[ParamIndex] = true;
+										bAnyStringifyingMacro = true;
+										break;
+									}
+								}
+							}
+						}
+						continue;
+					}
+					++Index;
+				}
+			}
+
+			if (!bAnyStringifyingMacro)
+			{
+				return;
+			}
+
+			const auto MarkIdentifiersInSpan = [](const std::string_view Slice, FMacroDefinition& Caller) -> bool
+			{
+				bool bModified = false;
+				std::size_t Pos = 0;
+				while (Pos < Slice.size())
+				{
+					if (SkipRawLiteralOrComment(Slice, Pos))
+					{
+						continue;
+					}
+					if (IsMacroIdentStart(static_cast<unsigned char>(Slice[Pos])))
+					{
+						const std::string Ident = ReadMacroIdentifier(Slice, Pos);
+						if (Caller.bVariadic && Ident == "__VA_ARGS__" && !Caller.bVariadicStringified)
+						{
+							Caller.bVariadicStringified = true;
+							bModified = true;
+						}
+						else
+						{
+							for (std::size_t ParamIndex = 0; ParamIndex < Caller.Params.size(); ++ParamIndex)
+							{
+								if (Caller.Params[ParamIndex] == Ident && !Caller.ParamStringified[ParamIndex])
+								{
+									Caller.ParamStringified[ParamIndex] = true;
+									bModified = true;
+									break;
+								}
+							}
+						}
+						continue;
+					}
+					++Pos;
+				}
+				return bModified;
+			};
+
+			bool bChanged = true;
+			std::size_t Iterations = 0;
+			const std::size_t MaxIterations = Table.size() + 4u;
+			while (bChanged && Iterations < MaxIterations)
+			{
+				bChanged = false;
+				++Iterations;
+				for (auto& [Name, Def] : Table)
+				{
+					if (!Def.bFunctionLike)
+					{
+						continue;
+					}
+					std::size_t Index = 0;
+					while (Index < Def.Body.size())
+					{
+						if (SkipRawLiteralOrComment(Def.Body, Index))
+						{
+							continue;
+						}
+						if (!IsMacroIdentStart(static_cast<unsigned char>(Def.Body[Index])))
+						{
+							++Index;
+							continue;
+						}
+						const std::string CalleeName = ReadMacroIdentifier(Def.Body, Index);
+						std::size_t Look = Index;
+						SkipAllSpace(Def.Body, Look);
+						if (Look >= Def.Body.size() || Def.Body[Look] != '(')
+						{
+							continue;
+						}
+						std::vector<FDirectiveSpan> Args;
+						std::size_t CloseParen = std::string_view::npos;
+						if (!SplitMacroInvocationArgs(Def.Body, Look, Args, CloseParen))
+						{
+							continue;
+						}
+						const FMacroDefinition* Callee = ResolveFunctionLikeMacro(Table, CalleeName);
+						bool bCalleeIsParam = false;
+						if (!Callee)
+						{
+							for (const std::string& Param : Def.Params)
+							{
+								if (Param == CalleeName)
+								{
+									bCalleeIsParam = true;
+									break;
+								}
+							}
+						}
+						if (bCalleeIsParam)
+						{
+							for (const FDirectiveSpan& Arg : Args)
+							{
+								if (MarkIdentifiersInSpan(
+								        std::string_view(Def.Body).substr(Arg.Begin, Arg.End - Arg.Begin),
+								        Def))
+								{
+									bChanged = true;
+								}
+							}
+						}
+						else if (Callee && Callee->HasAnyStringified())
+						{
+							const bool bArityMismatch = Callee->bVariadic
+							    ? (Args.size() < Callee->Params.size())
+							    : (Args.size() != Callee->Params.size());
+							for (std::size_t ArgIndex = 0; ArgIndex < Args.size(); ++ArgIndex)
+							{
+								const bool bStringified = bArityMismatch
+								    || (ArgIndex < Callee->ParamStringified.size() && Callee->ParamStringified[ArgIndex])
+								    || (Callee->bVariadic && ArgIndex >= Callee->Params.size() && Callee->bVariadicStringified);
+								if (bStringified)
+								{
+									const FDirectiveSpan& Arg = Args[ArgIndex];
+									if (MarkIdentifiersInSpan(
+									        std::string_view(Def.Body).substr(Arg.Begin, Arg.End - Arg.Begin),
+									        Def))
+									{
+										bChanged = true;
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+
+		std::vector<FDirectiveSpan> CollectPreservedMacroArgSpans(
+		    const std::string_view Source,
+		    const std::vector<FToken>& Tokens,
+		    const std::vector<FDirectiveSpan>& Directives,
+		    const FMacroTable& InitialMacros)
+		{
+			FMacroTable Table = InitialMacros;
+			bool bDirty = true;
+			std::size_t NextDirective = 0;
+			std::vector<FDirectiveSpan> Spans;
+
+			const auto AddTrimmedSpan = [&](std::size_t Begin, std::size_t End)
+			{
+				while (Begin < End && (Source[Begin] == ' ' || Source[Begin] == '\t'))
+				{
+					++Begin;
+				}
+				while (End > Begin && (Source[End - 1] == ' ' || Source[End - 1] == '\t'))
+				{
+					--End;
+				}
+				if (Begin < End)
+				{
+					Spans.push_back(FDirectiveSpan{Begin, End});
+				}
+			};
+
+			for (std::size_t Index = 0; Index < Tokens.size(); ++Index)
+			{
+				if ((Index & 255u) == 0u)
+				{
+					CheckAnalysisCancellation();
+				}
+				const FToken& Token = Tokens[Index];
+				if (Token.Kind == ETokenKind::EndOfFile)
+				{
+					break;
+				}
+				const std::size_t TokenBegin = TokenStartOffset(Source, Token);
+				while (NextDirective < Directives.size() && Directives[NextDirective].Begin < TokenBegin)
+				{
+					const FDirectiveSpan& Dir = Directives[NextDirective];
+					if (ApplyDirectiveToMacroTable(Source.substr(Dir.Begin, Dir.End - Dir.Begin), Table))
+					{
+						bDirty = true;
+					}
+					++NextDirective;
+				}
+				std::size_t DirIndex = 0;
+				if (OffsetInDirective(Directives, TokenBegin, DirIndex))
+				{
+					continue;
+				}
+				if (Token.Kind != ETokenKind::Identifier || Table.empty())
+				{
+					continue;
+				}
+				if (bDirty)
+				{
+					ComputeStringifiedParameters(Table);
+					bDirty = false;
+				}
+				const FMacroDefinition* Macro = ResolveFunctionLikeMacro(Table, Token.Lexeme);
+				if (!Macro || !Macro->HasAnyStringified())
+				{
+					continue;
+				}
+				std::size_t ParenTokenIndex = Index + 1;
+				while (ParenTokenIndex < Tokens.size() && Tokens[ParenTokenIndex].Kind != ETokenKind::EndOfFile)
+				{
+					const std::size_t NextBegin = TokenStartOffset(Source, Tokens[ParenTokenIndex]);
+					if (!OffsetInDirective(Directives, NextBegin, DirIndex))
+					{
+						break;
+					}
+					++ParenTokenIndex;
+				}
+				if (ParenTokenIndex >= Tokens.size() || Tokens[ParenTokenIndex].Kind != ETokenKind::Symbol || Tokens[ParenTokenIndex].Lexeme != "(")
+				{
+					continue;
+				}
+				const std::size_t OpenParenOffset = TokenStartOffset(Source, Tokens[ParenTokenIndex]);
+				std::vector<FDirectiveSpan> Args;
+				std::size_t CloseParenOffset = std::string_view::npos;
+				if (!SplitMacroInvocationArgs(Source, OpenParenOffset, Args, CloseParenOffset))
+				{
+					// Unclosed macro invocation: conservatively preserve through end of line.
+					std::size_t SafeEnd = Source.find('\n', OpenParenOffset);
+					if (SafeEnd == std::string_view::npos)
+					{
+						SafeEnd = Source.size();
+					}
+					AddTrimmedSpan(OpenParenOffset + 1, SafeEnd);
+					continue;
+				}
+				const bool bArityMismatch = Macro->bVariadic
+				    ? (Args.size() < Macro->Params.size())
+				    : (Args.size() != Macro->Params.size());
+				if (bArityMismatch)
+				{
+					AddTrimmedSpan(OpenParenOffset + 1, CloseParenOffset);
+					continue;
+				}
+				const std::size_t NamedLimit = (std::min)(Args.size(), Macro->ParamStringified.size());
+				for (std::size_t ArgIndex = 0; ArgIndex < NamedLimit; ++ArgIndex)
+				{
+					if (Macro->ParamStringified[ArgIndex])
+					{
+						AddTrimmedSpan(Args[ArgIndex].Begin, Args[ArgIndex].End);
+					}
+				}
+				if (Macro->bVariadic && Macro->bVariadicStringified && Args.size() > Macro->Params.size())
+				{
+					AddTrimmedSpan(Args[Macro->Params.size()].Begin, CloseParenOffset);
+				}
+			}
+
+			if (Spans.size() <= 1)
+			{
+				return Spans;
+			}
+			std::sort(Spans.begin(), Spans.end(),
+			    [](const FDirectiveSpan& Left, const FDirectiveSpan& Right)
+			{
+				if (Left.Begin != Right.Begin)
+				{
+					return Left.Begin < Right.Begin;
+				}
+				return Left.End > Right.End;
+			});
+			std::vector<FDirectiveSpan> Merged;
+			Merged.reserve(Spans.size());
+			for (const FDirectiveSpan& Span : Spans)
+			{
+				if (Merged.empty() || Span.Begin >= Merged.back().End)
+				{
+					Merged.push_back(Span);
+				}
+				else if (Span.End > Merged.back().End)
+				{
+					Merged.back().End = Span.End;
+				}
+			}
+			return Merged;
+		}
+
 		FFormatResult FormatTokens(
 		    const std::string_view Source,
 		    const std::string_view FileLabel,
-		    const FFormatOptions& Options)
+		    const FFormatOptions& Options,
+		    const FMacroTable* InitialMacros = nullptr)
 		{
 			if (HasSplicedCommentDelimiter(Source))
 			{
@@ -1037,6 +1821,18 @@ namespace VeroScript::Tooling
 			}
 
 			const std::vector<FDirectiveSpan> Directives = CollectPreprocessorDirectives(Source, Tokens);
+			FMacroTable SeedMacros;
+			if (InitialMacros)
+			{
+				SeedMacros = *InitialMacros;
+			}
+			else
+			{
+				SeedMacroTableFromOptions(Options, SeedMacros);
+			}
+			const std::vector<FDirectiveSpan> PreservedSpans =
+			    CollectPreservedMacroArgSpans(Source, Tokens, Directives, SeedMacros);
+			std::size_t NextPreserved = 0;
 
 			const std::vector<bool> TypeArgOpen = FindTypeArgumentListOpeners(Tokens);
 			std::vector<bool> TypeArgClose(Tokens.size(), false);
@@ -1162,6 +1958,53 @@ namespace VeroScript::Tooling
 				if (OffsetInDirective(Directives, TokenBegin, SpanIndex) || TokenBegin < Cursor)
 				{
 					// Token is part of a pass-through directive.
+					continue;
+				}
+
+				while (NextPreserved < PreservedSpans.size() && PreservedSpans[NextPreserved].End <= TokenBegin)
+				{
+					++NextPreserved;
+				}
+				if (NextPreserved < PreservedSpans.size()
+				    && PreservedSpans[NextPreserved].Begin <= TokenBegin
+				    && TokenBegin < PreservedSpans[NextPreserved].End)
+				{
+					const FDirectiveSpan& Preserved = PreservedSpans[NextPreserved];
+					const bool bBlankBefore = TriviaHasBlankLine(Source, Cursor, Preserved.Begin);
+					const bool bEmittedComments = AppendCommentsInRange(
+					    Out,
+					    Source,
+					    Cursor,
+					    Preserved.Begin,
+					    Options.IndentWidth,
+					    Options.bInsertSpaces,
+					    Indent,
+					    bAtLineStart);
+					if (bBlankBefore && !bEmittedComments && bAtLineStart && !Out.empty() && Out.back() == '\n' && (Out.size() < 2 || Out[Out.size() - 2] != '\n'))
+					{
+						Out.push_back('\n');
+					}
+					if (bAtLineStart)
+					{
+						AppendIndent(Out, Options.IndentWidth, Options.bInsertSpaces, Indent);
+						bAtLineStart = false;
+					}
+					else if (Previous && (WantsSpaceBetween(*Previous, Token) || NeedsLexicalSeparator(*Previous, Token)))
+					{
+						Out.push_back(' ');
+					}
+					Out.append(Source.substr(Preserved.Begin, Preserved.End - Preserved.Begin));
+					Cursor = Preserved.End;
+					std::size_t LastIndex = Index;
+					while (LastIndex + 1 < Tokens.size()
+					    && Tokens[LastIndex + 1].Kind != ETokenKind::EndOfFile
+					    && TokenStartOffset(Source, Tokens[LastIndex + 1]) < Preserved.End)
+					{
+						++LastIndex;
+					}
+					Previous = &Tokens[LastIndex];
+					Index = LastIndex;
+					++NextPreserved;
 					continue;
 				}
 
@@ -1457,6 +2300,35 @@ namespace VeroScript::Tooling
 		}
 		const int ContextDepth = EnclosingBlockDepth(Source.substr(0, Begin), "<range-format>");
 
+		FMacroTable RangeMacros;
+		SeedMacroTableFromOptions(Options, RangeMacros);
+		{
+			VeroScriptLexer FullLexer(Source, "<range-format-context>");
+			const std::vector<FToken>& FullTokens = FullLexer.Tokenize();
+			if (!FullLexer.HasError())
+			{
+				const std::vector<FDirectiveSpan> FullDirectives =
+				    CollectPreprocessorDirectives(Source, FullTokens);
+				const std::vector<FDirectiveSpan> FullPreserved =
+				    CollectPreservedMacroArgSpans(Source, FullTokens, FullDirectives, RangeMacros);
+				for (const FDirectiveSpan& Span : FullPreserved)
+				{
+					if ((Span.Begin < Begin && Begin < Span.End) || (Span.Begin < End && End < Span.End))
+					{
+						Result.bSuccess = true;
+						return Result;
+					}
+				}
+				for (const FDirectiveSpan& Dir : FullDirectives)
+				{
+					if (Dir.End <= Begin)
+					{
+						ApplyDirectiveToMacroTable(Source.substr(Dir.Begin, Dir.End - Dir.Begin), RangeMacros);
+					}
+				}
+			}
+		}
+
 		std::string Synthetic;
 		Synthetic.reserve(
 		    static_cast<std::size_t>((std::max)(0, ContextDepth)) * 2u + End - Begin);
@@ -1465,7 +2337,7 @@ namespace VeroScript::Tooling
 			Synthetic += "{\n";
 		}
 		Synthetic.append(Source.substr(Begin, End - Begin));
-		const FFormatResult Formatted = FormatTokens(Synthetic, "<range-format>", Options);
+		const FFormatResult Formatted = FormatTokens(Synthetic, "<range-format>", Options, &RangeMacros);
 		Result.bSuccess = Formatted.bSuccess;
 		Result.Diagnostics = Formatted.Diagnostics;
 		if (!Formatted.bSuccess)

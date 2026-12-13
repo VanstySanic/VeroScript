@@ -961,8 +961,8 @@ static bool TestReplacedObjectLayout()
 	            "class Container{public:Data item=Data();};"
 	            "Data stored=Data();array<Data> stored_items=make_items();"
 	            "int read_stored(){return stored.first;}int read_stored_items(){return stored_items[0].first;}"
-	            "int read_items(const ref array<Data> items){return items[0].first;}"
-	            "int by_value(Data x){return x.first;}int by_ref(const ref Data x){return x.first;}void main(){}",
+	            "int read_items(const array<Data>& items){return items[0].first;}"
+	            "int by_value(Data x){return x.first;}int by_ref(Data const& x){return x.first;}void main(){}",
 	        "layout.vs").bSuccess ||
 	    !Session.CreateObjectStorage("Container", Holder).bSuccess ||
 	    !Session.Run(ERunMode::Eval).bSuccess)

@@ -3,6 +3,7 @@
 
 #include "VeroScriptCompilerAnalysis.h"
 #include "VeroScriptAst.h"
+#include "VeroScriptLocalDefiniteAssignment.h"
 #include "VeroScriptRuntime.h"
 
 #include <cstdint>
@@ -97,113 +98,28 @@ namespace VeroScript::CompilerDetail
 		return false;
 	}
 
-	bool BlockAlwaysReturns(const FBlockStmt& Block);
-	bool BlockContainsEscapingControl(
-		const FBlockStmt& Block,
-		bool bBreakEscapes,
-		bool bContinueEscapes);
-
-	bool StatementContainsEscapingControl(
-		const FStmt& Statement,
-		const bool bBreakEscapes,
-		const bool bContinueEscapes)
+	namespace
 	{
-		switch (Statement.Kind)
+		FDefiniteAssignmentCallbacks MakeReachabilityOnlyCallbacks()
 		{
-		case EStmtKind::Break:
-			return bBreakEscapes;
-		case EStmtKind::Continue:
-			return bContinueEscapes;
-		case EStmtKind::Goto:
-			return true;
-		case EStmtKind::Block:
-			return BlockContainsEscapingControl(
-				static_cast<const FBlockStmt&>(Statement),
-				bBreakEscapes,
-				bContinueEscapes);
-		case EStmtKind::If:
+			FDefiniteAssignmentCallbacks Callbacks;
+			Callbacks.IsDefaultInitializedLocal = [](const FVarDeclStmt&) -> bool
 			{
-				const FIfStmt& IfStmt = static_cast<const FIfStmt&>(Statement);
-				return (IfStmt.ThenBranch && BlockContainsEscapingControl(
-						*IfStmt.ThenBranch, bBreakEscapes, bContinueEscapes))
-					|| (IfStmt.ElseBranch && BlockContainsEscapingControl(
-						*IfStmt.ElseBranch, bBreakEscapes, bContinueEscapes));
-			}
-		case EStmtKind::While:
+				return true;
+			};
+			Callbacks.IsExhaustiveSwitch = [](const FSwitchStmt& SwitchStmt) -> bool
 			{
-				const FWhileStmt& WhileStmt = static_cast<const FWhileStmt&>(Statement);
-				return WhileStmt.Body
-					&& BlockContainsEscapingControl(*WhileStmt.Body, false, false);
-			}
-		case EStmtKind::DoWhile:
-			{
-				const FDoWhileStmt& DoWhileStmt = static_cast<const FDoWhileStmt&>(Statement);
-				return DoWhileStmt.Body
-					&& BlockContainsEscapingControl(*DoWhileStmt.Body, false, false);
-			}
-		case EStmtKind::For:
-			{
-				const FForStmt& ForStmt = static_cast<const FForStmt&>(Statement);
-				return ForStmt.Body
-					&& BlockContainsEscapingControl(*ForStmt.Body, false, false);
-			}
-		case EStmtKind::ForEach:
-			{
-				const FForEachStmt& ForEachStmt = static_cast<const FForEachStmt&>(Statement);
-				return ForEachStmt.Body
-					&& BlockContainsEscapingControl(*ForEachStmt.Body, false, false);
-			}
-		case EStmtKind::Switch:
-			{
-				const FSwitchStmt& SwitchStmt = static_cast<const FSwitchStmt&>(Statement);
 				for (const FSwitchCase& Case : SwitchStmt.Cases)
 				{
-					if (Case.Body && BlockContainsEscapingControl(
-							*Case.Body, false, bContinueEscapes))
+					if (Case.bIsDefault)
 					{
 						return true;
 					}
 				}
 				return false;
-			}
-		case EStmtKind::Try:
-			{
-				const FTryStmt& TryStmt = static_cast<const FTryStmt&>(Statement);
-				if (TryStmt.TryBlock && BlockContainsEscapingControl(
-						*TryStmt.TryBlock, bBreakEscapes, bContinueEscapes))
-				{
-					return true;
-				}
-				for (const FCatchClause& Clause : TryStmt.Catches)
-				{
-					if (Clause.Body && BlockContainsEscapingControl(
-							*Clause.Body, bBreakEscapes, bContinueEscapes))
-					{
-						return true;
-					}
-				}
-				return TryStmt.FinallyBlock && BlockContainsEscapingControl(
-					*TryStmt.FinallyBlock, bBreakEscapes, bContinueEscapes);
-			}
-		default:
-			return false;
+			};
+			return Callbacks;
 		}
-	}
-
-	bool BlockContainsEscapingControl(
-		const FBlockStmt& Block,
-		const bool bBreakEscapes,
-		const bool bContinueEscapes)
-	{
-		for (const std::unique_ptr<FStmt>& Statement : Block.Statements)
-		{
-			if (Statement && StatementContainsEscapingControl(
-					*Statement, bBreakEscapes, bContinueEscapes))
-			{
-				return true;
-			}
-		}
-		return false;
 	}
 
 	bool SwitchAlwaysReturns(const FSwitchStmt& Switch)
@@ -212,87 +128,16 @@ namespace VeroScript::CompilerDetail
 		{
 			return false;
 		}
-		bool bHasDefault = false;
-		for (const FSwitchCase& Case : Switch.Cases)
-		{
-			if (Case.bIsDefault)
-			{
-				bHasDefault = true;
-			}
-			if (!Case.Body || BlockContainsLocalFallthrough(*Case.Body))
-			{
-				return false;
-			}
-			if (!BlockAlwaysReturns(*Case.Body))
-			{
-				return false;
-			}
-		}
-		return bHasDefault;
-	}
-
-	bool StatementAlwaysReturns(const FStmt& Statement)
-	{
-		switch (Statement.Kind)
-		{
-		case EStmtKind::Return:
-		case EStmtKind::Throw:
-			return true;
-		case EStmtKind::Block:
-			return BlockAlwaysReturns(static_cast<const FBlockStmt&>(Statement));
-		case EStmtKind::If:
-			{
-				const FIfStmt& IfStmt = static_cast<const FIfStmt&>(Statement);
-				return IfStmt.ThenBranch
-					&& IfStmt.ElseBranch
-					&& BlockAlwaysReturns(*IfStmt.ThenBranch)
-					&& BlockAlwaysReturns(*IfStmt.ElseBranch);
-			}
-		case EStmtKind::DoWhile:
-			{
-				// Unlike pre-test loops, a do-loop always enters its body once.
-				const FDoWhileStmt& DoWhileStmt = static_cast<const FDoWhileStmt&>(Statement);
-				return DoWhileStmt.Body
-					&& !BlockContainsEscapingControl(*DoWhileStmt.Body, true, true)
-					&& BlockAlwaysReturns(*DoWhileStmt.Body);
-			}
-		case EStmtKind::Switch:
-			return SwitchAlwaysReturns(static_cast<const FSwitchStmt&>(Statement));
-		case EStmtKind::Try:
-			{
-				const FTryStmt& TryStmt = static_cast<const FTryStmt&>(Statement);
-				if (TryStmt.FinallyBlock && BlockAlwaysReturns(*TryStmt.FinallyBlock))
-				{
-					return true;
-				}
-				if (!TryStmt.TryBlock || !BlockAlwaysReturns(*TryStmt.TryBlock))
-				{
-					return false;
-				}
-				for (const FCatchClause& Clause : TryStmt.Catches)
-				{
-					if (!Clause.Body || !BlockAlwaysReturns(*Clause.Body))
-					{
-						return false;
-					}
-				}
-				return true;
-			}
-		default:
-			return false;
-		}
+		const FDefiniteAssignmentResult Analysis =
+			AnalyzeStatementDefiniteAssignment(Switch, MakeReachabilityOnlyCallbacks());
+		return !Analysis.bNormalExitReachable;
 	}
 
 	bool BlockAlwaysReturns(const FBlockStmt& Block)
 	{
-		for (const std::unique_ptr<FStmt>& Statement : Block.Statements)
-		{
-			if (Statement && StatementAlwaysReturns(*Statement))
-			{
-				return true;
-			}
-		}
-		return false;
+		const FDefiniteAssignmentResult Analysis =
+			AnalyzeBlockDefiniteAssignment(Block, MakeReachabilityOnlyCallbacks());
+		return !Analysis.bNormalExitReachable;
 	}
 
 	bool TypeNameMentionsAuto(const std::string& TypeName)

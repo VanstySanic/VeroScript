@@ -89,4 +89,4 @@ import "DemoLibrary.vslib";
 
 [사용자 문서](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../../en-US/language-basics/modules.md) · [fr-FR](../../fr-FR/language-basics/modules.md) · [ja-JP](../../ja-JP/language-basics/modules.md) · [ko-KR](modules.md) · [zh-CN](../../zh-CN/language-basics/modules.md) · [zh-TW](../../zh-TW/language-basics/modules.md)
+언어: [en-US](../../en-US/language-basics/modules.md) · [de-DE](../../de-DE/language-basics/modules.md) · [es-ES](../../es-ES/language-basics/modules.md) · [fr-FR](../../fr-FR/language-basics/modules.md) · [it-IT](../../it-IT/language-basics/modules.md) · [ja-JP](../../ja-JP/language-basics/modules.md) · [ko-KR](modules.md) · [pt-BR](../../pt-BR/language-basics/modules.md) · [ru-RU](../../ru-RU/language-basics/modules.md) · [zh-CN](../../zh-CN/language-basics/modules.md) · [zh-TW](../../zh-TW/language-basics/modules.md)

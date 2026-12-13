@@ -16,8 +16,8 @@ veroscript --vm-backend=./custom-vm script.vs
 在已有 CMake 宿主目标 `app` 中查找两个匹配 SDK 包并链接两个目标，然后在执行前显式配置每个原始 VM；仅链接不会选中。C++ Session／Engine 宿主可配置 `FEngineConfig` 或使用对应显式选择 API。
 
 ```cmake
-find_package(VeroScript 0.6.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptBytecodeVm 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScript 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptBytecodeVm 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScript VeroScript::VeroScriptBytecodeVm)
 ```
@@ -48,4 +48,4 @@ VeroScript::BytecodeVm::Configure(vm);
 
 [User](../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](index.md) · [zh-TW](../zh-TW/index.md)

@@ -130,4 +130,4 @@ Core のバインディングカタログ JSON と Tooling の LSP/DAP JSON も�
 
 [開発者文書](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/ja-JP/index.md)
 
-言語: [en-US](../en-US/architecture-and-pipeline.md) · [fr-FR](../fr-FR/architecture-and-pipeline.md) · [ja-JP](architecture-and-pipeline.md) · [ko-KR](../ko-KR/architecture-and-pipeline.md) · [zh-CN](../zh-CN/architecture-and-pipeline.md) · [zh-TW](../zh-TW/architecture-and-pipeline.md)
+言語: [en-US](../en-US/architecture-and-pipeline.md) · [de-DE](../de-DE/architecture-and-pipeline.md) · [es-ES](../es-ES/architecture-and-pipeline.md) · [fr-FR](../fr-FR/architecture-and-pipeline.md) · [it-IT](../it-IT/architecture-and-pipeline.md) · [ja-JP](architecture-and-pipeline.md) · [ko-KR](../ko-KR/architecture-and-pipeline.md) · [pt-BR](../pt-BR/architecture-and-pipeline.md) · [ru-RU](../ru-RU/architecture-and-pipeline.md) · [zh-CN](../zh-CN/architecture-and-pipeline.md) · [zh-TW](../zh-TW/architecture-and-pipeline.md)

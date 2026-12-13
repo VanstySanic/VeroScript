@@ -58,7 +58,7 @@ Document updates are applied in reception order. Semantic-token analysis runs on
 
 For projects with installed GUI analysis enabled, document diagnostics run in the background. Once a preparation has been validated, the server can reuse it when you switch between recently used documents to answer semantic tokens, go to definition, hover, completion and signature help. Changes to the document, its inputs or the package environment can invalidate the preparation and trigger a fresh analysis.
 
-In large projects, cold analysis or heavy edits can still exceed the default semantic-token budget; if a semantic highlighting request times out (`-32001`), retry once background analysis completes for the current document version. Rename requests (`textDocument/rename`) validate post-rename semantic bindings and reject conflicting renames (`TOOL-01`). Workspace edits use versioned `documentChanges`, and stale `codeAction/resolve` requests or disk-modified targets are rejected safely (`TOOL-03`). The `maxWorkspaceFiles` quota counts only closed disk files and does not penalize open editor buffers (`TOOL-04`).
+In large projects, cold analysis or heavy edits can still exceed the default semantic-token budget; if a semantic highlighting request times out (`-32001`), retry once background analysis completes for the current document version. Same-version requests share exact semantic snapshots with strict generation isolation so cancelled or superseded work cannot leak stale results (`TOOL-01`). Rename requests (`textDocument/rename`) validate post-rename semantic bindings, reject conflicting renames, and preserve virtual-method override edges so renaming never breaks an existing override or accidentally introduces a new override dispatch (`TOOL-03`). Workspace edits use versioned `documentChanges`, and stale `codeAction/resolve` requests or disk-modified targets are rejected safely. The `maxWorkspaceFiles` quota counts only closed disk files and does not penalize open editor buffers.
 
 Closing and reopening the same URI starts a new document lifecycle: old semantic token result IDs are discarded even if the version number restarts. A delta request with an old ID receives full token data; use the newly returned `resultId` for subsequent requests.
 
@@ -314,8 +314,9 @@ The query results follow the language model rather than identifier casing:
   baseline also classifies language/type words, directive heads, and macro
   names. It covers every valid physical line without overlapping LSP spans, and
   remains available while declaration analysis recovers from incomplete input.
+- Member completion and navigation follow the strict `.` / `::` rules: `obj.` offers instance members and instance-accessible static members; `Type::` offers static members, nested types, enum values, and eligible qualified methods; `obj.Ancestor::` offers directly callable ancestor instance methods; and `Super::` offers accessible immediate-base fields and methods. Completion, hover, signature help, outline, definition, references, and rename also recognize `concept` declarations, `template<Concept T>` shorthands, trailing `requires (...)` clauses, and two-level `const` reference signatures (`T&`, `T const&`, `const T&`, `const T const&`).
 - Range formatting safely expands a selection to complete physical lines and
-  preserves enclosing block indentation. Full-document, range, and on-type
+  preserves enclosing block indentation. Formatting preserves verbatim token spacing for macro arguments participating in `#` stringification (`TOOL-02`). Full-document, range, and on-type
   formatting honor `insertSpaces`: `insertSpaces=false` emits one tab per level;
   otherwise `tabSize` sets the spaces per level, capped at 16 and defaulting to
   four when absent or invalid. On-type formatting applies the same local
@@ -385,4 +386,4 @@ Both `textDocument/prepareRename` and `textDocument/rename` reject a bare CR. If
 
 [User documentation](index.md) · [VeroScript](../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](lsp.md) · [fr-FR](../fr-FR/lsp.md) · [ja-JP](../ja-JP/lsp.md) · [ko-KR](../ko-KR/lsp.md) · [zh-CN](../zh-CN/lsp.md) · [zh-TW](../zh-TW/lsp.md)
+Language: [en-US](lsp.md) · [de-DE](../de-DE/lsp.md) · [es-ES](../es-ES/lsp.md) · [fr-FR](../fr-FR/lsp.md) · [it-IT](../it-IT/lsp.md) · [ja-JP](../ja-JP/lsp.md) · [ko-KR](../ko-KR/lsp.md) · [pt-BR](../pt-BR/lsp.md) · [ru-RU](../ru-RU/lsp.md) · [zh-CN](../zh-CN/lsp.md) · [zh-TW](../zh-TW/lsp.md)

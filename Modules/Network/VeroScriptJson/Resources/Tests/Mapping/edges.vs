@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 class TextAdapter { public: static VS::Json::value create(VS::Json::value input,VS::Json::mapping_context context){return VS::Json::value();}
- static bool encode(const VS::Json::value& input,VS::Json::value& output,VS::Json::mapping_context context) { return context.write_string(input.write(),ref output); }
- static bool decode(VS::Json::value input,VS::Json::value& output,VS::Json::mapping_context context) { string text="";if(!context.read_string(input,ref text))return false;VS::Json::error error=VS::Json::error();if(!VS::Json::try_parse(text,ref output,ref error))return context.adopt(error);return true; }
+ static bool encode(const VS::Json::value& input,VS::Json::value& output,VS::Json::mapping_context context) { return context.write_string(input.write(),&output); }
+ static bool decode(VS::Json::value input,VS::Json::value& output,VS::Json::mapping_context context) { string text="";if(!context.read_string(input,&text))return false;VS::Json::error error=VS::Json::error();if(!VS::Json::try_parse(text,&output,&error))return context.adopt(error);return true; }
  static VS::Json::value schema(VS::Json::mapping_context context) { return VS::Json::parse("{\"type\":\"string\"}"); }
 };
 enum class Alias {First=1,Second=1,Last=2};
@@ -14,13 +14,13 @@ struct GenericBase<T> { public: T payload; };
 struct Child: GenericBase<int> { public: int own=3; };
 int main() {
  VS::Json::value source=VS::Json::parse("{\"n\":2}");
- VS::Json::value encoded=VS::Json::custom_converter<VS::Json::value,TextAdapter>::write(ref source);
+ VS::Json::value encoded=VS::Json::custom_converter<VS::Json::value,TextAdapter>::write(&source);
  assert(encoded.as_string()=="{\"n\":2}");
  VS::Json::value copy=VS::Json::custom_converter<VS::Json::value,TextAdapter>::read(encoded);assert(copy.equals(source));
  Required required=VS::Json::converter<Required>::read(source);assert(required.n==2 && constructed==1);
  array<Required> records=VS::Json::converter<array<Required>>::read(VS::Json::parse("[{\"n\":3},{\"n\":4}]"));assert(len(records)==2 && records[1].n==4 && constructed==3);
  Child child=Child();child.payload=11;
- encoded=VS::Json::converter<Child>::write(ref child);assert(encoded.get("payload").as_int64()==11);
+ encoded=VS::Json::converter<Child>::write(&child);assert(encoded.get("payload").as_int64()==11);
  Child restored=VS::Json::converter<Child>::read(encoded);assert(restored.payload==11 && restored.own==3);
  VS::Json::schema schema=VS::Json::compile_schema(VS::Json::converter<Child>::schema());assert(schema.is_valid(encoded));
 

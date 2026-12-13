@@ -1,0 +1,11 @@
+{
+  "diag.stdlib_arguments": "Argomenti della libreria standard non validi",
+  "diag.stdlib_eof": "Fine imprevista dell'input",
+  "diag.stdlib_interrupted": "Operazione della libreria standard interrotta",
+  "diag.stdlib_io": "Operazione di input/output della libreria standard non riuscita",
+  "diag.stdlib_limit": "L'operazione della libreria standard supera il proprio limite di risorse",
+  "diag.stdlib_range": "Il testo numerico è fuori dall'intervallo di destinazione al byte {0}",
+  "diag.stdlib_sync": "Operazione di sincronizzazione non riuscita: {0}",
+  "diag.stdlib_task": "Operazione del task non riuscita: {0}",
+  "diag.stdlib_text": "Testo non valido al byte {0}"
+}

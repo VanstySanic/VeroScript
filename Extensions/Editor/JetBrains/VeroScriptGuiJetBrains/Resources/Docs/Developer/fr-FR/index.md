@@ -84,7 +84,7 @@ python -B Resources/Tools/check-static.py
 Windows : `gradlew.bat` ; POSIX : `bash ./gradlew` au besoin.
 `-PlocalIdePath=/absolute/path/to/Rider` choisit un SDK installé. Les tâches
 racines explicites évitent de sélectionner tous les tests des sous-projets.
-La sortie GUI est `VeroScriptGuiJetBrains-0.6.1.zip`, indépendante. L’empaquetage IDE
+La sortie GUI est `VeroScriptGuiJetBrains-0.7.1.zip`, indépendante. L’empaquetage IDE
 agrégé enregistre GuiJetBrains séparément, construit le plugin de base et vérifie
 les deux ZIP locaux ensemble avec leurs versions respectives. Les commandes
 ci-dessus restent disponibles pour les builds de développement autonomes.
@@ -135,4 +135,4 @@ au catalogue partagé ; exécutez les contrôles de publication lors des modific
 
 [Documentation développeur](../../../../../../../../Resources/Docs/Developer/fr-FR/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

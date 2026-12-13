@@ -86,7 +86,7 @@ Windows の色設定、スタイルのリセット、画面・行の消去とカ
 
 ## 属性のソース出力
 
-属性の設定比較は読み取り専用 builtin の例外です。`has_same_configuration(ref other)` は書き込み可能な別名を作りません。`try_get()` は対応し、`try_get(ref output)` は非対応のままです。操作ごとの境界は attribute リファレンスを参照してください。
+属性の設定比較は読み取り専用 builtin の例外です。`has_same_configuration(other)` は書き込み可能な別名を作りません。`try_get()` は対応し、`try_get(output)` は非対応のままです。操作ごとの境界は attribute リファレンスを参照してください。
 
 [std::attribute](../../../../../../../VeroScript/Resources/Docs/User/ja-JP/standard-library/attribute.md)
 
@@ -100,4 +100,4 @@ Windows の色設定、スタイルのリセット、画面・行の消去とカ
 
 [ユーザー文書](index.md) · [VeroScript](../../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../en-US/aot.md) · [fr-FR](../fr-FR/aot.md) · [ja-JP](aot.md) · [ko-KR](../ko-KR/aot.md) · [zh-CN](../zh-CN/aot.md) · [zh-TW](../zh-TW/aot.md)
+言語: [en-US](../en-US/aot.md) · [de-DE](../de-DE/aot.md) · [es-ES](../es-ES/aot.md) · [fr-FR](../fr-FR/aot.md) · [it-IT](../it-IT/aot.md) · [ja-JP](aot.md) · [ko-KR](../ko-KR/aot.md) · [pt-BR](../pt-BR/aot.md) · [ru-RU](../ru-RU/aot.md) · [zh-CN](../zh-CN/aot.md) · [zh-TW](../zh-TW/aot.md)

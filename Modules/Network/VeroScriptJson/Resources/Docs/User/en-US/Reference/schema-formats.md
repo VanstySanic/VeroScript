@@ -22,4 +22,4 @@ bool valid = schema.is_valid(VS::Json::from_string("x@example.test"));
 
 [JSON](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/en-US/index.md)
 
-[en-US](schema-formats.md) · [fr-FR](../../fr-FR/Reference/schema-formats.md) · [ja-JP](../../ja-JP/Reference/schema-formats.md) · [ko-KR](../../ko-KR/Reference/schema-formats.md) · [zh-CN](../../zh-CN/Reference/schema-formats.md) · [zh-TW](../../zh-TW/Reference/schema-formats.md)
+[en-US](schema-formats.md) · [de-DE](../../de-DE/Reference/schema-formats.md) · [es-ES](../../es-ES/Reference/schema-formats.md) · [fr-FR](../../fr-FR/Reference/schema-formats.md) · [it-IT](../../it-IT/Reference/schema-formats.md) · [ja-JP](../../ja-JP/Reference/schema-formats.md) · [ko-KR](../../ko-KR/Reference/schema-formats.md) · [pt-BR](../../pt-BR/Reference/schema-formats.md) · [ru-RU](../../ru-RU/Reference/schema-formats.md) · [zh-CN](../../zh-CN/Reference/schema-formats.md) · [zh-TW](../../zh-TW/Reference/schema-formats.md)

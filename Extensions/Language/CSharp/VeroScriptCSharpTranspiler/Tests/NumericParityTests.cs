@@ -15,11 +15,23 @@ internal static class NumericParityTests
         public enum ByteMode : byte { Ready = 255 }
         public enum WideMode : long { Ready = -9223372036854775808L }
         public sealed class NumberBox { public int Value { get; set; } }
+        public sealed class OverloadBox
+        {
+            public int Selected;
+            public OverloadBox(uint value) { Selected = 10; }
+            public OverloadBox(long value) { Selected = 20; }
+        }
         public static class Program
         {
             private static NumberBox box;
             private static int calls = 0;
             public static NumberBox GetBox() { calls++; return box; }
+            public static int NextInt(int value) { calls++; return value; }
+            public static int Which(uint value) => 1;
+            public static int Which(long value) => 2;
+            public static int WhichWide(long value) => 1;
+            public static int WhichWide(double value) => 2;
+            public static int BumpRef(ref int value) { value += 5; return value; }
             public static void print(int value) { Console.WriteLine("wrong print target"); }
             public static string to_string(int value) => "wrong string target";
             public static void ChangeReference(ref int value) { value += value; value *= 3; }
@@ -190,6 +202,23 @@ internal static class NumericParityTests
                 catch { Console.WriteLine("remainder overflow caught"); }
                 try { Console.WriteLine(l / -1L); }
                 catch { Console.WriteLine("division overflow caught"); }
+                Console.WriteLine(Which(7));
+                Console.WriteLine(Which(7U));
+                Console.WriteLine(Which(2147483647));
+                int wideArg = 7;
+                long exactLong = 7L;
+                Console.WriteLine(WhichWide(wideArg));
+                Console.WriteLine(WhichWide(exactLong));
+                int beforeCalls = calls;
+                Console.WriteLine(WhichWide(NextInt(9)));
+                Console.WriteLine(calls - beforeCalls);
+                OverloadBox ctorBox1 = new OverloadBox(7);
+                OverloadBox ctorBox2 = new OverloadBox(7L);
+                Console.WriteLine(ctorBox1.Selected);
+                Console.WriteLine(ctorBox2.Selected);
+                int refArg = 4;
+                Console.WriteLine(BumpRef(ref refArg));
+                Console.WriteLine(refArg);
             }
         }
         """;

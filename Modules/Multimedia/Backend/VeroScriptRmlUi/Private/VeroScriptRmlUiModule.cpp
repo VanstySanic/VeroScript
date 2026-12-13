@@ -106,7 +106,7 @@ namespace VeroScript::RmlUi
 } // namespace VeroScript::RmlUi
 
 #ifndef VEROSCRIPT_RMLUI_MODULE_VERSION
-#define VEROSCRIPT_RMLUI_MODULE_VERSION "0.6.1"
+#define VEROSCRIPT_RMLUI_MODULE_VERSION "0.7.1"
 #endif
 
 extern "C" VEROSCRIPT_RMLUI_MODULE_API std::uint32_t VEROSCRIPT_EXTENSION_CALL

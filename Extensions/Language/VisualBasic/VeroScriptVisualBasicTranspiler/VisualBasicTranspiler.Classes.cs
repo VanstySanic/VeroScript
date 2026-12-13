@@ -236,7 +236,7 @@ public static partial class VisualBasicTranspiler
 			foreach (Function function in type.Functions.Where(function => function.Symbol.MethodKind == MethodKind.Constructor))
 			{
 				string signature = string.Join(",", function.Symbol.Parameters.Select(parameter =>
-					(parameter.RefKind == RefKind.Ref ? "ref " : "") + ParameterType(parameter, function.Syntax)));
+					ParameterType(parameter, function.Syntax) + (parameter.RefKind == RefKind.Ref ? "&" : "")));
 				if (!signatures.Add(signature))
 				{
 					throw Unsupported(function.Syntax, "constructors with the same signature after type mapping");
@@ -469,10 +469,10 @@ public static partial class VisualBasicTranspiler
 			var forward = new List<string>();
 			foreach (IParameterSymbol parameter in function.Symbol.Parameters)
 			{
-				string byRef = parameter.RefKind == RefKind.Ref ? "ref " : "";
+				bool isRef = parameter.RefKind == RefKind.Ref;
 				string name = Variable(parameter);
-				declarations.Add(byRef + ParameterType(parameter, function.Syntax) + " " + name);
-				forward.Add(byRef + name);
+				declarations.Add(ParameterType(parameter, function.Syntax) + (isRef ? "& " : " ") + name);
+				forward.Add((isRef ? "&" : "") + name);
 			}
 			return new(string.Join(", ", declarations), string.Join(", ", forward));
 		}

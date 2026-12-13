@@ -154,8 +154,8 @@ void main(){Value value=Value();value.callback=Increment;type<Value> t=type<Valu
         if(m.name()=="Take")m.invoke<void>(value,fnc);}
 })",
 		"2\n3\n4\n", "reflected-callable-alias");
-	Check("void main(){fn(ref long)->void original=[](long& n)->void{n+=1i64;};"
-		"fn(ref int64)->void alias=original;int64 n=7;alias(ref n);print(n);}",
+	Check("void main(){fn(long&)->void original=[](long& n)->void{n+=1i64;};"
+		"fn(int64&)->void alias=original;int64 n=7;alias(&n);print(n);}",
 		"8\n", "callable-alias-reference-storage");
 	Check(R"(
 struct Value{void Take(long numbers[2][3]){print(numbers[1][2]);}};
@@ -195,7 +195,7 @@ void main(){Value value=Value();type<Value> t=type<Value>();
 		"void main(){Value v=Value();type<Value> t=type<Value>();for(int i=0;i<t.method_count();++i){"
 		"method_info<Value> m(t.qualified_name,i);if(m.name()==\"Read\")m.invoke<array<int64>&>(v);}}",
 		"incompatible signature", "reject-removing-ref-const", true);
-	for (const std::string Target : {"fn(uint64)->uint64", "fn(int)->int", "fn(long,long)->long", "fn(ref long)->long"})
+	for (const std::string Target : {"fn(uint64)->uint64", "fn(int)->int", "fn(long,long)->long", "fn(long&)->long"})
 	{
 		auto Invalid = VeroScriptCompile::CompileSource(
 			"void main(){fn(long)->long f=[](long n)->long{return n;};" + Target + " g=f;}", "invalid-callable-signature.vs");
@@ -265,7 +265,7 @@ void main(){Value value=Value();type<Value> t=type<Value>();
 			Options.Bindings = &Bindings;
 			auto Result = VeroScriptCompile::CompileSource("void main(){fn(" + Types.first + ")->" + Types.first +
 				" f=[](" + Types.first + " x)->" + Types.first + "{return x;};fn(" + Types.second + ")->" + Types.second +
-				" g=Echo(" + (bRef ? "ref f" : "f") + ");print(g(cast<" + Types.second + ">(7)));}",
+				" g=Echo(" + (bRef ? "&f" : "f") + ");print(g(cast<" + Types.second + ">(7)));}",
 				"native-callable-alias.vs", Options);
 			Expect(Result.bSuccess, "compile native callable alias: " + Result.Error.Message);
 			if (Result.bSuccess)

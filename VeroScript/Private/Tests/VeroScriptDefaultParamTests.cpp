@@ -226,10 +226,10 @@ int main()
 
 	if (!Expect(
 			CompileFails(
-				"void bad(ref int x = 1) {}\n"
+				"void bad(int& x = 1) {}\n"
 				"void main() {}\n",
 					&Error),
-			"ref default rejected"))
+			"default& rejected"))
 	{
 		std::cerr << "expected ref-default fail\n";
 		return EXIT_FAILURE;

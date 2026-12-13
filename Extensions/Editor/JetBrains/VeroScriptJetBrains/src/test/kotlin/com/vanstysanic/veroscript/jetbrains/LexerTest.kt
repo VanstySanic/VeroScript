@@ -68,6 +68,32 @@ class LexerTest {
 		assertEquals(VeroScriptTokens.lineComment, type("// constexpr"))
 	}
 
+	@Test fun conceptAndRequiresRemainContextualInSourceAndDocumentationLexers() {
+		val decl = "template<T> concept Addable = requires(T a, T b) { a + b; }; T add(T a, T b) requires Addable<T>;"
+		val declTokens = scan(decl)
+		assertTrue(declTokens.any { it.type == VeroScriptTokens.keyword && decl.substring(it.start, it.end) == "concept" })
+		assertTrue(declTokens.any { it.type == VeroScriptTokens.keyword && decl.substring(it.start, it.end) == "requires" })
+		declTokens.forEachIndexed { index, token -> assertEquals(declTokens.drop(index), scan(decl, token.start, token.state)) }
+
+		val ordinary = "int concept(int x); int requires(int y); int concept = 1; int requires = 2;"
+		val ordinaryTokens = scan(ordinary)
+		assertTrue(ordinaryTokens.filter { ordinary.substring(it.start, it.end) in setOf("concept", "requires") }
+			.all { it.type == VeroScriptTokens.identifier })
+
+		val doc = "int readBlock<T, int N>(T input) requires (N > 0); int requires(int x);"
+		val docLexer = VeroScriptDocumentationLexer()
+		docLexer.start(doc)
+		val docTokens = mutableListOf<Pair<String, IElementType>>()
+		while (docLexer.tokenType != null) {
+			docTokens += doc.substring(docLexer.tokenStart, docLexer.tokenEnd) to docLexer.tokenType!!
+			docLexer.advance()
+		}
+		val requiresTokens = docTokens.filter { it.first == "requires" }
+		assertEquals(2, requiresTokens.size)
+		assertEquals(VeroScriptTokens.keyword, requiresTokens[0].second)
+		assertEquals(VeroScriptDocumentationTokens.function, requiresTokens[1].second)
+	}
+
 	@Test fun documentationSignaturesHighlightNamesWithoutChangingSourceTokens() {
 		val text = "bool std::algorithm::binary_search(array<T> values, T value);\n" +
 			"bool (array<T> values, T value)\nvoid print(any value);"

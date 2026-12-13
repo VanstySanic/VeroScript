@@ -234,4 +234,4 @@ L'inspection des variables DAP s'appuie sur l'identité exacte de fonction Core,
 
 [Documentation utilisateur](index.md) · [VeroScript](../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../en-US/debugging.md) · [fr-FR](debugging.md) · [ja-JP](../ja-JP/debugging.md) · [ko-KR](../ko-KR/debugging.md) · [zh-CN](../zh-CN/debugging.md) · [zh-TW](../zh-TW/debugging.md)
+Langue: [en-US](../en-US/debugging.md) · [de-DE](../de-DE/debugging.md) · [es-ES](../es-ES/debugging.md) · [fr-FR](debugging.md) · [it-IT](../it-IT/debugging.md) · [ja-JP](../ja-JP/debugging.md) · [ko-KR](../ko-KR/debugging.md) · [pt-BR](../pt-BR/debugging.md) · [ru-RU](../ru-RU/debugging.md) · [zh-CN](../zh-CN/debugging.md) · [zh-TW](../zh-TW/debugging.md)

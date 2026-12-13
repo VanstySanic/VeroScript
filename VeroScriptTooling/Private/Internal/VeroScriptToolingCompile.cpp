@@ -130,7 +130,11 @@ namespace VeroScript::Tooling::Detail
 			ApplyDefines(Loader, Options.Defines);
 			ApplyPredefinedMacros(Loader, Options.PredefinedMacros);
 			ApplyHostTypeNames(Loader, Options.Bindings);
-			auto Program = FromFile ? Loader.LoadMainModule() : Loader.LoadSourceModule(Source, Path);
+			std::unique_ptr<FProgram> Program;
+			{
+				const FAnalysisStage LoadStage("compile.load");
+				Program = FromFile ? Loader.LoadMainModule() : Loader.LoadSourceModule(Source, Path);
+			}
 			FToolingCompileFileObservation::Capture(Loader, Options.ModuleEnvironment.get());
 			FCompileResult Result;
 			const auto& LoadedPaths = Loader.GetLoadedModulePaths();
@@ -247,15 +251,19 @@ namespace VeroScript::Tooling::Detail
 				(!FToolingCompileFileObservation::IsActive() ||
 					(!Options.CompileProcessing.Registry && !Options.AnnotationProcessing.Registry &&
 						!bHasLiveCompileTask));
-			auto SharedPreparation = bCanSharePrepared
-				? FPreparedQueryScope::TryPrepare(
-					Program, Options.AnnotationProcessing, Options.CompileProcessing,
-					Options.Defines, Options.PredefinedMacros, Options.Bindings)
-				: std::nullopt;
-			auto Preparation = SharedPreparation
-				? std::move(*SharedPreparation)
-				: VeroScriptProgramPreparation::Prepare(std::move(Program),
-					Options.AnnotationProcessing, Natives, Options.Bindings);
+			FProgramPreparationResult Preparation;
+			{
+				const FAnalysisStage PrepareStage("compile.prepare");
+				auto SharedPreparation = bCanSharePrepared
+					? FPreparedQueryScope::TryPrepare(
+						Program, Options.AnnotationProcessing, Options.CompileProcessing,
+						Options.Defines, Options.PredefinedMacros, Options.Bindings)
+					: std::nullopt;
+				Preparation = SharedPreparation
+					? std::move(*SharedPreparation)
+					: VeroScriptProgramPreparation::Prepare(std::move(Program),
+						Options.AnnotationProcessing, Natives, Options.Bindings);
+			}
 			if (!Preparation.Succeeded())
 			{
 				SetFailure(Result, std::move(Preparation.Diagnostics));
@@ -265,7 +273,10 @@ namespace VeroScript::Tooling::Detail
 			if (!FromFile && !bHasLiveCompileTask) FToolingCompileFileObservation::CapturePrepared(Result, Source, Options);
 			VeroScriptCompiler Compiler;
 			Compiler.SetEmitCoroutineBytecode(Options.bEmitCoroutineBytecode);
-			Result.Module = Compiler.CompilePrepared(*Result.PreparedProgram, Natives, Options.Bindings);
+			{
+				const FAnalysisStage CompileStage("compile.prepared");
+				Result.Module = Compiler.CompilePrepared(*Result.PreparedProgram, Natives, Options.Bindings);
+			}
 			if (Compiler.HasError() || !Result.Module)
 			{
 				auto Diagnostics = Compiler.GetDiagnostics();

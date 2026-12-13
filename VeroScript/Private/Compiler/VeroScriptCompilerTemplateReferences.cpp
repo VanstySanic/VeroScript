@@ -32,7 +32,7 @@ namespace VeroScript
 		{
 			return false;
 		}
-		const bool Wrapped = GenericTemplateBaseLinkage(Receiver) == "handle";
+		const bool Wrapped = GenericTemplateBaseLinkage(Receiver) == "handle" || GenericTemplateBaseLinkage(Receiver) == "std.handle";
 		if (Wrapped)
 		{
 			const auto Arguments = DecodeGenericConcreteTypes(Receiver);
@@ -253,7 +253,7 @@ namespace VeroScript
 			{
 				return false;
 			}
-			Wrapped = GenericTemplateBaseLinkage(Type) == "handle";
+			Wrapped = GenericTemplateBaseLinkage(Type) == "handle" || GenericTemplateBaseLinkage(Type) == "std.handle";
 			const auto Slot = AllocateLocal(Target);
 			Scopes.back().LocalTypes[Target] = Type;
 			if (IsConstAssignTarget(*Reference.Object))
@@ -303,6 +303,7 @@ namespace VeroScript
 			Receiver = std::make_unique<FMemberAccessExpr>(std::move(Receiver), "value");
 		}
 		auto Call = std::make_unique<FMethodCallExpr>(std::move(Receiver), Reference.Member, std::move(Arguments));
+		Call->Separator = Instance.Declaration->bIsStatic ? EMemberAccessSeparator::Scope : EMemberAccessSeparator::Dot;
 		Call->Location = Reference.Location;
 		Call->bExplicitTemplateArguments = true;
 		for (const auto &Name : TemplateParameterNames(*Instance.Declaration))
@@ -414,8 +415,25 @@ namespace VeroScript
 			{
 				continue;
 			}
-			if (!SatisfiesTypeParamBounds(TemplateParameterNames(Declaration), Declaration.Bounds, Concrete,
-			        Declaration.ModulePath))
+			const auto ConstraintCheck = CheckDeclarationConstraints(
+			    Declaration.TemplateParameters,
+			    Declaration.TypeParams,
+			    Declaration.Bounds,
+			    Declaration.RequiresClause,
+			    Concrete,
+			    Declaration.ModulePath,
+			    Declaration.Name.rfind('.') == std::string::npos ? std::string{} : Declaration.Name.substr(0, Declaration.Name.rfind('.')),
+			    Declaration.Name,
+			    Declaration.Location,
+			    Reference.Location);
+			if (ConstraintCheck.Status == EConstraintCheckStatus::HardError)
+			{
+				const_cast<VeroScriptCompiler *>(this)->ReportError(
+				    ConstraintCheck.Reason,
+				    ConstraintCheck.Location.Line > 0 ? ConstraintCheck.Location : Reference.Location);
+				return false;
+			}
+			if (ConstraintCheck.Status != EConstraintCheckStatus::Satisfied)
 			{
 				continue;
 			}

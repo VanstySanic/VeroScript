@@ -70,11 +70,13 @@ fn function
 if else while do for switch case default return break continue fallthrough goto
 try catch finally throw struct class interface enum
 import export using typedef namespace friend
-new delete this const ref static explicit
+new delete this const constexpr static explicit
 public protected private virtual override final
 where operator template in
-true false nullptr
+true false null nullptr
 ```
+
+`null`과 `nullptr`은 동일한 널 핸들 의미를 가진 예약 리터럴입니다. `concept`, `requires`, `mutable`은 문맥적 키워드로서 각각 컨셉 선언, 템플릿 제약 조건, 필드 선언에서 언어가 정의한 의미를 가지며 그 외의 위치에서는 일반 식별자로 계속 사용할 수 있습니다. 기존 `ref` 키워드는 0.7.1에서 `T&` 및 `&x`로 대체되어 제거되었습니다.
 
 키워드 세트는 언어 문법의 일부입니다. 새 키워드로 인해 다른 유효한 식별자를 사용할 수 없게 될 수 있으므로 라이브러리 코드에서는 키워드를 공개 이름으로 사용하지 않아야 합니다.
 
@@ -82,7 +84,7 @@ true false nullptr
 
 ## 같은 형식의 선언 그룹과 원시 문자열
 
-최상위, 네임스페이스 및 로컬 선언에서는 해당 선언 위치에서 유효한 완전한 선행 형식과 `const` / `ref` 한정자가 같을 때 여러 변수를 도입할 수 있습니다. 초기화 식은 왼쪽에서 오른쪽으로 평가되고 이름도 같은 순서로 보이게 됩니다.
+최상위, 네임스페이스 및 로컬 선언에서는 해당 선언 위치에서 유효한 완전한 선행 형식과 `const` / `&` 한정자가 같을 때 여러 변수를 도입할 수 있습니다. 초기화 식은 왼쪽에서 오른쪽으로 평가되고 이름도 같은 순서로 보이게 됩니다.
 
 ```VeroScript
 const int first = 1, second = first + 1;
@@ -104,6 +106,20 @@ second line";
 
 다음에 오는 첫 `"`가 리터럴을 닫으므로 원시 텍스트에는 큰따옴표를 넣을 수 없습니다. 와이드 원시 문자열, 사용자 지정 구분자, 문자열 보간은 없습니다.
 
+## 보존된 동등 구문 형식
+
+VeroScript는 동일한 의미와 런타임 타입에 대응하는 소수의 동등한 소스 표기를 의도적으로 보존합니다.
+
+| 동등한 형식 | 비고 |
+| --- | --- |
+| `typedef`와 `using` | 둘 다 별도의 런타임 타입을 만들지 않고 일반, 제네릭 및 내보낸 타입 별칭을 선언합니다. |
+| `function`과 `fn` | 동등한 함수 타입 표기이며 값, 클로저, 델리게이트, 오버로드 전반에서 상호 교환할 수 있습니다. |
+| `handle<T>`와 `shared<T>` | 표준 래퍼 타입에 바인딩될 때 동등한 표준 공유 박스 표기입니다. |
+| `null`과 `nullptr` | 동등한 널 핸들 리터럴입니다. |
+| `int main()`과 `void main()` | 둘 다 유효한 진입점이며, `int main()`은 명시적 `return` 없이 끝에 도달하면 암묵적으로 `0`을 반환합니다. |
+| `template<T>`와 이름 뒤 `<T>` | 함수, 메서드, 클래스, 구조체, 인터페이스 및 컨셉에 동등한 템플릿 매개변수 헤더입니다. |
+| `where` | 후행 `requires (...)` 및 `concept` 제약과 함께 인터페이스 준수 제약(`where T : IReader`)을 위해 보존됩니다. |
+
 ## 의도적인 구문 경계
 
 VeroScript는 단독 빈 문 `;`을 거부합니다. 의도적으로 빈 본문에는 `{}`를 사용하십시오. 일반 쉼표 표현식, `f(value: 1)` 같은 명명된 인수, 추론된 `auto` 반환형, 구조적 바인딩, `sizeof`나 `alignof` 같은 C++ 레이아웃 연산자도 지원하지 않습니다. 선언 그룹은 같은 형식의 선언에만 사용하고, 명시적 반환형과 언어 또는 컨테이너 API를 사용하십시오.
@@ -122,4 +138,4 @@ nested too deeply`, `expression chain is too long`과 같은 diagnostic이 발�
 
 [사용자 문서](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../../en-US/language-basics/basic-syntax.md) · [fr-FR](../../fr-FR/language-basics/basic-syntax.md) · [ja-JP](../../ja-JP/language-basics/basic-syntax.md) · [ko-KR](basic-syntax.md) · [zh-CN](../../zh-CN/language-basics/basic-syntax.md) · [zh-TW](../../zh-TW/language-basics/basic-syntax.md)
+언어: [en-US](../../en-US/language-basics/basic-syntax.md) · [de-DE](../../de-DE/language-basics/basic-syntax.md) · [es-ES](../../es-ES/language-basics/basic-syntax.md) · [fr-FR](../../fr-FR/language-basics/basic-syntax.md) · [it-IT](../../it-IT/language-basics/basic-syntax.md) · [ja-JP](../../ja-JP/language-basics/basic-syntax.md) · [ko-KR](basic-syntax.md) · [pt-BR](../../pt-BR/language-basics/basic-syntax.md) · [ru-RU](../../ru-RU/language-basics/basic-syntax.md) · [zh-CN](../../zh-CN/language-basics/basic-syntax.md) · [zh-TW](../../zh-TW/language-basics/basic-syntax.md)

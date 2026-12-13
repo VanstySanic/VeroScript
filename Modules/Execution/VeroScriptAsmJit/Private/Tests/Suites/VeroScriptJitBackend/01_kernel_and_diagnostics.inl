@@ -683,8 +683,8 @@
 		// Differential semantics corpus: every Mixed/Jit result must match the VM,
 		// including ref aliases, boxed containers, closures, and early exit.
 		const std::vector<std::string_view> Sources = {
-			"void bump(ref int x) { x = x + 1; }\n"
-				"void main() { int n = 4; bump(ref n); print(n); }\n",
+			"void bump(int& x) { x = x + 1; }\n"
+				"void main() { int n = 4; bump(&n); print(n); }\n",
 			"int RefGlobal = 2; int& get_ref() { return RefGlobal; }\n"
 				"class RefOwner { public: int value = 4; int& get() { return this.value; } "
 				"void set() { get() += 3; } };\n"

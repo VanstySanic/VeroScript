@@ -1,0 +1,5 @@
+{
+  "python_tools.aot_failed": "falha na geração AOT de Python: {0}",
+  "python_tools.aot_output_missing": "o AOT de Python informou sucesso, mas não produziu nenhuma saída válida: {0}",
+  "python_tools.aot_manifest_invalid": "o manifesto AOT de Python gerado é inválido: {0}"
+}

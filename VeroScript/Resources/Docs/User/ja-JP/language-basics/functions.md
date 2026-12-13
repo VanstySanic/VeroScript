@@ -104,7 +104,7 @@ double abs_value(double value)
 
 ## 参照パラメータ
 
-参照パラメーターを使用すると、関数は呼び出し元が所有するオブジェクトを変更できます。公開されている例では `T&` が好まれます。 `ref T` は、同等のキーワード スタイルのスペルです。
+参照パラメーターを使用すると、関数は末尾の `&`（`T&`、`const T&`）を用いて呼び出し元が所有するオブジェクトを変更できます。呼び出し元は通常、引数をそのまま渡します。コンパイラが自動的に参照を束縛し、オーバーロードの曖昧さを解消したい場合は明示的に `&value` と記述できます。
 
 ```VeroScript
 void increment(int& value)
@@ -115,11 +115,11 @@ void increment(int& value)
 int main()
 {
 	int value = 1;
-	increment(&value);
+	increment(value);
 }
 ```
 
-引数は、呼び出しサイトで一致する `&` または `ref` マーカーを使用します。 VeroScript には汎用のスクリプト ポインター タイプがなく、参照ではポインター演算がサポートされていません。
+VeroScript には汎用のスクリプト ポインター タイプがなく、参照ではポインター演算がサポートされていません。2 段階 `const`、明示的な `&x` 曖昧性解消、およびオーバーロード順位付けについては、[参照](references.md)を参照してください。
 
 ## 可変個引数パラメーター
 
@@ -162,4 +162,4 @@ int main()
 
 [ユーザー文書](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../../en-US/language-basics/functions.md) · [fr-FR](../../fr-FR/language-basics/functions.md) · [ja-JP](functions.md) · [ko-KR](../../ko-KR/language-basics/functions.md) · [zh-CN](../../zh-CN/language-basics/functions.md) · [zh-TW](../../zh-TW/language-basics/functions.md)
+言語: [en-US](../../en-US/language-basics/functions.md) · [de-DE](../../de-DE/language-basics/functions.md) · [es-ES](../../es-ES/language-basics/functions.md) · [fr-FR](../../fr-FR/language-basics/functions.md) · [it-IT](../../it-IT/language-basics/functions.md) · [ja-JP](functions.md) · [ko-KR](../../ko-KR/language-basics/functions.md) · [pt-BR](../../pt-BR/language-basics/functions.md) · [ru-RU](../../ru-RU/language-basics/functions.md) · [zh-CN](../../zh-CN/language-basics/functions.md) · [zh-TW](../../zh-TW/language-basics/functions.md)

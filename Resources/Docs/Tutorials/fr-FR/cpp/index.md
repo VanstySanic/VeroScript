@@ -36,4 +36,4 @@ parcours complet.
 
 [Tutoriels](../index.md)
 
-Langue: [en-US](../../en-US/cpp/index.md) · [fr-FR](index.md) · [ja-JP](../../ja-JP/cpp/index.md) · [ko-KR](../../ko-KR/cpp/index.md) · [zh-CN](../../zh-CN/cpp/index.md) · [zh-TW](../../zh-TW/cpp/index.md)
+Langue: [en-US](../../en-US/cpp/index.md) · [de-DE](../../de-DE/cpp/index.md) · [es-ES](../../es-ES/cpp/index.md) · [fr-FR](index.md) · [it-IT](../../it-IT/cpp/index.md) · [ja-JP](../../ja-JP/cpp/index.md) · [ko-KR](../../ko-KR/cpp/index.md) · [pt-BR](../../pt-BR/cpp/index.md) · [ru-RU](../../ru-RU/cpp/index.md) · [zh-CN](../../zh-CN/cpp/index.md) · [zh-TW](../../zh-TW/cpp/index.md)

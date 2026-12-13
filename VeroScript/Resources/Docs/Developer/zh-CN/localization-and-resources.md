@@ -56,4 +56,4 @@ VeroScriptInstaller/App/Resources/Localization/<culture>/
 
 [开发文档](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/zh-CN/index.md)
 
-语言: [en-US](../en-US/localization-and-resources.md) · [fr-FR](../fr-FR/localization-and-resources.md) · [ja-JP](../ja-JP/localization-and-resources.md) · [ko-KR](../ko-KR/localization-and-resources.md) · [zh-CN](localization-and-resources.md) · [zh-TW](../zh-TW/localization-and-resources.md)
+语言: [en-US](../en-US/localization-and-resources.md) · [de-DE](../de-DE/localization-and-resources.md) · [es-ES](../es-ES/localization-and-resources.md) · [fr-FR](../fr-FR/localization-and-resources.md) · [it-IT](../it-IT/localization-and-resources.md) · [ja-JP](../ja-JP/localization-and-resources.md) · [ko-KR](../ko-KR/localization-and-resources.md) · [pt-BR](../pt-BR/localization-and-resources.md) · [ru-RU](../ru-RU/localization-and-resources.md) · [zh-CN](localization-and-resources.md) · [zh-TW](../zh-TW/localization-and-resources.md)

@@ -202,7 +202,7 @@ namespace
 			int f()
 			{
 				int x;
-				return readRef(ref x);
+				return readRef(&x);
 			}
 		)", "use of unassigned local variable 'x'");
 
@@ -505,7 +505,7 @@ namespace
 				Tracked b = Tracked(1);
 				Tracked c = Tracked(2);
 				log = "";
-				runInner(cond, ref b, ref c);
+				runInner(cond, &b, &c);
 				print(log);
 			}
 			void main()
@@ -535,7 +535,7 @@ namespace
 			{
 				Guard src = Guard(7);
 				log = "";
-				runInner(cond, ref src);
+				runInner(cond, &src);
 				print(log == "" ? "none" : log);
 			}
 			void main()
@@ -612,7 +612,7 @@ namespace
 				Item x = Item(10);
 				Item y = Item(20);
 				log = "";
-				runLoop(ref x, ref y);
+				runLoop(&x, &y);
 				print(log);
 			}
 		)", "copy(10);assign(10->20);dtor(20);\n");
@@ -811,6 +811,190 @@ namespace
 			ExpectRun("deep-nested-finally-17", Src.str(), "7\n");
 		}
 	}
+
+	void TestCore04ReturnReachability()
+	{
+		// Minimal case 1: conditional break in switch leaves normal exit reachable.
+		ExpectCompileError("core04-switch-cond-break-missing-return", R"(
+			int f(int n, bool skip) {
+				switch (n) {
+				case 1:
+					if (skip) break;
+					return 4;
+				default:
+					return 9;
+				}
+			}
+			void main() { print(f(1, true)); }
+		)", "return");
+
+		ExpectRun("core04-switch-cond-break-with-fallback", R"(
+			int f(int n, bool skip) {
+				switch (n) {
+				case 1:
+					if (skip) break;
+					return 4;
+				default:
+					return 9;
+				}
+				return 5;
+			}
+			void main() { print(f(1, true)); print(f(1, false)); print(f(2, false)); }
+		)", "5\n4\n9\n");
+
+		// Minimal case 2: forward goto past return to end of function.
+		ExpectCompileError("core04-goto-past-return-nonmain", R"(
+			int f() {
+				goto done;
+				return 4;
+				done:
+				print(7);
+			}
+			void main() { print(f()); }
+		)", "return");
+
+		ExpectRun("core04-goto-past-return-main-implicit-zero", R"(
+			int main() {
+				goto done;
+				return 4;
+				done:
+				print(7);
+			}
+		)", "7\n");
+
+		ExpectRun("core04-goto-past-return-void", R"(
+			void f() {
+				goto done;
+				return;
+				done:
+				print(7);
+			}
+			void main() { f(); print(8); }
+		)", "7\n8\n");
+
+		ExpectRun("core04-switch-break-main-implicit-zero", R"(
+			int main() {
+				switch (1) {
+				case 1:
+					break;
+				default:
+					return 9;
+				}
+				print(3);
+			}
+		)", "3\n");
+
+		// Minimal case 3: explicit fallthrough into returning case.
+		ExpectRun("core04-switch-fallthrough-return", R"(
+			int f(int n) {
+				switch (n) {
+				case 0: fallthrough;
+				case 1: return 4;
+				default: return 9;
+				}
+			}
+			void main() { print(f(0)); print(f(1)); print(f(2)); }
+		)", "4\n4\n9\n");
+
+		// Illegal goto must not be masked by missing-return diagnostic.
+		ExpectCompileError("core04-illegal-goto-not-masked", R"(
+			int f() {
+				goto nonexistent;
+			}
+			void main() { print(f()); }
+		)", "nonexistent");
+
+		// Backward goto loop that always returns when exiting.
+		ExpectRun("core04-backward-goto-always-returns", R"(
+			int f(int n) {
+				int i = 0;
+				again:
+				if (i >= n) return i;
+				i = i + 1;
+				goto again;
+			}
+			void main() { print(f(3)); }
+		)", "3\n");
+
+		// Loops, do-while, try/catch/finally, if constexpr, and delayed init combinations.
+		ExpectCompileError("core04-zero-trip-while-missing-return", R"(
+			int f(bool c) {
+				while (c) { return 1; }
+			}
+			void main() { print(f(true)); }
+		)", "return");
+
+		ExpectCompileError("core04-do-while-break-missing-return", R"(
+			int f(bool skip) {
+				do {
+					if (skip) break;
+					return 1;
+				} while (false);
+			}
+			void main() { print(f(true)); }
+		)", "return");
+
+		ExpectRun("core04-do-while-always-returns", R"(
+			int f() {
+				do {
+					return 11;
+				} while (false);
+			}
+			void main() { print(f()); }
+		)", "11\n");
+
+		ExpectRun("core04-try-finally-returns", R"(
+			int f() {
+				int x;
+				try {
+					x = 12;
+					return x;
+				} finally {
+					print(1);
+				}
+			}
+			void main() { print(f()); }
+		)", "1\n12\n");
+
+		ExpectRun("core04-try-finally-throws", R"(
+			int f() {
+				int x;
+				try {
+					x = 12;
+				} finally {
+					throw x;
+				}
+			}
+			void main() {
+				try { print(f()); }
+				catch (int e) { print(e); }
+			}
+		)", "12\n");
+
+		ExpectCompileError("core04-try-catch-missing-return", R"(
+			void boom() { throw "err"; }
+			int f() {
+				try {
+					boom();
+					return 1;
+				} catch (string s) {
+					print(s);
+				}
+			}
+			void main() { print(f()); }
+		)", "return");
+
+		ExpectRun("core04-if-constexpr-pruned-branch", R"(
+			int f() {
+				if constexpr (true) {
+					return 42;
+				} else {
+					print(0);
+				}
+			}
+			void main() { print(f()); }
+		)", "42\n");
+	}
 }
 
 int main()
@@ -821,5 +1005,6 @@ int main()
 	TestConstantBranches();
 	TestStructFirstAssignmentSemantics();
 	TestCompleteCfgExceptionFinallyAndGoto();
+	TestCore04ReturnReachability();
 	return Failures == 0 ? 0 : 1;
 }

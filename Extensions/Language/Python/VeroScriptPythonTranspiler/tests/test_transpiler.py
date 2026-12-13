@@ -1967,6 +1967,64 @@ def main() -> None:
 			):
 				self.assertTrue((output / relative).is_file(), relative)
 
+	def test_left_shift_matches_python_within_fixed_width_and_checks_overflow(self) -> None:
+		source = """
+class Holder:
+    value: int = 0
+
+    def __init__(self, initial: int) -> None:
+        self.value = initial
+
+def next_index(counter: list[int]) -> int:
+    counter[0] += 1
+    return 0
+
+def get_holder(holder: Holder, counter: list[int]) -> Holder:
+    counter[0] += 1
+    return holder
+
+def main() -> None:
+    x: int = 0
+    y: int = 32
+    print(x << y)
+    print(0 << 64)
+    print(3 << 2)
+    print(1 << 30)
+    print(-1 << 31)
+    print(-2 << 30)
+    print(0 >> 32)
+    x <<= 32
+    print(x)
+    values: list[int] = [0]
+    calls: list[int] = [0]
+    values[next_index(calls)] <<= 32
+    print(values[0], calls[0])
+    values[0] = 3
+    values[next_index(calls)] <<= 2
+    print(values[0], calls[0])
+    holder: Holder = Holder(3)
+    get_holder(holder, calls).value <<= 2
+    print(holder.value, calls[0])
+"""
+		python, vm = self.run_python_and_vm(source)
+		self.assertEqual(python.returncode, 0, python.stderr)
+		self.assertEqual(vm.returncode, 0, vm.stderr)
+		self.assertEqual(vm.stdout, python.stdout)
+
+		for bad_body in (
+			"print(1 << 31)",
+			"print(2 << 30)",
+			"print(-2 << 31)",
+			"x: int = 1\n    x <<= 31\n    print(x)",
+			"x: list[int] = [1]\n    x[0] <<= 31\n    print(x[0])",
+			"print(1 << -1)",
+			"print(0 << -1)",
+		):
+			with self.subTest(bad_body=bad_body):
+				bad_source = f"def main() -> None:\n    {bad_body}\n"
+				_, vm_bad = self.run_python_and_vm(bad_source)
+				self.assertNotEqual(vm_bad.returncode, 0, f"expected checked failure for: {bad_body}")
+
 
 if __name__ == "__main__":
 	unittest.main()

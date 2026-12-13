@@ -11,7 +11,7 @@ FTextLayout::Create(service,text,direction,error) 的首参必须显式提供 IT
 ## SDK 与集成
 
 ```cmake
-find_package(VeroScriptFont 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptFont 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Font)
 ```
 
@@ -37,4 +37,4 @@ ShapeLine 在每个可见簇的最后一个 glyph 上应用一次字间距，返
 
 [VeroScript](../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](index.md) · [zh-TW](../zh-TW/index.md)

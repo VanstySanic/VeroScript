@@ -49,4 +49,4 @@ int Add(int left, int right)
 
 [使用者文件](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../../en-US/language-basics/comments.md) · [fr-FR](../../fr-FR/language-basics/comments.md) · [ja-JP](../../ja-JP/language-basics/comments.md) · [ko-KR](../../ko-KR/language-basics/comments.md) · [zh-CN](../../zh-CN/language-basics/comments.md) · [zh-TW](comments.md)
+語言: [en-US](../../en-US/language-basics/comments.md) · [de-DE](../../de-DE/language-basics/comments.md) · [es-ES](../../es-ES/language-basics/comments.md) · [fr-FR](../../fr-FR/language-basics/comments.md) · [it-IT](../../it-IT/language-basics/comments.md) · [ja-JP](../../ja-JP/language-basics/comments.md) · [ko-KR](../../ko-KR/language-basics/comments.md) · [pt-BR](../../pt-BR/language-basics/comments.md) · [ru-RU](../../ru-RU/language-basics/comments.md) · [zh-CN](../../zh-CN/language-basics/comments.md) · [zh-TW](comments.md)

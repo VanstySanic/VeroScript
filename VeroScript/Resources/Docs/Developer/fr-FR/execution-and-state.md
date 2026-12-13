@@ -98,4 +98,4 @@ Voir [Intégration hôte — Nettoyage borné après interruption](../../../../.
 
 [Documentation développeur](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/fr-FR/index.md)
 
-Langue: [en-US](../en-US/execution-and-state.md) · [fr-FR](execution-and-state.md) · [ja-JP](../ja-JP/execution-and-state.md) · [ko-KR](../ko-KR/execution-and-state.md) · [zh-CN](../zh-CN/execution-and-state.md) · [zh-TW](../zh-TW/execution-and-state.md)
+Langue: [en-US](../en-US/execution-and-state.md) · [de-DE](../de-DE/execution-and-state.md) · [es-ES](../es-ES/execution-and-state.md) · [fr-FR](execution-and-state.md) · [it-IT](../it-IT/execution-and-state.md) · [ja-JP](../ja-JP/execution-and-state.md) · [ko-KR](../ko-KR/execution-and-state.md) · [pt-BR](../pt-BR/execution-and-state.md) · [ru-RU](../ru-RU/execution-and-state.md) · [zh-CN](../zh-CN/execution-and-state.md) · [zh-TW](../zh-TW/execution-and-state.md)

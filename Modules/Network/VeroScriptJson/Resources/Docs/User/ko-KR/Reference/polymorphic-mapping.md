@@ -63,7 +63,7 @@ class AnimalJson
 };
 
 Animal source=Cat();
-VS::Json::value data=VS::Json::converter<Animal>::write(ref source);
+VS::Json::value data=VS::Json::converter<Animal>::write(source);
 Animal copy=VS::Json::converter<Animal>::read(data);
 ```
 
@@ -75,4 +75,4 @@ Animal copy=VS::Json::converter<Animal>::read(data);
 
 [JSON](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-[en-US](../../en-US/Reference/polymorphic-mapping.md) · [fr-FR](../../fr-FR/Reference/polymorphic-mapping.md) · [ja-JP](../../ja-JP/Reference/polymorphic-mapping.md) · [ko-KR](polymorphic-mapping.md) · [zh-CN](../../zh-CN/Reference/polymorphic-mapping.md) · [zh-TW](../../zh-TW/Reference/polymorphic-mapping.md)
+[en-US](../../en-US/Reference/polymorphic-mapping.md) · [de-DE](../../de-DE/Reference/polymorphic-mapping.md) · [es-ES](../../es-ES/Reference/polymorphic-mapping.md) · [fr-FR](../../fr-FR/Reference/polymorphic-mapping.md) · [it-IT](../../it-IT/Reference/polymorphic-mapping.md) · [ja-JP](../../ja-JP/Reference/polymorphic-mapping.md) · [ko-KR](polymorphic-mapping.md) · [pt-BR](../../pt-BR/Reference/polymorphic-mapping.md) · [ru-RU](../../ru-RU/Reference/polymorphic-mapping.md) · [zh-CN](../../zh-CN/Reference/polymorphic-mapping.md) · [zh-TW](../../zh-TW/Reference/polymorphic-mapping.md)

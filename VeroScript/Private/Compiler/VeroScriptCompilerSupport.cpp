@@ -691,10 +691,23 @@ namespace VeroScript
 		{
 			std::string KeyType;
 			std::string ValueType;
-			if (!ParseMapTypeForCompile(TypeName, KeyType, ValueType))
+			if (!Runtime::SplitMapType(TypeName, KeyType, ValueType))
 			{
 				ReportError("invalid map type: " + TypeName, Location);
 				return false;
+			}
+			const FResolvedContainerKey ResolvedKey = ResolveContainerKey(KeyType, CurrentModulePath);
+			if (!ResolvedKey.IsValidOrDependent())
+			{
+				ReportError(
+				    "invalid map key type '" + KeyType + "'" +
+				        (ResolvedKey.FailureReason.empty() ? std::string{} : (": " + ResolvedKey.FailureReason)),
+				    Location);
+				return false;
+			}
+			if (Runtime::IsMultiMapTypeName(TypeName))
+			{
+				ValueType = "array<" + ValueType + ">";
 			}
 			return ValidateFieldTypeName(KeyType, Location) && ValidateFieldTypeName(ValueType, Location);
 		}
@@ -703,10 +716,23 @@ namespace VeroScript
 		{
 			std::string KeyType;
 			std::string ValueType;
-			if (!ParseOrderedMapTypeForCompile(TypeName, KeyType, ValueType))
+			if (!Runtime::SplitOrderedMapType(TypeName, KeyType, ValueType))
 			{
 				ReportError("invalid ordered_map type: " + TypeName, Location);
 				return false;
+			}
+			const FResolvedContainerKey ResolvedKey = ResolveContainerKey(KeyType, CurrentModulePath);
+			if (!ResolvedKey.IsValidOrDependent())
+			{
+				ReportError(
+				    "invalid ordered_map key type '" + KeyType + "'" +
+				        (ResolvedKey.FailureReason.empty() ? std::string{} : (": " + ResolvedKey.FailureReason)),
+				    Location);
+				return false;
+			}
+			if (Runtime::IsOrderedMultiMapTypeName(TypeName))
+			{
+				ValueType = "array<" + ValueType + ">";
 			}
 			return ValidateFieldTypeName(KeyType, Location) && ValidateFieldTypeName(ValueType, Location);
 		}
@@ -714,9 +740,18 @@ namespace VeroScript
 		if (Runtime::IsSetTypeName(TypeName))
 		{
 			std::string ElementType;
-			if (!ParseSetElementTypeForCompile(TypeName, ElementType))
+			if (!Runtime::SplitSetElementType(TypeName, ElementType))
 			{
 				ReportError("invalid set type: " + TypeName, Location);
+				return false;
+			}
+			const FResolvedContainerKey ResolvedKey = ResolveContainerKey(ElementType, CurrentModulePath);
+			if (!ResolvedKey.IsValidOrDependent())
+			{
+				ReportError(
+				    "invalid set key type '" + ElementType + "'" +
+				        (ResolvedKey.FailureReason.empty() ? std::string{} : (": " + ResolvedKey.FailureReason)),
+				    Location);
 				return false;
 			}
 			return ValidateFieldTypeName(ElementType, Location);
@@ -725,9 +760,18 @@ namespace VeroScript
 		if (Runtime::IsMultiSetTypeName(TypeName) || Runtime::IsOrderedMultiSetTypeName(TypeName))
 		{
 			std::string ElementType;
-			if (!Runtime::ParseMultiSetElementType(TypeName, ElementType) || !IsAllowedMapOrSetKeyTypeForCompile(ElementType))
+			if (!Runtime::ParseMultiSetElementType(TypeName, ElementType))
 			{
 				ReportError("invalid multiset element type: " + TypeName, Location);
+				return false;
+			}
+			const FResolvedContainerKey ResolvedKey = ResolveContainerKey(ElementType, CurrentModulePath);
+			if (!ResolvedKey.IsValidOrDependent())
+			{
+				ReportError(
+				    "invalid multiset key type '" + ElementType + "'" +
+				        (ResolvedKey.FailureReason.empty() ? std::string{} : (": " + ResolvedKey.FailureReason)),
+				    Location);
 				return false;
 			}
 			return ValidateFieldTypeName(ElementType, Location);

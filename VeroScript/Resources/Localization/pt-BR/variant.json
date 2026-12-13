@@ -1,0 +1,11 @@
+{
+  "diag.variant_requires_concrete_null_type": "Encapsule uma referência nula tipada em vez de nullptr",
+  "diag.variant_expected": "Era esperado um valor variant",
+  "diag.variant_not_allowed_as_key": "variant não pode ser usado como chave associativa",
+  "diag.variant_not_allowed_in_channel": "variant não pode ser transferido através de um channel",
+  "diag.variant_worker_transfer_unsupported": "variant não pode ser transferido para um worker",
+  "diag.variant_empty_cast": "Não é possível extrair um valor de um variant vazio",
+  "diag.try_cast_variant_target_is_meaningless": "try_cast<variant> não é suportado; use variant(value)",
+  "diag.aot_variant_unsupported": "variant requer o runtime do VeroScript; saída autônoma não é suportada",
+  "diag.variant_reserved_name": "O tipo variant e os nomes intrínsecos são reservados"
+}

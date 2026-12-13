@@ -43,4 +43,4 @@ request.set_retry_options(retry);
 
 [Http](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/en-US/index.md)
 
-[en-US](client-policy.md) · [fr-FR](../../fr-FR/Reference/client-policy.md) · [ja-JP](../../ja-JP/Reference/client-policy.md) · [ko-KR](../../ko-KR/Reference/client-policy.md) · [zh-CN](../../zh-CN/Reference/client-policy.md) · [zh-TW](../../zh-TW/Reference/client-policy.md)
+[en-US](client-policy.md) · [de-DE](../../de-DE/Reference/client-policy.md) · [es-ES](../../es-ES/Reference/client-policy.md) · [fr-FR](../../fr-FR/Reference/client-policy.md) · [it-IT](../../it-IT/Reference/client-policy.md) · [ja-JP](../../ja-JP/Reference/client-policy.md) · [ko-KR](../../ko-KR/Reference/client-policy.md) · [pt-BR](../../pt-BR/Reference/client-policy.md) · [ru-RU](../../ru-RU/Reference/client-policy.md) · [zh-CN](../../zh-CN/Reference/client-policy.md) · [zh-TW](../../zh-TW/Reference/client-policy.md)

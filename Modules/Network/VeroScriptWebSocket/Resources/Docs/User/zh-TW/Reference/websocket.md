@@ -20,4 +20,4 @@ subprotocol按client提供/server偏好順序，大小寫敏感非空HTTPtoken�
 
 [WebSocket](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-[en-US](../../en-US/Reference/websocket.md) · [fr-FR](../../fr-FR/Reference/websocket.md) · [ja-JP](../../ja-JP/Reference/websocket.md) · [ko-KR](../../ko-KR/Reference/websocket.md) · [zh-CN](../../zh-CN/Reference/websocket.md) · [zh-TW](websocket.md)
+[en-US](../../en-US/Reference/websocket.md) · [de-DE](../../de-DE/Reference/websocket.md) · [es-ES](../../es-ES/Reference/websocket.md) · [fr-FR](../../fr-FR/Reference/websocket.md) · [it-IT](../../it-IT/Reference/websocket.md) · [ja-JP](../../ja-JP/Reference/websocket.md) · [ko-KR](../../ko-KR/Reference/websocket.md) · [pt-BR](../../pt-BR/Reference/websocket.md) · [ru-RU](../../ru-RU/Reference/websocket.md) · [zh-CN](../../zh-CN/Reference/websocket.md) · [zh-TW](websocket.md)

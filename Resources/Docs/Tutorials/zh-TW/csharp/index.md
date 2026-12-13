@@ -13,4 +13,4 @@
 
 [教學](../index.md)
 
-語言: [en-US](../../en-US/csharp/index.md) · [fr-FR](../../fr-FR/csharp/index.md) · [ja-JP](../../ja-JP/csharp/index.md) · [ko-KR](../../ko-KR/csharp/index.md) · [zh-CN](../../zh-CN/csharp/index.md) · [zh-TW](index.md)
+語言: [en-US](../../en-US/csharp/index.md) · [de-DE](../../de-DE/csharp/index.md) · [es-ES](../../es-ES/csharp/index.md) · [fr-FR](../../fr-FR/csharp/index.md) · [it-IT](../../it-IT/csharp/index.md) · [ja-JP](../../ja-JP/csharp/index.md) · [ko-KR](../../ko-KR/csharp/index.md) · [pt-BR](../../pt-BR/csharp/index.md) · [ru-RU](../../ru-RU/csharp/index.md) · [zh-CN](../../zh-CN/csharp/index.md) · [zh-TW](index.md)

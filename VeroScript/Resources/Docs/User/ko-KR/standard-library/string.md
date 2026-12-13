@@ -105,4 +105,4 @@ format x/X는 양수 UINT64_MAX, 음수 INT64_MIN까지 64비트로 처리하고
 
 [사용자 문서](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../../en-US/standard-library/string.md) · [fr-FR](../../fr-FR/standard-library/string.md) · [ja-JP](../../ja-JP/standard-library/string.md) · [ko-KR](string.md) · [zh-CN](../../zh-CN/standard-library/string.md) · [zh-TW](../../zh-TW/standard-library/string.md)
+언어: [en-US](../../en-US/standard-library/string.md) · [de-DE](../../de-DE/standard-library/string.md) · [es-ES](../../es-ES/standard-library/string.md) · [fr-FR](../../fr-FR/standard-library/string.md) · [it-IT](../../it-IT/standard-library/string.md) · [ja-JP](../../ja-JP/standard-library/string.md) · [ko-KR](string.md) · [pt-BR](../../pt-BR/standard-library/string.md) · [ru-RU](../../ru-RU/standard-library/string.md) · [zh-CN](../../zh-CN/standard-library/string.md) · [zh-TW](../../zh-TW/standard-library/string.md)

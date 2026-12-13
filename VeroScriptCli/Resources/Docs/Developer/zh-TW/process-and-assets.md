@@ -34,4 +34,4 @@ Configure 按模組 ID 順序在一般執行/命令分派前呼叫一次，僅�
 
 [開發文件](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/zh-TW/index.md)
 
-語言: [en-US](../en-US/process-and-assets.md) · [fr-FR](../fr-FR/process-and-assets.md) · [ja-JP](../ja-JP/process-and-assets.md) · [ko-KR](../ko-KR/process-and-assets.md) · [zh-CN](../zh-CN/process-and-assets.md) · [zh-TW](process-and-assets.md)
+語言: [en-US](../en-US/process-and-assets.md) · [de-DE](../de-DE/process-and-assets.md) · [es-ES](../es-ES/process-and-assets.md) · [fr-FR](../fr-FR/process-and-assets.md) · [it-IT](../it-IT/process-and-assets.md) · [ja-JP](../ja-JP/process-and-assets.md) · [ko-KR](../ko-KR/process-and-assets.md) · [pt-BR](../pt-BR/process-and-assets.md) · [ru-RU](../ru-RU/process-and-assets.md) · [zh-CN](../zh-CN/process-and-assets.md) · [zh-TW](process-and-assets.md)

@@ -49,4 +49,4 @@ C++:    VeroScriptVariant.h, VeroScriptValueRoot.h
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/standard-library/variant.md) · [fr-FR](../../fr-FR/standard-library/variant.md) · [ja-JP](../../ja-JP/standard-library/variant.md) · [ko-KR](../../ko-KR/standard-library/variant.md) · [zh-CN](variant.md) · [zh-TW](../../zh-TW/standard-library/variant.md)
+语言: [en-US](../../en-US/standard-library/variant.md) · [de-DE](../../de-DE/standard-library/variant.md) · [es-ES](../../es-ES/standard-library/variant.md) · [fr-FR](../../fr-FR/standard-library/variant.md) · [it-IT](../../it-IT/standard-library/variant.md) · [ja-JP](../../ja-JP/standard-library/variant.md) · [ko-KR](../../ko-KR/standard-library/variant.md) · [pt-BR](../../pt-BR/standard-library/variant.md) · [ru-RU](../../ru-RU/standard-library/variant.md) · [zh-CN](variant.md) · [zh-TW](../../zh-TW/standard-library/variant.md)

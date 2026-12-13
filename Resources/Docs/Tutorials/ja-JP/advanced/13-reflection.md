@@ -137,7 +137,7 @@ int main()
 }
 ```
 
-`parameter_type(j)` は、`ref` または `const ref` を削除した後の基になる型を返します。ツールが完全なパラメーター セマンティクスを再構築する必要がある場合は、`parameter_is_ref(j)` と `parameter_is_const(j)` を個別に確認してください。
+`parameter_type(j)` は、末尾の `&` を削除した後の基になる型を返します。ツールが完全なパラメーター セマンティクスを再構築する必要がある場合は、`parameter_is_ref(j)` と `parameter_is_const(j)` を個別に確認してください。
 
 ## ステップ 5: モジュールの表面を検査する
 
@@ -245,4 +245,4 @@ int main()
 
 [チュートリアル](../index.md)
 
-言語: [en-US](../../en-US/advanced/13-reflection.md) · [fr-FR](../../fr-FR/advanced/13-reflection.md) · [ja-JP](13-reflection.md) · [ko-KR](../../ko-KR/advanced/13-reflection.md) · [zh-CN](../../zh-CN/advanced/13-reflection.md) · [zh-TW](../../zh-TW/advanced/13-reflection.md)
+言語: [en-US](../../en-US/advanced/13-reflection.md) · [de-DE](../../de-DE/advanced/13-reflection.md) · [es-ES](../../es-ES/advanced/13-reflection.md) · [fr-FR](../../fr-FR/advanced/13-reflection.md) · [it-IT](../../it-IT/advanced/13-reflection.md) · [ja-JP](13-reflection.md) · [ko-KR](../../ko-KR/advanced/13-reflection.md) · [pt-BR](../../pt-BR/advanced/13-reflection.md) · [ru-RU](../../ru-RU/advanced/13-reflection.md) · [zh-CN](../../zh-CN/advanced/13-reflection.md) · [zh-TW](../../zh-TW/advanced/13-reflection.md)

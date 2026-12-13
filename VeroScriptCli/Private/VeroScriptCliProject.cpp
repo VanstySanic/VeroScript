@@ -155,6 +155,17 @@ namespace VeroScript::Cli
 			return true;
 		}
 
+		bool IsReservedPackageName(std::string_view Name)
+		{
+			if (Name == "con" || Name == "prn" || Name == "aux" || Name == "nul")
+			{
+				return true;
+			}
+			return Name.size() == 4 &&
+			    (Name.substr(0, 3) == "com" || Name.substr(0, 3) == "lpt") &&
+			    Name[3] >= '1' && Name[3] <= '9';
+		}
+
 		std::string ProjectName(const fs::path& Root)
 		{
 			auto Directory = Utf8Path(Root.filename());
@@ -182,9 +193,25 @@ namespace VeroScript::Cli
 					break;
 				}
 			}
-			if (!Name.empty() && Name.back() == '-')
+			while (!Name.empty() && Name.back() == '-')
 			{
 				Name.pop_back();
+			}
+			if (Name.size() < 2)
+			{
+				return "my-project";
+			}
+			if ((Name.front() >= '0' && Name.front() <= '9') || IsReservedPackageName(Name))
+			{
+				Name.insert(0, "project-");
+				if (Name.size() > 64)
+				{
+					Name.resize(64);
+				}
+				while (!Name.empty() && Name.back() == '-')
+				{
+					Name.pop_back();
+				}
 			}
 			return Name.size() >= 2 ? Name : "my-project";
 		}

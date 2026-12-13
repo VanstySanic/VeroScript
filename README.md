@@ -2,7 +2,7 @@
 
 <!-- locale-navigation -->
 
-**English** · [Français](Resources/Docs/Repository/README.fr-FR.md) · [日本語](Resources/Docs/Repository/README.ja-JP.md) · [한국어](Resources/Docs/Repository/README.ko-KR.md) · [简体中文](Resources/Docs/Repository/README.zh-CN.md) · [繁體中文](Resources/Docs/Repository/README.zh-TW.md)
+**English** · [Deutsch](Resources/Docs/Repository/README.de-DE.md) · [Español](Resources/Docs/Repository/README.es-ES.md) · [Français](Resources/Docs/Repository/README.fr-FR.md) · [Italiano](Resources/Docs/Repository/README.it-IT.md) · [日本語](Resources/Docs/Repository/README.ja-JP.md) · [한국어](Resources/Docs/Repository/README.ko-KR.md) · [Português](Resources/Docs/Repository/README.pt-BR.md) · [Русский](Resources/Docs/Repository/README.ru-RU.md) · [简体中文](Resources/Docs/Repository/README.zh-CN.md) · [繁體中文](Resources/Docs/Repository/README.zh-TW.md)
 
 VeroScript is a cross-platform, embeddable scripting language with a compiler, standard library, independent bytecode VM, optional native JIT, and command-line tools. It provides C++ embedding, a C11 process ABI, Python, C#, and desktop Java SDKs, multi-language desktop and mobile integrations, and a WebAssembly SDK.
 
@@ -16,7 +16,7 @@ VeroScript is in early development. New releases may introduce breaking changes.
 
 1. Check [Runtime downloads](https://github.com/VanstySanic/VeroScript/releases) for your operating system and CPU architecture. If no matching package is listed, see the [source build guide](VeroScriptInstaller/Resources/Docs/Developer/en-US/build-and-bundle.md).
 2. [Install or extract the Runtime](VeroScriptInstaller/Resources/Docs/User/en-US/index.md), then make `veroscript` available on `PATH`.
-3. [Run your first script](Resources/Docs/Tutorials/en-US/getting-started/01-first-script.md) and look for `hello, VeroScript` in your terminal.
+3. [Run your first script](Resources/Docs/Tutorials/en-US/getting-started/01-first-script.md) and look for `Hello, World!` in your terminal.
 
 ## Platforms
 
@@ -31,7 +31,7 @@ Package availability and validation status vary by product and release. See the 
 
 ## Documentation
 
-[Overview](Resources/Docs/Overview/en-US/index.md) · [User guide](Resources/Docs/User/en-US/index.md) · [Tutorials](Resources/Docs/Tutorials/en-US/index.md) · [Examples](VeroScript/Resources/Scripts/examples/README.md) · [Developer guide](Resources/Docs/Developer/en-US/index.md) · [Documentation index](Resources/Docs/README.md) · [Release notes](Resources/Docs/Releases/en-US/index.md) · [VeroScript 0.6.1](Resources/Docs/Releases/en-US/0.6.1.md)
+[Overview](Resources/Docs/Overview/en-US/index.md) · [User guide](Resources/Docs/User/en-US/index.md) · [Tutorials](Resources/Docs/Tutorials/en-US/index.md) · [Examples](VeroScript/Resources/Scripts/examples/README.md) · [Developer guide](Resources/Docs/Developer/en-US/index.md) · [Documentation index](Resources/Docs/README.md) · [Release notes](Resources/Docs/Releases/en-US/index.md) · [VeroScript 0.7.1](Resources/Docs/Releases/en-US/0.7.1.md)
 
 ## Repository
 

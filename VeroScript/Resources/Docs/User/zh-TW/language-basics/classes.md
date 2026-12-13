@@ -166,6 +166,57 @@ int main()
 
 抽象類別可以宣告純虛方法，例如 `virtual int value() const = 0;`。包含仍未實作的純虛槽位的類別不能被實例化。虛析構函式用於確保透過基底類別身分銷毀派生物件時執行正確的析構過程。
 
+### 明確祖先方法呼叫
+
+若要在單次呼叫中繞過動態分派並直接呼叫指定祖先的實作，可使用 `::` 以目標祖先型別限定方法名稱：
+
+```VeroScript
+class A
+{
+public:
+	virtual int value() const
+	{
+		return 1;
+	}
+};
+
+class B : public A
+{
+public:
+	int value() const override
+	{
+		return A::value() + 10;
+	}
+};
+
+class C : public B
+{
+public:
+	int fromA() const
+	{
+		return A::value(); // 1（略過 B）
+	}
+
+	int fromSuper() const
+	{
+		return Super::value(); // 11（直接基底類別 B）
+	}
+};
+
+int main()
+{
+	C item = C();
+	print(item.A::value()); // 1
+	print(item.B::value()); // 11
+	return 0;
+}
+```
+
+- 在執行個體方法內，`A::f()` 與 `this.A::f()` 會在目前物件上呼叫 `A` 的實作。在外部請使用 `obj.A::f()`（亦支援具命名空間或泛型的祖先名稱，例如 `obj.N::Base<int>::f()`）。
+- 與始終指向直接基底類別的 `Super::f()` 不同，明確祖先限定可指向任意可達的直接或間接基底類別，亦可用於消除多重繼承歧義（`Left::f()` 與 `Right::f()`）。
+- 只有本次限定呼叫本身採靜態繫結；所選基底類別方法內部發出的一般虛擬呼叫仍會依物件實際型別動態分派。
+- 若衍生型別亦宣告了與祖先型別 `A` 同名的欄位，`obj.A.f()` 會存取該欄位，而 `obj.A::f()` 會被診斷為衝突；此時可引入型別別名（`using ParentA = A;`）並寫作 `obj.ParentA::f()` 以選擇祖先實作。
+
 介面、繼承存取方式和多重繼承的完整規則請見[介面](interfaces.md)專題。
 
 ## 析構函式
@@ -226,4 +277,4 @@ public:
 
 [使用者文件](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../../en-US/language-basics/classes.md) · [fr-FR](../../fr-FR/language-basics/classes.md) · [ja-JP](../../ja-JP/language-basics/classes.md) · [ko-KR](../../ko-KR/language-basics/classes.md) · [zh-CN](../../zh-CN/language-basics/classes.md) · [zh-TW](classes.md)
+語言: [en-US](../../en-US/language-basics/classes.md) · [de-DE](../../de-DE/language-basics/classes.md) · [es-ES](../../es-ES/language-basics/classes.md) · [fr-FR](../../fr-FR/language-basics/classes.md) · [it-IT](../../it-IT/language-basics/classes.md) · [ja-JP](../../ja-JP/language-basics/classes.md) · [ko-KR](../../ko-KR/language-basics/classes.md) · [pt-BR](../../pt-BR/language-basics/classes.md) · [ru-RU](../../ru-RU/language-basics/classes.md) · [zh-CN](../../zh-CN/language-basics/classes.md) · [zh-TW](classes.md)

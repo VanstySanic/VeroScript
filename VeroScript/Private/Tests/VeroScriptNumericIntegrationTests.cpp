@@ -274,27 +274,27 @@ void main() {
 	Ok &= Run("parse and transactional try outputs", R"VS(
 void main() {
     std::bigint value = std::bigint(19);
-    assert(!std::bigint::try_parse("not a number", ref value)); assert(value == std::bigint(19));
-    assert(std::bigint::try_parse_base("FF", ref value, 16)); assert(value.to_string_base(2) == "11111111");
+    assert(!std::bigint::try_parse("not a number", &value)); assert(value == std::bigint(19));
+    assert(std::bigint::try_parse_base("FF", &value, 16)); assert(value.to_string_base(2) == "11111111");
     auto r = std::rational::parse("1.250e-1"); assert(r == std::rational(1,8));
     assert(r.to_decimal(4) == "0.1250");
     assert(std::rational(5,2).round() == std::bigint(2));
     assert(std::rational(-5,2).round_with_mode(std::numeric::rounding_mode::half_away_from_zero) == std::bigint(-3));
     assert(std::rational(-1,3).floor() == std::bigint(-1));
     assert(!std::rational(1,3).has_finite_decimal());
-    int64 i = 37i64; assert(!std::bigint("9223372036854775808").try_to_int64(ref i)); assert(i==37i64);
+    int64 i = 37i64; assert(!std::bigint("9223372036854775808").try_to_int64(&i)); assert(i==37i64);
     assert(std::rational::from_double_exact(0.1).to_string() == "3602879701896397/36028797018963968");
     assert(std::bigint::from_double_trunc(-1.9).to_int64() == -1i64);
 })VS");
 	Ok &= Run("value copies, containers, parameters and formatting", R"VS(
 import "core.vs";
 std::bigint increment(std::bigint x) { return x + std::bigint(1); }
-void update(ref std::bigint x) { x += std::bigint(1); }
+void update(std::bigint& x) { x += std::bigint(1); }
 struct Box { public: std::bigint n=std::bigint(0); };
 void main() {
     std::bigint a=std::bigint("9007199254740993"); std::bigint b=a; b+=std::bigint(1);
     assert(a.to_string()=="9007199254740993" && b==increment(a));
-    update(ref b); assert(b==a+std::bigint(2));
+    update(&b); assert(b==a+std::bigint(2));
     array<std::bigint> values={a,b}; values[0]+=std::bigint(3); assert(a!=values[0]);
     map<std::bigint,string> names={}; names[a]="value"; assert(names[std::bigint("9007199254740993")]=="value");
     set<std::rational> fractions={}; fractions.add(std::rational(1,2)); assert(fractions.has(std::rational(2,4)));
@@ -359,7 +359,7 @@ void main(){
 	Work.MaxWorkUnits = 20;
 	Ok &= Run("try parse does not hide resource limit",
 	    "void main(){std::bigint "
-	    "n=std::bigint();std::bigint::try_parse(\"1234567890123456789012345678901234567890\", ref n);}",
+	    "n=std::bigint();std::bigint::try_parse(\"1234567890123456789012345678901234567890\", &n);}",
 	    "diag.numeric_limit", Work);
 	Ok &= Reject("void main(){std::bigint(1.5);}");
 	Ok &= Reject("T identity<T>(T x){return x;} U identity<U>(U x){return x;} void main(){}");

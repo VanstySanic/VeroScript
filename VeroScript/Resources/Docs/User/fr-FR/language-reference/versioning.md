@@ -24,7 +24,7 @@ Les API actuelles de longueur et d’indice linéaire utilisent `int64`. Reconst
 
 ## Limites linguistiques
 
-L'implémentation actuelle ne fournit pas de sémantique de pointeur de script ni de syntaxe de concepts C++ autonomes ; `__VA_OPT__` pour les macros variadiques, les captures de références lambda, les retours de référence et la réflexion d'exécution sont des fonctionnalités publiques. Les interfaces utilisateur graphiques sont en dehors du runtime principal. Traitez la liste des fonctionnalités implémentées et les notes de version comme faisant autorité au lieu de supposer que la syntaxe C++ est automatiquement disponible.
+L'implémentation actuelle ne fournit pas de sémantique de pointeur de script ; les clauses finales `requires (...)`, les déclarations `concept`, les formes abrégées `template<Concept T>` (dans le périmètre v1 documenté), `__VA_OPT__` pour les macros variadiques, les captures de références lambda, les retours de référence et la réflexion d'exécution sont des fonctionnalités publiques. Les interfaces utilisateur graphiques sont en dehors du runtime principal. Traitez la liste des fonctionnalités implémentées et les notes de version comme faisant autorité au lieu de supposer que la syntaxe C++ est automatiquement disponible.
 
 ## Compatibilité de liaison d'hôte
 
@@ -38,8 +38,8 @@ Distinguez quatre couches lors d'une mise à niveau ou d'un déploiement :
 
 - **Conteneur ZIP externe `.vsapp`** : validé par `veroscript-app.json` et `veroscript-app.files.json`, y compris la correspondance exacte de `requirements.coreVersion` et l'identité de verrouillage. Une entrée `source` compile avec ce Core ; une entrée `compiled-image` (`program/entry.bin`) valide en plus l'image `VSPK` intégrée.
 - **Image de paquet binaire `VSPK`** : en-tête fixe `VSPK` (`1.1`) utilisé par `.vslib` et les entrées compilées `.vsapp`. Les anciens artefacts incompatibles sont rejetés au chargement et doivent être reconstruits depuis les sources.
-- **Cache de démarrage géré `.vsbc`** : en-tête fixe `VSBC` avec version indépendante (`0.5.1`). Les caches `.vsbc` obsolètes s'invalident et se reconstruisent automatiquement.
-- **Cache incrémental disque local `VSIC v1`** : cache compilateur optionnel par module (`mod_<sha256_24>.vsic`, lié à `VEROSCRIPT_CORE_IMPLEMENTATION_ID` et à un condensat SHA-256). Toute incompatibilité, corruption, avertissement ou répertoire non accessible en écriture bascule silencieusement en compilation mémoire sans modifier `VSBC`, `VSPK` ni l'ABI C `0x102`.
+- **Cache de démarrage géré `.vsbc`** : en-tête fixe `VSBC` avec version indépendante (`0.7.1`). Les caches `.vsbc` obsolètes s'invalident et se reconstruisent automatiquement.
+- **Cache incrémental disque local `VSIC v2`** : cache compilateur optionnel par module (`mod_<sha256_24>.vsic`, lié à `VEROSCRIPT_CORE_IMPLEMENTATION_ID` et à un condensat SHA-256). Toute incompatibilité, corruption, avertissement ou répertoire non accessible en écriture bascule silencieusement en compilation mémoire sans modifier `VSBC`, `VSPK` ni l'ABI C `0x102`.
 
 <!-- docs-navigation -->
 
@@ -47,4 +47,4 @@ Distinguez quatre couches lors d'une mise à niveau ou d'un déploiement :
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/language-reference/versioning.md) · [fr-FR](versioning.md) · [ja-JP](../../ja-JP/language-reference/versioning.md) · [ko-KR](../../ko-KR/language-reference/versioning.md) · [zh-CN](../../zh-CN/language-reference/versioning.md) · [zh-TW](../../zh-TW/language-reference/versioning.md)
+Langue: [en-US](../../en-US/language-reference/versioning.md) · [de-DE](../../de-DE/language-reference/versioning.md) · [es-ES](../../es-ES/language-reference/versioning.md) · [fr-FR](versioning.md) · [it-IT](../../it-IT/language-reference/versioning.md) · [ja-JP](../../ja-JP/language-reference/versioning.md) · [ko-KR](../../ko-KR/language-reference/versioning.md) · [pt-BR](../../pt-BR/language-reference/versioning.md) · [ru-RU](../../ru-RU/language-reference/versioning.md) · [zh-CN](../../zh-CN/language-reference/versioning.md) · [zh-TW](../../zh-TW/language-reference/versioning.md)

@@ -21,6 +21,7 @@ final class JavaArithmetic {
 				return cast<int16>(bits < 32768 ? bits : bits - 65536);
 			}
 			uint16 __vs_java_to_char(int64 x) { return cast<uint16>(__vs_java_bits(x) & 65535u64); }
+			T __vs_java_discard_then<R, T>(R ignored, T value) { return value; }
 			array<T> __vs_java_array<T>(int count, T initial) {
 				array<T> values = array<T>{};
 				values.reserve(count);
@@ -35,7 +36,7 @@ final class JavaArithmetic {
 			String one = type.equals("int") ? "1" : "1i64";
 			result.append(type).append(" __vs_java_div(").append(type).append(" a, ").append(type).append(" b) { return a == ").append(min).append(" && b == -").append(one).append(" ? ").append(min).append(" : a / b; }\n");
 			result.append(type).append(" __vs_java_mod(").append(type).append(" a, ").append(type).append(" b) { return a == ").append(min).append(" && b == -").append(one).append(" ? ").append(type.equals("int") ? "0" : "0i64").append(" : a % b; }\n");
-			result.append(type).append(" __vs_java_step(ref ").append(type).append(" x, bool post, ").append(type).append(" delta) { ").append(type).append(" old = x; x = __vs_java_add(x, delta); return post ? old : x; }\n");
+			result.append(type).append(" __vs_java_step(").append(type).append("& x, bool post, ").append(type).append(" delta) { ").append(type).append(" old = x; x = __vs_java_add(x, delta); return post ? old : x; }\n");
 			String mask = type.equals("int") ? "31i64" : "63i64";
 			result.append(type).append(" __vs_java_shl(").append(type).append(" x, int64 n) { return __vs_java_signed(__vs_java_bits(x) << (n & ").append(mask).append(")); }\n");
 			result.append(type).append(" __vs_java_shr(").append(type).append(" x, int64 n) { return x >> (n & ").append(mask).append("); }\n");

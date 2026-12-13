@@ -24,11 +24,11 @@ VM and Mixed are supported. AsmJit rejects address-sensitive or core memory-memb
 
 Paused debugging displays core memory metadata. DAP variablesReference remains a protocol identifier; arbitrary readMemory/writeMemory are not enabled. Android JNI and iOS runners reuse Core and disable native addresses by default. Direct C#/Python Sessions require explicit host quota and capability configuration. Wasm uses bigint IDs/lengths/limits and instance-owned regions; lease callbacks rebuild linear-memory views after heap growth. Wasm host-region quotas are distinct from script Session quotas (16 MiB per region / 32 MiB retained by default).
 
-Keep `memory.json` in the six Core locale directories, with stable IDs and equal key sets. Test owned/external storage, identity, view expiry, limits, busy leases, callback ownership, cross-thread release, Session teardown, reload, snapshots, worker restrictions and backend rejection. Run the Core/Cpp/Interop memory tests, binding memory contracts, locale deployment tests and documentation checks. Web tests must cover heap growth and interactive-input exclusion; mobile device acceptance remains separate.
+Keep `memory.json` in all registered Core locale directories, with stable IDs and equal key sets. Test owned/external storage, identity, view expiry, limits, busy leases, callback ownership, cross-thread release, Session teardown, reload, snapshots, worker restrictions and backend rejection. Run the Core/Cpp/Interop memory tests, binding memory contracts, locale deployment tests and documentation checks. Web tests must cover heap growth and interactive-input exclusion; mobile device acceptance remains separate.
 
 
 <!-- docs-navigation -->
 
 ---
 
-[VeroScript](index.md) · [en-US](memory-runtime.md) · [fr-FR](../fr-FR/memory-runtime.md) · [ja-JP](../ja-JP/memory-runtime.md) · [ko-KR](../ko-KR/memory-runtime.md) · [zh-CN](../zh-CN/memory-runtime.md) · [zh-TW](../zh-TW/memory-runtime.md)
+[VeroScript](index.md) · [en-US](memory-runtime.md) · [de-DE](../de-DE/memory-runtime.md) · [es-ES](../es-ES/memory-runtime.md) · [fr-FR](../fr-FR/memory-runtime.md) · [it-IT](../it-IT/memory-runtime.md) · [ja-JP](../ja-JP/memory-runtime.md) · [ko-KR](../ko-KR/memory-runtime.md) · [pt-BR](../pt-BR/memory-runtime.md) · [ru-RU](../ru-RU/memory-runtime.md) · [zh-CN](../zh-CN/memory-runtime.md) · [zh-TW](../zh-TW/memory-runtime.md)

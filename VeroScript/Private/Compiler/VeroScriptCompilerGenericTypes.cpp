@@ -43,16 +43,28 @@ namespace VeroScript
 			}
 			const bool bConstParam = Runtime::IsConstReferenceTypeName(ParamTypeName);
 			if (!bConstParam && (!bLvalue || bConst)) return false;
-			const std::string ParamBase(Runtime::StripReferenceTypeName(ParamTypeName));
-			if (!bConstParam && CanonicalTypeNameForCoercion(Base) != CanonicalTypeNameForCoercion(ParamBase)) return false;
-			int DirectScore = 0;
-			if (bLvalue && TryScoreArgParamTypes((bConst ? "const ref " : "ref ") + Base, ParamTypeName, DirectScore, false))
+			const std::string CanonicalArgBase(Runtime::StripTrailingConstQualifier(
+			    CanonicalTypeNameForCoercion(NormalizeTypeAlias(Base))));
+			const std::string CanonicalParamBase(Runtime::StripTrailingConstQualifier(
+			    CanonicalTypeNameForCoercion(NormalizeTypeAlias(std::string(Runtime::StripReferenceTypeName(ParamTypeName))))));
+			if (!bConstParam)
 			{
-				OutScoreContribution = DirectScore == 15 ? 16 : DirectScore;
+				if (CanonicalArgBase != CanonicalParamBase)
+				{
+					return false;
+				}
+				OutScoreContribution = 16;
 				return true;
 			}
-			// Only const references can bind a converted/temporary value.
-			return bConstParam && TryScoreArgParamTypes(Base, ParamBase, OutScoreContribution, bAllowUserDefinedConversions);
+			// Const-slot reference parameter (`const T&`, `C const&`, `const C const&`):
+			if (CanonicalArgBase == CanonicalParamBase)
+			{
+				OutScoreContribution = 16;
+				return true;
+			}
+			// Conversion/temporary borrow (e.g., `C` -> `const C const&`, `int` -> `const double&`).
+			return TryScoreArgParamTypes(Base, std::string(Runtime::StripReferenceTypeName(ParamTypeName)),
+			    OutScoreContribution, bAllowUserDefinedConversions);
 		}
 		const auto SplitRefPrefix =
 		    [](std::string TypeName, bool& bIsRef, bool& bIsConstRef) -> std::string
@@ -91,23 +103,14 @@ namespace VeroScript
 
 		ArgBase = CanonicalTypeNameForCoercion(NormalizeTypeAlias(ArgBase));
 		ParamBase = CanonicalTypeNameForCoercion(NormalizeTypeAlias(ParamBase));
-		// Strip outer slot const for by-value comparisons (it is not part of by-value ABI).
-		if (!bParamIsRef)
-		{
-			ArgBase.assign(Runtime::StripTrailingConstQualifier(ArgBase));
-			ParamBase.assign(Runtime::StripTrailingConstQualifier(ParamBase));
-		}
+		// Strip outer slot const for type-identity comparison (slot constness is tracked by bArgIsConstRef/bParamIsConstRef).
+		ArgBase.assign(Runtime::StripTrailingConstQualifier(ArgBase));
+		ParamBase.assign(Runtime::StripTrailingConstQualifier(ParamBase));
 		if (ArgBase == ParamBase)
 		{
-			if (bArgIsRef && !bArgIsConstRef && bParamIsConstRef)
-			{
-				// Mutable `ref T` → `const ref T` (const-widening).
-				OutScoreContribution = 15;
-			}
-			else
-			{
-				OutScoreContribution = 16;
-			}
+			// Exact type match always has ConversionRank = 16; PassingRank in Pareto comparison
+			// prefers DirectMutableRef > DirectConstWideningRef > ConversionBorrowRef.
+			OutScoreContribution = 16;
 			return true;
 		}
 		if (bParamIsRef && !bParamIsConstRef) return false;
@@ -134,16 +137,26 @@ namespace VeroScript
 				OutScoreContribution = 15;
 				return true;
 			}
+			if (bParamIsRef)
+			{
+				// Explicit `&x` only permits same-type object-const widening (`C` -> `const C const&`).
+				return false;
+			}
 			if (IsSubtypeOf(UnconstArg, UnconstParam))
 			{
 				OutScoreContribution = bArgObjConst ? 12 : 11;
 				return true;
 			}
-			if (!bParamIsRef && UnconstArg == "nullptr" && IsObjectHandleType(UnconstParam, CurrentModulePath))
+			if (UnconstArg == "nullptr" && IsObjectHandleType(UnconstParam, CurrentModulePath))
 			{
 				OutScoreContribution = 12;
 				return true;
 			}
+		}
+		if (bParamIsRef)
+		{
+			// Explicit `&x` does not allow subtype, numeric, or user-defined conversions.
+			return false;
 		}
 		if (IsSubtypeOf(ArgBase, ParamBase))
 		{
@@ -250,6 +263,27 @@ namespace VeroScript
 	std::string VeroScriptCompiler::DisplayTypeName(std::string TypeName)
 	{
 		if (TypeName.rfind("@value:", 0) == 0) return FormatTemplateArgumentName(TypeName);
+		if (TypeName.rfind("const ref ", 0) == 0)
+		{
+			const std::string Inner = DisplayTypeName(TypeName.substr(10));
+			if (Runtime::IsPrimitiveValueTypeName(Inner) || Inner == "string" || Inner == "wstring")
+			{
+				return "const " + Inner + "&";
+			}
+			return Inner + " const&";
+		}
+		if (TypeName.rfind("ref ", 0) == 0)
+		{
+			return DisplayTypeName(TypeName.substr(4)) + "&";
+		}
+		if (Runtime::HasLeadingConstQualifier(TypeName))
+		{
+			return "const " + DisplayTypeName(std::string(Runtime::StripLeadingConstQualifier(TypeName)));
+		}
+		if (Runtime::HasTrailingConstQualifier(TypeName))
+		{
+			return DisplayTypeName(std::string(Runtime::StripTrailingConstQualifier(TypeName))) + " const";
+		}
 		const std::size_t GenericMarker = FindGenericTypeMarker(TypeName);
 		if (GenericMarker != std::string::npos)
 		{
@@ -269,14 +303,81 @@ namespace VeroScript
 				return Result + ">";
 			}
 		}
-		for (char& Character : TypeName)
+		const std::size_t ModuleSep = TypeName.rfind('\x1F');
+		if (ModuleSep != std::string::npos)
 		{
-			if (Character == '\x1F')
-			{
-				Character = '/';
-			}
+			TypeName = TypeName.substr(ModuleSep + 1);
 		}
 		return StripTypeScopeMarkers(std::move(TypeName));
+	}
+
+	std::string VeroScriptCompiler::DisplayFunctionName(std::string FunctionName)
+	{
+		const std::size_t FnMarker = FunctionName.find("#fn#");
+		std::string BasePart = FnMarker == std::string::npos
+		    ? FunctionName
+		    : FunctionName.substr(0, FnMarker);
+		const std::size_t ModuleSep = BasePart.rfind('\x1F');
+		if (ModuleSep != std::string::npos)
+		{
+			BasePart = BasePart.substr(ModuleSep + 1);
+		}
+		BasePart = DisplayTypeName(std::move(BasePart));
+		if (FnMarker == std::string::npos)
+		{
+			return BasePart;
+		}
+		std::string Encoded = FunctionName.substr(FnMarker + 4);
+		bool bConstSuffix = false;
+		if (Encoded.size() >= 6 && Encoded.compare(Encoded.size() - 6, 6, "#const") == 0)
+		{
+			bConstSuffix = true;
+			Encoded.resize(Encoded.size() - 6);
+		}
+		std::vector<std::string> ParamTypes;
+		std::size_t Pos = 0;
+		while (Pos < Encoded.size())
+		{
+			if (Encoded[Pos] == ',')
+			{
+				++Pos;
+				continue;
+			}
+			const std::size_t Colon = Encoded.find(':', Pos);
+			if (Colon == std::string::npos)
+			{
+				break;
+			}
+			std::size_t Length = 0;
+			bool bDigits = Colon > Pos;
+			for (std::size_t I = Pos; I < Colon; ++I)
+			{
+				if (Encoded[I] < '0' || Encoded[I] > '9')
+				{
+					bDigits = false;
+					break;
+				}
+				Length = Length * 10u + static_cast<std::size_t>(Encoded[I] - '0');
+			}
+			if (!bDigits || Colon + 1 + Length > Encoded.size())
+			{
+				break;
+			}
+			ParamTypes.push_back(DisplayTypeName(Encoded.substr(Colon + 1, Length)));
+			Pos = Colon + 1 + Length;
+		}
+		std::string Result = BasePart + "(";
+		for (std::size_t I = 0; I < ParamTypes.size(); ++I)
+		{
+			if (I > 0) Result += ", ";
+			Result += ParamTypes[I];
+		}
+		Result += ")";
+		if (bConstSuffix)
+		{
+			Result += " const";
+		}
+		return Result;
 	}
 
 	std::string VeroScriptCompiler::SubstituteTypeName(const std::string& TypeName) const
@@ -680,6 +781,25 @@ namespace VeroScript
 		if (!CheckGenericFunctionBounds(Function, ConcreteTypes, Location))
 		{
 			return false;
+		}
+		if (!RequireDeclarationConstraints(
+		        Function.TemplateParameters,
+		        Function.TypeParams,
+		        {},
+		        Function.RequiresClause,
+		        ConcreteTypes,
+		        Function.ModulePath,
+		        Function.Name.rfind('.') == std::string::npos ? std::string{} : Function.Name.substr(0, Function.Name.rfind('.')),
+		        Function.Name,
+		        Function.Location,
+		        Location))
+		{
+			return false;
+		}
+		if (bInRequiresProbe)
+		{
+			OutFunctionIndex = 0;
+			return true;
 		}
 
 		InstantiatingGenerics.insert(MangledName);
@@ -1430,6 +1550,18 @@ namespace VeroScript
 		const std::string_view Lookup = SimpleName.rfind("::", 0) == 0
 		    ? std::string_view(SimpleName).substr(2)
 		    : std::string_view(SimpleName);
+		if (Lookup == "std.pair")
+		{
+			for (const auto& Declaration : BuiltinStructTemplates)
+			{
+				if ((Declaration.Name == "pair" || Declaration.Name == "std.pair") &&
+				    AcceptsGenericTypeArgumentCount(TemplateParameterNames(Declaration), TemplateParameterDefaults(Declaration), TypeParamArity))
+				{
+					return &Declaration;
+				}
+			}
+			return nullptr;
+		}
 		const auto Selection = CompilerDetail::SelectTemplateTypeDeclaration(*ActiveProgram, Lookup,
 		    ReferenceModulePath, TypeParamArity, [&](const auto& Module, const bool Exported)
 		{
@@ -1462,6 +1594,44 @@ namespace VeroScript
 		const std::string_view Lookup = SimpleName.rfind("::", 0) == 0
 		    ? std::string_view(SimpleName).substr(2)
 		    : std::string_view(SimpleName);
+		if (Lookup == "std.handle")
+		{
+			for (const auto& Declaration : BuiltinClassTemplates)
+			{
+				if ((Declaration.Name == "handle" || Declaration.Name == "std.handle") &&
+				    AcceptsGenericTypeArgumentCount(TemplateParameterNames(Declaration), TemplateParameterDefaults(Declaration), TypeParamArity))
+				{
+					return &Declaration;
+				}
+			}
+			return nullptr;
+		}
+		if (Lookup == "std.delegate" || Lookup == "std.multicast_delegate")
+		{
+			const std::string ShortName(Lookup.substr(4));
+			const auto IsStdDelegateModule = [](const std::string& ModulePath) -> bool
+			{
+				if (ModulePath == "delegate.vs") return true;
+				if (ModulePath.size() > 12)
+				{
+					const std::string_view Tail(ModulePath.data() + ModulePath.size() - 12, 12);
+					if (Tail == "/delegate.vs" || Tail == "\\delegate.vs") return true;
+				}
+				return false;
+			};
+			for (const auto DeclarationIndex : FindDeclarationCandidates(SourceClassNames, ShortName))
+			{
+				const auto& Declaration = ActiveProgram->Classes[DeclarationIndex];
+				if (Declaration.Name == ShortName && Declaration.bExported &&
+				    IsStdDelegateModule(Declaration.ModulePath) &&
+				    CanAccessSymbol(Declaration.ModulePath, Declaration.bExported, ReferenceModulePath) &&
+				    AcceptsGenericTypeArgumentCount(TemplateParameterNames(Declaration), TemplateParameterDefaults(Declaration), TypeParamArity))
+				{
+					return &Declaration;
+				}
+			}
+			return nullptr;
+		}
 		const auto Selection = CompilerDetail::SelectTemplateTypeDeclaration(*ActiveProgram, Lookup,
 		    ReferenceModulePath, TypeParamArity, [&](const auto& Module, const bool Exported)
 		{

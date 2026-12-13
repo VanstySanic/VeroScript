@@ -625,7 +625,7 @@ def main():
 								"method": "textDocument/completion", "request": params,
 								"response": response, "applied": applied})
 
-			for spelling in ("Util.Pack", "Util::Pack"):
+			for spelling in ("Util::Pack",):
 				prefix = ("namespace Util{class Pack{public:int x;Pack(int v){x=v;}int get(){return x;}}}"
 						  "using Pack=" + spelling + ";void main(){Pack p=Pack(1);")
 				for method, marked in (
@@ -755,8 +755,8 @@ def main():
 				 "B<int>", "", "int Apply(fn(int)->int cb, int value)"),
 				("override_callable_reference_return", "class B<T>{public:T value;virtual fn()->const T& Factory() const{throw 0;}};",
 				 "B<int>", "", "fn()->const int& Factory() const"),
-				("override_generic_fixed_array", "class B<T>{public:virtual int Size(ref T values[2][3]){return 1;}};",
-				 "B<int>", "", "int Size(ref int[2][3] values)"),
+				("override_generic_fixed_array", "class B<T>{public:virtual int Size(T[2][3]& values){return 1;}};",
+				 "B<int>", "", "int Size(int[2][3]& values)"),
 				("override_equivalent_user_generic", "class Box<T>{public:T value;};class B{public:virtual Box<long> operator Box<long>(){return Box<long>();}};",
 				 "B", "Box<int64> operator Box<int64>(){return Box<int64>();}", None),
 				("override_distinct_map_key", "class B{public:virtual map<int,int> operator map<int,int>(){return map<int,int>();}};",
@@ -1762,11 +1762,11 @@ def main():
 							"response": response})
 
 			for name, friend_type, function_type, allowed, function_namespace in (
-				("mutable_reference_friend", "ref Secret", "ref Secret", True, ""),
-				("const_reference_friend", "const ref Secret", "const ref Secret", True, ""),
-				("value_friend_reference_overload", "Secret", "ref Secret", False, ""),
-				("value_friend_const_reference_overload", "Secret", "const ref Secret", False, ""),
-				("unrelated_namespace_friend", "ref Secret", "ref Secret", False, "Other"),
+				("mutable_reference_friend", "Secret&", "Secret&", True, ""),
+				("const_reference_friend", "Secret const&", "Secret const&", True, ""),
+				("value_friend_reference_overload", "Secret", "Secret&", False, ""),
+				("value_friend_const_reference_overload", "Secret", "Secret const&", False, ""),
+				("unrelated_namespace_friend", "Secret&", "Secret&", False, "Other"),
 			):
 				declaration = ("class Secret{\nfriend int Inspect(" + friend_type + " value);\nprivate:\n"
 							   "int Hidden(int amount)const{return amount;}\n};\n")
@@ -1794,10 +1794,10 @@ def main():
 									"method": method, "request": params, "response": response})
 
 			for name, friend_type, function_type, allowed in (
-				("friend_reference_identifier_collision", "ref int", "refint", False),
-				("friend_identifier_reference_collision", "refint", "ref int", False),
-				("friend_nested_callback_collision", "fn(ref int)->int", "fn(refint)->int", False),
-				("friend_nested_callback_exact", "fn(ref int)->int", "fn(ref int)->int", True),
+				("friend_reference_identifier_collision", "int&", "refint", False),
+				("friend_identifier_reference_collision", "refint", "int&", False),
+				("friend_nested_callback_collision", "fn(int&)->int", "fn(refint)->int", False),
+				("friend_nested_callback_exact", "fn(int&)->int", "fn(int&)->int", True),
 			):
 				marked = ("struct refint{};class Secret{friend Secret Create(" + friend_type
 						  + " value);private:Secret(int hidden){}public:Secret(bool visible){}};\n"

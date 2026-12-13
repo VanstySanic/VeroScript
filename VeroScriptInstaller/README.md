@@ -17,7 +17,7 @@ Manifest-driven installer application and command-line tools for installation, u
 
 ## Installation maintenance formats
 
-VeroScript 0.6.1 continues writing installation record schema 2 and transaction
+VeroScript 0.7.1 continues writing installation record schema 2 and transaction
 journal schema 2 with stage ownership version 2 (introduced in 0.4.1). Each
 version is required when reading its file. Maintain earlier installations and
 recover their interrupted transactions with the installer or maintenance program

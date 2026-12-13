@@ -675,6 +675,70 @@
 				case EExprKind::MethodCall:
 					{
 						const auto& Call = static_cast<const FMethodCallExpr&>(Expr);
+						{
+							const FExpr* QualifiedReceiver = nullptr;
+							std::string QualifiedAncestorType;
+							if (TryParseQualifiedAncestorMethodCall(
+							        Call, QualifiedReceiver, QualifiedAncestorType))
+							{
+								const std::string ReceiverType = InferExprType(*QualifiedReceiver);
+								const FUserTypeInfo* ReceiverInfo =
+								    ResolveUserTypeForLookup(ReceiverType);
+								const FUserTypeInfo* AncestorInfo =
+								    ResolveUserTypeForLookup(QualifiedAncestorType);
+								if (ReceiverInfo && AncestorInfo)
+								{
+									std::vector<std::string> ArgTypes;
+									ArgTypes.reserve(Call.Arguments.size());
+									for (const std::unique_ptr<FExpr>& Arg : Call.Arguments)
+									{
+										ArgTypes.push_back(InferExprType(*Arg));
+									}
+									if (const FMethodDecl* Method =
+									        ResolveMethod(*AncestorInfo, Call.Method, ArgTypes))
+									{
+										if (TypeNeedsOopLayout(*ReceiverInfo) || ReceiverInfo->bIsInterface)
+										{
+											const bool bArrow =
+											    ReceiverInfo->bIsClass || ReceiverInfo->bIsInterface;
+											const bool bObjectIsThis = QualifiedReceiver->Kind == EExprKind::This ||
+											    (QualifiedReceiver->Kind == EExprKind::Identifier &&
+											        static_cast<const FIdentifierExpr&>(*QualifiedReceiver).Name == "this") ||
+											    IsConstCastOfThis(*QualifiedReceiver);
+											if (bArrow && !IsDirectObjectReceiver(*QualifiedReceiver, bObjectIsThis))
+											{
+												bNeedsMemory = true;
+												Out << "VsRequireObject(";
+												EmitExpr(*QualifiedReceiver);
+												Out << ").";
+											}
+											else
+											{
+												Out << '(';
+												EmitExpr(*QualifiedReceiver);
+												Out << ").";
+											}
+											Out << MapBaseCppType(AncestorInfo->Name) << "::"
+											    << SanitizeSymbolName(Call.Method) << '(';
+											EmitCallArgsForUserTypeParams(
+											    *AncestorInfo, Method->Parameters, Call.Arguments);
+											Out << ')';
+											return;
+										}
+										Out << MangleMethod(AncestorInfo->Name, Call.Method) << '(';
+										EmitExpr(*QualifiedReceiver);
+										if (!Method->Parameters.empty())
+										{
+											Out << ", ";
+											EmitCallArgsForUserTypeParams(
+											    *AncestorInfo, Method->Parameters, Call.Arguments);
+										}
+										Out << ')';
+										return;
+									}
+								}
+							}
+						}
 						// C++-style static member function via a type-name receiver
 						// (`Counter.Next()`, `Box<int>.Seed()`): emit `Type::Method(args)`.
 						{

@@ -4,7 +4,7 @@
 
 ## 참조 매개변수
 
-권장되는 철자는 뒤에 오는 `&`을 사용합니다.
+참조 매개변수는 후행 `&`로 선언합니다. 호출자는 보통 접두사 없이 인수를 직접 전달하며, 선택된 매개변수가 참조일 때 컴파일러가 참조를 자동으로 바인딩합니다.
 
 ```VeroScript
 void increment(int& value)
@@ -15,33 +15,25 @@ void increment(int& value)
 int main()
 {
 	int value = 1;
-	increment(&value);
+	increment(value);
 	print(value);
 	return 0;
 }
 ```
 
-`ref T` 및 `const ref T`은 동등한 키워드 스타일 철자법입니다.
+### 명시적 `&x` 중의성 해소
 
-```VeroScript
-void reset(ref int value)
-{
-	value = 0;
-}
+호출 지점에서 `&expression`을 작성하여 해당 인수가 반드시 참조 매개변수에 바인딩되어야 함을 명시할 수 있습니다.
 
-int main()
-{
-	int value = 1;
-	reset(ref value);
-	return 0;
-}
-```
+- `&x`는 값 전달 매개변수와 저장 공간이 없는 임시 값을 거부합니다.
+- 값 전달 오버로드 `f(T)`와 참조 오버로드 `f(T&)`가 모두 있을 때 `f(&x)`는 참조 오버로드를 모호함 없이 선택합니다.
+- `f(x)`와 `f(&x)`가 같은 선언으로 해석되면 동일한 기본 슬롯에 바인딩되며 동일한 템플릿 인스턴스화를 선택합니다.
 
-선언 및 호출 마커는 일치해야 합니다. `T&`은 `&expression`을 사용하고 `ref T`는 `ref expression`을 사용합니다. 참조 인수는 변수, 배열 요소, 맵 요소 또는 객체 필드와 같은 저장소를 식별해야 합니다.
+`increment(value)` 같은 일반 호출이 `int&`에 자동으로 바인딩되므로 호출자는 `T&`를 받는 함수가 호출자의 변수에 값을 다시 쓸 수 있음을 인지해야 합니다. 오버로드 집합에 `f(int&)`와 `f(double)`이 모두 있을 때 `int` 변수 `a`로 `f(a)`를 호출하면 `double`로의 숫자 변환보다 정확 일치인 `int&`가 우선됩니다. `a`를 수정하지 않고 값 전달 오버로드를 강제하려면 `f(cast<double>(a))`로 작성하세요.
 
-## 읽기 전용 참조
+## 읽기 전용 참조 및 2단계 `const`
 
-읽기 전용 참조에는 `const T&` 또는 `const ref T`을 사용하십시오. 대상을 읽을 수 있지만 별칭을 통해 수정할 수는 없습니다.
+스칼라나 구조체 같은 값 타입에서 `const T&`(및 `T const&`)는 읽기 전용 참조입니다. `const` 변수, 가변 변수, 또는 임시/변환된 값(호출 범위의 임시 슬롯 생성)에 바인딩할 수 있습니다.
 
 ```VeroScript
 int read_value(const int& value)
@@ -52,12 +44,36 @@ int read_value(const int& value)
 int main()
 {
 	const int value = 42;
-	print(read_value(&value));
+	print(read_value(value));
+	print(read_value(10 + 5));
 	return 0;
 }
 ```
 
-변경 가능한 참조는 const 개체나 const 참조 반환에 바인딩할 수 없습니다. 함수가 객체만 검사하면 되는 경우 읽기 전용 참조를 선호하세요.
+클래스 핸들(`class C`)에서는 `const`가 대상 객체와 핸들 슬롯에 독립적으로 적용됩니다.
+
+| 매개변수 타입 | 객체 필드 수정 가능 여부 | 호출자 핸들 슬롯 재바인딩 가능 여부 |
+| --- | --- | --- |
+| `C&` | 예 | 예 |
+| `C const&` | 예 | 아니오 |
+| `const C&` | 아니오 | 예 |
+| `const C const&` | 아니오 | 아니오 |
+
+가변 핸들 `C`를 `const C const&`에 전달하면 컴파일러는 호출자의 가변 핸들 슬롯을 직접 차용하지 않고 호출 범위의 읽기 전용 임시 슬롯으로 한 번 변환합니다(지역 `const C const&` 초기화와 일관). 다른 가변 핸들을 통한 원본 객체의 변경은 계속 보이지만, 호출 중 호출자의 원래 `C` 변수를 재바인딩해도 매개변수의 대상은 바뀌지 않습니다. `const C` 변수를 전달하면 원래 슬롯을 직접 차용합니다.
+
+변경 가능한 참조는 `const` 개체나 `const` 참조 반환에 바인딩할 수 없습니다. 함수가 객체만 검사하면 되는 경우 `const T&`(또는 `const C const&`)를 선호하세요.
+
+### 0.6.1 `ref` 구문에서 마이그레이션
+
+`ref` 키워드와 `ref x` 호출 표식은 0.7.1에서 제거되었습니다. 선언과 호출을 다음과 같이 변경하세요.
+
+| 0.6.1 구문 | 0.7.1 대체 구문 | 비고 |
+| --- | --- | --- |
+| `ref T` (값 타입 또는 클래스) | `T&` | 가변 슬롯 참조. |
+| `const ref T` (스칼라 / 구조체) | `const T&` | 읽기 전용 값 참조. |
+| `const ref C` (클래스 핸들) | `C const&` | **주의:** 0.6.1에서 `const ref C`는 `C` 객체를 가변으로 유지하면서 핸들 슬롯만 고정했습니다. 객체와 슬롯 모두 읽기 전용으로 만들려는 경우에만 `const C const&`를 사용하세요. |
+| `f(ref x)` | `f(x)` 또는 `f(&x)` | 자동 바인딩 `f(x)`가 기본이며, 명시적 중의성 해소가 필요할 때 `f(&x)`를 사용하세요. |
+| `catch (ref E e)` | `catch (E& e)` | 참조 예외 바인딩. |
 
 ## 로컬 참조 별칭
 
@@ -119,8 +135,8 @@ void bump(int& value)
 	value += 1;
 }
 
-bump(&values[0]);
-bump(&counts["total"]);
+bump(values[0]);
+bump(counts["total"]);
 ```
 
 요소 참조는 요소를 복사하지 않으므로 이를 통해 변경된 내용은 호출 후에도 원래 컨테이너에 유지됩니다. 중첩된 필드와 요소 경로는 경로의 모든 개체가 유효한 한 참조를 생성할 수도 있습니다.
@@ -164,7 +180,7 @@ int main()
 
 ## 참조 및 함수 유형
 
-참조 방향은 함수 유형의 일부입니다. 함수 값과 람다는 `int&` 또는 `const int&`을 사용할 수 있으며 호출에는 여전히 `&` 인수가 필요합니다.
+참조 방향은 함수 유형의 일부입니다. 함수 값과 람다는 `int&` 또는 `const int&`를 사용할 수 있으며, 호출 시 참조 인수가 자동으로 바인딩됩니다(중의성 해소를 위해 명시적 `&value`도 허용).
 
 ```VeroScript
 void add_one(int& value)
@@ -176,17 +192,22 @@ int main()
 {
 	function(int&) -> void mutate = add_one;
 	int value = 3;
-	mutate(&value);
+	mutate(value);
 	print(value);
 	return 0;
 }
 ```
 
-## 제한 사항 및 평생
+## 참조를 포함한 오버로드 순위
+
+여러 오버로드가 유효할 때 컴파일러는 파레토 지배(Pareto dominance)를 사용해 인수를 쌍별로 비교합니다. 모든 매개변수에서 더 나쁘지 않고 적어도 하나의 매개변수에서 엄격히 더 나은 후보가 선택됩니다. 가변 좌측값에 대한 정확 일치에서는 `T&`가 `const T&`를 이기며, 둘 다 암묵적 숫자 변환보다 우선합니다. 동일한 정확한 타입의 값 전달 `f(T)`와 참조 `f(T&)`는 `f(x)`에서 모호하며, `f(&x)`(`T&` 선택) 또는 명시적 값 변환/임시 값으로 중의성을 해소할 수 있습니다.
+
+## 제한 사항 및 수명
 
 - 쓰기 가능한 참조 매개변수에는 기본값을 지정할 수 없습니다. 읽기 전용 참조에는 지원되는 리터럴 기본값을 지정할 수 있으며 호출자가 보관하는 임시 값에 바인딩됩니다. 참조 매개변수는 가변 인수가 될 수 없습니다.
-- 참조는 객체를 소유하지 않으며 포인터 산술을 지원하거나 일반 객체의 수명을 자동으로 연장합니다.
-- `ref`, `const ref`, `T&` 및 `const T&`은 함수 유형, 오버로드 및 바인딩 검사에 영향을 줍니다.
+- 참조는 객체를 소유하지 않으며 포인터 산술을 지원하거나 일반 객체의 수명을 자동으로 연장하지 않습니다.
+- `T&`, `T const&`, `const T&` 및 `const T const&`는 함수 타입, 오버로드 및 바인딩 검사에 영향을 줍니다.
+- 읽기 전용 참조에 바인딩된 임시 값은 둘러싼 전체 호출 동안 유지되며, 임시 값에 대한 참조를 반환하거나 캡처하는 것은 거부됩니다.
 - 일반 참조는 대상 저장소가 유효한 동안 사용해야 합니다.
 - Lambda 참조 캡처는 관리되는 공유 참조 셀을 사용하므로 클로저는 이를 생성한 함수보다 안전하게 오래 지속될 수 있습니다. [람다 및 함수 값](lambdas.md)을 참조하세요.
 
@@ -200,4 +221,4 @@ int main()
 
 [사용자 문서](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../../en-US/language-basics/references.md) · [fr-FR](../../fr-FR/language-basics/references.md) · [ja-JP](../../ja-JP/language-basics/references.md) · [ko-KR](references.md) · [zh-CN](../../zh-CN/language-basics/references.md) · [zh-TW](../../zh-TW/language-basics/references.md)
+언어: [en-US](../../en-US/language-basics/references.md) · [de-DE](../../de-DE/language-basics/references.md) · [es-ES](../../es-ES/language-basics/references.md) · [fr-FR](../../fr-FR/language-basics/references.md) · [it-IT](../../it-IT/language-basics/references.md) · [ja-JP](../../ja-JP/language-basics/references.md) · [ko-KR](references.md) · [pt-BR](../../pt-BR/language-basics/references.md) · [ru-RU](../../ru-RU/language-basics/references.md) · [zh-CN](../../zh-CN/language-basics/references.md) · [zh-TW](../../zh-TW/language-basics/references.md)

@@ -64,7 +64,7 @@ python -B Resources/Tools/check-static.py
 
 Windows 使用 `gradlew.bat`；POSIX 可用 `bash ./gradlew`。透過
 `-PlocalIdePath=/absolute/path/to/Rider` 使用已安裝 SDK。明確的根任務路徑避免誤選所有子專案
-測試。GUI 輸出為獨立的 `VeroScriptGuiJetBrains-0.6.1.zip`。倉庫綜合 IDE 打包已登記
+測試。GUI 輸出為獨立的 `VeroScriptGuiJetBrains-0.7.1.zip`。倉庫綜合 IDE 打包已登記
 GuiJetBrains；正式流程會建置基礎插件，並按各自版本聯合校驗兩個本機 ZIP。
 獨立開發建置仍可使用上述命令。
 
@@ -108,4 +108,4 @@ Rider 互動介面、真實視窗的 Preview/Stop、遷移、其他作業系統�
 
 [開發者文件](../../../../../../../../Resources/Docs/Developer/zh-TW/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](index.md)

@@ -314,6 +314,7 @@ identity semantics を保持し、読み取り専用の borrowed destination は
 派生オブジェクトは、スクリプト基底クラスを宣言型とするキーとして使用できます。
 ホスト値は既定では同一性で比較し、登録した等価性とハッシュのプロトコルも使用できます。
 マップにキーがない場合は `out_found == 0` で成功を返し、出力値を保持します。
+スクリプト構造体をキーとするコンテナでは、C Interop は `count` と列挙をサポートし、キー検索（`vs_interop_value_map_get`、`vs_interop_value_set_contains`）および C 側からの作成（`vs_interop_value_create_map*`、`vs_interop_value_create_set*`）は明示的に `VS_INTEROP_STATUS_UNSUPPORTED` を返します。
 開いたチャネルからの受信はブロックすることがあります。チャネルを閉じると待機中の操作が再開します。
 
 ## ネイティブ バインディングと呼び出し
@@ -579,4 +580,4 @@ Session のメモリ API でバッファ、有界ビュー、バイトスナッ�
 
 [ユーザー文書](index.md) · [VeroScript](../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+言語: [en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

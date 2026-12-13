@@ -4,7 +4,7 @@ VeroScript는 내장 컨테이너, 유틸리티 값 유형, 리플렉션 유형 
 
 ## 해결 규칙
 
-`std::name` 및 `std.name`이 모두 허용됩니다. 공개 코드는 `std::name`를 사용해야 합니다. 컴파일러는 이러한 이름을 기존 언어 또는 표준 라이브러리 선언으로 확인하므로 별칭은 두 번째 컨테이너 ABI를 생성하거나 런타임 디스패치를 추가하지 않습니다. 형식 지정 함수는 공용 컴파일러에서 제공하는 진입점입니다. 다른 소스 표준 라이브러리 함수는 여전히 일반적인 가져오기 규칙을 따릅니다.
+`std::name` 또는 루트 한정 `::std::name`을 사용하세요(`std.name`은 컴파일 타임 오류입니다). 명시적 `std::`와 `::std::`는 표준 언어 또는 표준 라이브러리 선언으로 직접 해석되며 같은 짧은 이름을 가진 사용자 타입이나 함수로부터 격리됩니다. 예를 들어 사용자 `class pair<K, V>`나 `class handle<T>`를 선언해도 `std::pair<K, V>`, `std::handle<T>`, `std::shared<T>`가 가로채이지 않습니다. 사용자 선언이 짧은 이름을 가리지 않을 때는 한정되지 않은 `pair<K, V>`와 `std::pair<K, V>`가 같은 표준 타입을 가리킵니다. 별칭은 두 번째 컨테이너 ABI를 생성하거나 런타임 디스패치를 추가하지 않습니다. 형식 지정 함수는 공용 컴파일러에서 제공하는 진입점입니다. 다른 소스 표준 라이브러리 함수는 여전히 일반적인 가져오기 규칙을 따릅니다.
 
 ```VeroScript
 import "math.vs";
@@ -42,6 +42,7 @@ int main()
 | `type`, `field_info`, `method_info` | 반사 정보 유형 |
 | `module_info`, `function_info`, `global_info` | 모듈, 기능 및 전역 정보 유형 |
 | `enum_member_info` | Enum-member 정보 유형 |
+| `Equatable<T>`, `Hashable<K>` | `==` 비교 가능성과 컨테이너 키 적격성을 위한 표준 컨셉 |
 
 별칭은 소스 철자만 변경합니다. 일반 인수는 여전히 원래 유형 규칙을 사용하여 확인되므로 `std::map<string, int>`은 2개 매개변수 맵으로 유지됩니다.
 
@@ -66,6 +67,7 @@ optional<int> narrowed = try_cast<int>(precise);
 | 출력 및 형식화 | `print`, `eprint`, `printf`, `format`, `formatf`, `assert`, `std::console::{write, error, flush, clear, is_interactive}` |
 | 길이 및 변환 | `len`, `to_string`, `to_wstring`, `to_int`, `to_unsigned`, `to_int64`, `to_uint64`, `to_double`, `to_float` |
 | 숫자 | `abs`, `min`, `max` |
+| 컨테이너 키 프로토콜 | `std::hash(k)`, `std::key_equal(a, b)` |
 | 런타임 유틸리티 | `range`, `exit` |
 
 시간, 콘솔, 스레드 및 환경 함수는 책임 기반 이름인 `std::chrono::now`,
@@ -105,15 +107,15 @@ int main()
 가시적 자유 함수는 첫 번째 인수를 수신자로 사용하여 호출할 수 있습니다.
 
 ```VeroScript
-int grow(ref Counter self, int amount)
+int grow(Counter& self, int amount)
 {
 	/* ... */
 }
 
-counter.grow(2); // grow(ref counter, 2)
+counter.grow(2); // grow(counter, 2)
 ```
 
-실제 스크립트, 가상, 호스트 및 내장 멤버가 항상 승리합니다. 실제 멤버가 일치하지 않는 경우에만 컴파일러는 동등한 자유 함수 호출을 시도합니다. 일반 추론, 오버로드 해결, 가져오기, 패키지 가시성, 기본값, 변환 및 `ref`/`const ref` 규칙은 일반 호출과 공유됩니다. 참조 수신기는 암시적으로 바인딩됩니다. 두 가지 형식이 모두 존재하는 경우 수신기를 복사하는 것보다 호환 가능한 참조-수신기 오버로드가 선호됩니다. 이 낮추기는 컴파일 타임에만 적용됩니다.
+실제 스크립트, 가상, 호스트 및 내장 멤버가 항상 승리합니다. 실제 멤버가 일치하지 않는 경우에만 컴파일러는 동등한 자유 함수 호출을 시도합니다. 일반 추론, 오버로드 해결, 가져오기, 패키지 가시성, 기본값, 변환 및 `T&`/`const T&` 규칙은 일반 호출과 공유됩니다. 참조 수신기는 암시적으로 바인딩됩니다. 두 가지 형식이 모두 존재하는 경우 수신기를 복사하는 것보다 호환 가능한 참조-수신기 오버로드가 선호됩니다. 이 낮추기는 컴파일 타임에만 적용됩니다.
 
 `concurrent.vs`은 채널에 대해 다음 메커니즘을 사용합니다.
 
@@ -140,4 +142,4 @@ messages.close();
 
 [사용자 문서](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../../en-US/language-basics/standard-namespace.md) · [fr-FR](../../fr-FR/language-basics/standard-namespace.md) · [ja-JP](../../ja-JP/language-basics/standard-namespace.md) · [ko-KR](standard-namespace.md) · [zh-CN](../../zh-CN/language-basics/standard-namespace.md) · [zh-TW](../../zh-TW/language-basics/standard-namespace.md)
+언어: [en-US](../../en-US/language-basics/standard-namespace.md) · [de-DE](../../de-DE/language-basics/standard-namespace.md) · [es-ES](../../es-ES/language-basics/standard-namespace.md) · [fr-FR](../../fr-FR/language-basics/standard-namespace.md) · [it-IT](../../it-IT/language-basics/standard-namespace.md) · [ja-JP](../../ja-JP/language-basics/standard-namespace.md) · [ko-KR](standard-namespace.md) · [pt-BR](../../pt-BR/language-basics/standard-namespace.md) · [ru-RU](../../ru-RU/language-basics/standard-namespace.md) · [zh-CN](../../zh-CN/language-basics/standard-namespace.md) · [zh-TW](../../zh-TW/language-basics/standard-namespace.md)

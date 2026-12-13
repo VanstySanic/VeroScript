@@ -83,7 +83,7 @@ interface IDescribable
 };
 ```
 
-デフォルトのメソッドはインターフェイス コントラクトの一部として残ります。具体的なインスタンス化を妨げるのは、実装されていない純粋な仮想メソッドのみです。
+デフォルトのメソッドはインターフェイス コントラクトの一部として残ります。具体的なインスタンス化を妨げるのは、実装されていない純粋な仮想メソッドのみです。オーバーライドする型または外部の呼び出し元は、静的レシーバ型がそのインターフェースを実装または継承しており一意の実行可能な既定本体が存在する場合に、`IDescribable::describe()`（インスタンスメソッド内）または `obj.IDescribable::describe()` を使って特定のインターフェースの既定実装を明示的に呼び出せます。
 
 ## インターフェースの継承
 
@@ -143,4 +143,4 @@ public:
 
 [ユーザー文書](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../../en-US/language-basics/interfaces.md) · [fr-FR](../../fr-FR/language-basics/interfaces.md) · [ja-JP](interfaces.md) · [ko-KR](../../ko-KR/language-basics/interfaces.md) · [zh-CN](../../zh-CN/language-basics/interfaces.md) · [zh-TW](../../zh-TW/language-basics/interfaces.md)
+言語: [en-US](../../en-US/language-basics/interfaces.md) · [de-DE](../../de-DE/language-basics/interfaces.md) · [es-ES](../../es-ES/language-basics/interfaces.md) · [fr-FR](../../fr-FR/language-basics/interfaces.md) · [it-IT](../../it-IT/language-basics/interfaces.md) · [ja-JP](interfaces.md) · [ko-KR](../../ko-KR/language-basics/interfaces.md) · [pt-BR](../../pt-BR/language-basics/interfaces.md) · [ru-RU](../../ru-RU/language-basics/interfaces.md) · [zh-CN](../../zh-CN/language-basics/interfaces.md) · [zh-TW](../../zh-TW/language-basics/interfaces.md)

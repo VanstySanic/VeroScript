@@ -30,8 +30,8 @@ setenv(name, "") conserve une valeur vide existante ; unsetenv supprime, même s
 // string.vs
 T std::strings::parse<T>(string text);
 T std::strings::parse<T>(string text, int base);
-bool std::strings::try_parse<T>(string text, ref T output);
-bool std::strings::try_parse<T>(string text, ref T output, int base);
+bool std::strings::try_parse<T>(string text, T& output);
+bool std::strings::try_parse<T>(string text, T& output, int base);
 std::memory::buffer std::strings::encode_utf8(string text);
 string std::strings::decode_utf8(region bytes);
 bool std::strings::is_valid_utf8(string text);
@@ -82,4 +82,4 @@ Voir [Module de concurrence — Demande d'annulation](concurrent.md#concurrency-
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/standard-library/foundation.md) · [fr-FR](foundation.md) · [ja-JP](../../ja-JP/standard-library/foundation.md) · [ko-KR](../../ko-KR/standard-library/foundation.md) · [zh-CN](../../zh-CN/standard-library/foundation.md) · [zh-TW](../../zh-TW/standard-library/foundation.md)
+Langue: [en-US](../../en-US/standard-library/foundation.md) · [de-DE](../../de-DE/standard-library/foundation.md) · [es-ES](../../es-ES/standard-library/foundation.md) · [fr-FR](foundation.md) · [it-IT](../../it-IT/standard-library/foundation.md) · [ja-JP](../../ja-JP/standard-library/foundation.md) · [ko-KR](../../ko-KR/standard-library/foundation.md) · [pt-BR](../../pt-BR/standard-library/foundation.md) · [ru-RU](../../ru-RU/standard-library/foundation.md) · [zh-CN](../../zh-CN/standard-library/foundation.md) · [zh-TW](../../zh-TW/standard-library/foundation.md)

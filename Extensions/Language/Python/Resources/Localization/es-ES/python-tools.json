@@ -1,0 +1,7 @@
+{
+  "python_tools.source_write_failed": "no se pudo escribir la salida generada: {0}",
+  "python_tools.duplicate_declaration": "declaración duplicada: {0}",
+  "python_tools.unsupported_construct": "construcción de Python no admitida: {0}",
+  "python_tools.validator_not_found": "las herramientas de VeroScript requieren --veroscript, VEROSCRIPT_EXECUTABLE, VEROSCRIPT_SDK o veroscript en PATH",
+  "python_tools.timeout_invalid": "el tiempo de espera debe ser un número positivo finito"
+}

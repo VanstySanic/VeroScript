@@ -100,7 +100,7 @@ VeroScript 공식 설치 패키지 이름은 `vs-` 접두사를 사용합니다.
 JIT 및 스크립트를 지원하는 기반 모듈 배포물은 제품 디렉터리가 포함된 이식 가능한 ZIP/tar와 함께 설치 가능한 `.vspkg`를 제공합니다. 루트에 `veroscript-package.json`이 있는 아카이브만 설치할 수 있습니다. 기본 설치 대상은 현재 프로젝트입니다. `--path`는 상대 또는 절대 프로젝트 경로를 받으며 `--root`는 Runtime/SDK 환경을 선택합니다. `vs-asmjit`의 JIT 백엔드 ID는 `asmjit`입니다.
 
 ```text
-veroscript install ./vs-asmjit-0.6.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.7.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 
@@ -114,4 +114,4 @@ GUI 어댑터는 기존 호스트 서비스 `veroscript.gui.tools`를 사용합�
 
 ---
 
-[VeroScript](../../../../../Resources/Docs/User/ko-KR/index.md) · [en-US](../en-US/authoring.md) · [fr-FR](../fr-FR/authoring.md) · [ja-JP](../ja-JP/authoring.md) · [ko-KR](authoring.md) · [zh-CN](../zh-CN/authoring.md) · [zh-TW](../zh-TW/authoring.md)
+[VeroScript](../../../../../Resources/Docs/User/ko-KR/index.md) · [en-US](../en-US/authoring.md) · [de-DE](../de-DE/authoring.md) · [es-ES](../es-ES/authoring.md) · [fr-FR](../fr-FR/authoring.md) · [it-IT](../it-IT/authoring.md) · [ja-JP](../ja-JP/authoring.md) · [ko-KR](authoring.md) · [pt-BR](../pt-BR/authoring.md) · [ru-RU](../ru-RU/authoring.md) · [zh-CN](../zh-CN/authoring.md) · [zh-TW](../zh-TW/authoring.md)

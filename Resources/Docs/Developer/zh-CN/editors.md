@@ -46,4 +46,4 @@ VS Code 将模块根 README 作为扩展详情页随包提供，JetBrains 使用
 
 [文档维护](index.md)
 
-[en-US](../en-US/editors.md) · [fr-FR](../fr-FR/editors.md) · [ja-JP](../ja-JP/editors.md) · [ko-KR](../ko-KR/editors.md) · [zh-CN](editors.md) · [zh-TW](../zh-TW/editors.md)
+[en-US](../en-US/editors.md) · [de-DE](../de-DE/editors.md) · [es-ES](../es-ES/editors.md) · [fr-FR](../fr-FR/editors.md) · [it-IT](../it-IT/editors.md) · [ja-JP](../ja-JP/editors.md) · [ko-KR](../ko-KR/editors.md) · [pt-BR](../pt-BR/editors.md) · [ru-RU](../ru-RU/editors.md) · [zh-CN](editors.md) · [zh-TW](../zh-TW/editors.md)

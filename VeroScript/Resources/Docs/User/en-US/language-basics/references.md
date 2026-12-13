@@ -4,7 +4,7 @@ A reference aliases an existing storage location or handle slot. It does not cre
 
 ## Reference parameters
 
-The recommended spelling uses a trailing `&`:
+Declare reference parameters with a trailing `&`. Callers normally pass arguments directly without a prefix; the compiler binds the reference automatically when the selected parameter is a reference:
 
 ```VeroScript
 void increment(int& value)
@@ -15,33 +15,25 @@ void increment(int& value)
 int main()
 {
 	int value = 1;
-	increment(&value);
+	increment(value);
 	print(value);
 	return 0;
 }
 ```
 
-`ref T` and `const ref T` are equivalent keyword-style spellings:
+### Explicit `&x` disambiguation
 
-```VeroScript
-void reset(ref int value)
-{
-	value = 0;
-}
+You may write `&expression` at a call site to state explicitly that the argument must bind to a reference parameter:
 
-int main()
-{
-	int value = 1;
-	reset(ref value);
-	return 0;
-}
-```
+- `&x` rejects by-value parameters and temporaries without backing storage.
+- When both a by-value overload `f(T)` and a reference overload `f(T&)` exist, `f(&x)` selects the reference overload unambiguously.
+- `f(x)` and `f(&x)` bind to the same underlying slot and select the same template instantiation when they resolve to the same declaration.
 
-The declaration and call markers should match: `T&` uses `&expression`, while `ref T` uses `ref expression`. A reference argument must identify storage, such as a variable, array element, map element, or object field.
+Because ordinary calls such as `increment(value)` bind `int&` automatically, callers should be aware that a function taking `T&` can write back to the caller's variable. When an overload set has both `f(int&)` and `f(double)`, passing an `int` variable `f(a)` prefers the exact `int&` match over a numeric conversion to `double`; write `f(cast<double>(a))` to force the by-value overload without modifying `a`.
 
-## Read-only references
+## Read-only references and two-level `const`
 
-Use `const T&` or `const ref T` for a read-only reference. It can read the target but cannot modify it through the alias:
+For value types such as scalars and structs, `const T&` (and `T const&`) is a read-only reference. It can bind to a `const` variable, a mutable variable, or a temporary/converted value (creating a call-scoped temporary slot):
 
 ```VeroScript
 int read_value(const int& value)
@@ -52,12 +44,36 @@ int read_value(const int& value)
 int main()
 {
 	const int value = 42;
-	print(read_value(&value));
+	print(read_value(value));
+	print(read_value(10 + 5));
 	return 0;
 }
 ```
 
-A mutable reference cannot bind to a const object or a const reference return. Prefer a read-only reference when a function only needs to inspect an object.
+For class handles (`class C`), `const` applies independently to the target object and the handle slot:
+
+| Parameter type | Can mutate object fields? | Can rebind caller's handle slot? |
+| --- | --- | --- |
+| `C&` | Yes | Yes |
+| `C const&` | Yes | No |
+| `const C&` | No | Yes |
+| `const C const&` | No | No |
+
+When a mutable handle `C` is passed to `const C const&`, the compiler converts the handle once into a call-scoped read-only temporary slot rather than directly borrowing the caller's mutable handle slot (consistent with local `const C const&` initialization). Mutations to the original object through another mutable handle are still visible, while rebinding the caller's original `C` variable does not retarget the parameter during the call. Passing a `const C` variable directly borrows the original slot.
+
+A mutable reference cannot bind to a const object or a const reference return. Prefer `const T&` (or `const C const&`) when a function only needs to inspect an object.
+
+### Migration from 0.6.1 `ref` syntax
+
+The `ref` keyword and `ref x` call marker were removed in 0.7.1. Update declarations and calls as follows:
+
+| 0.6.1 syntax | 0.7.1 replacement | Notes |
+| --- | --- | --- |
+| `ref T` (value type or class) | `T&` | Mutable slot reference. |
+| `const ref T` (scalar / struct) | `const T&` | Read-only value reference. |
+| `const ref C` (class handle) | `C const&` | **Careful:** in 0.6.1 `const ref C` fixed the handle slot while keeping the `C` object mutable. Use `const C const&` only if you want both object and slot read-only. |
+| `f(ref x)` | `f(x)` or `f(&x)` | Auto-binding `f(x)` is the default; use `f(&x)` when explicit disambiguation is desired. |
+| `catch (ref E e)` | `catch (E& e)` | Reference exception binding. |
 
 ## Local reference aliases
 
@@ -119,8 +135,8 @@ void bump(int& value)
 	value += 1;
 }
 
-bump(&values[0]);
-bump(&counts["total"]);
+bump(values[0]);
+bump(counts["total"]);
 ```
 
 An element reference does not copy the element, so changes made through it remain in the original container after the call. Nested fields and element paths can also produce references as long as every object in the path remains valid.
@@ -164,7 +180,7 @@ A class-handle variable can also be rebound through a reference return: the refe
 
 ## References and function types
 
-Reference direction is part of a function type. Function values and lambdas can use `int&` or `const int&`, and the call still needs an `&` argument:
+Reference direction is part of a function type. Function values and lambdas can use `int&` or `const int&`; calls bind reference arguments automatically (or accept explicit `&value` for disambiguation):
 
 ```VeroScript
 void add_one(int& value)
@@ -176,17 +192,22 @@ int main()
 {
 	function(int&) -> void mutate = add_one;
 	int value = 3;
-	mutate(&value);
+	mutate(value);
 	print(value);
 	return 0;
 }
 ```
 
+## Overload ranking with references
+
+When multiple overloads are viable, the compiler compares arguments pairwise using Pareto dominance: a candidate wins if it is no worse on every parameter and strictly better on at least one parameter. For an exact type match on a mutable lvalue, `T&` beats `const T&`, and both beat implicit numeric conversions. By-value `f(T)` and reference `f(T&)` with the same exact type are ambiguous on `f(x)` and can be disambiguated with `f(&x)` (selects `T&`) or an explicit value conversion/temporary.
+
 ## Restrictions and lifetime
 
 - Mutable reference parameters cannot have defaults. Read-only reference parameters may use supported literal defaults, which bind caller-owned temporaries. Reference parameters cannot be variadic.
 - References do not own objects, support pointer arithmetic, or automatically extend the lifetime of ordinary objects.
-- `ref`, `const ref`, `T&`, and `const T&` affect function types, overloads, and binding checks.
+- `T&`, `T const&`, `const T&`, and `const T const&` affect function types, overloads, and binding checks.
+- A temporary bound to a read-only reference lives for the full enclosing call; returning or capturing a reference to a temporary is rejected.
 - An ordinary reference must be used while its target storage remains valid.
 - Lambda reference captures use managed shared reference cells, so a closure can safely outlive the function that created it; see [Lambdas and function values](lambdas.md).
 
@@ -200,4 +221,4 @@ A container-element reference borrows the original container and entry. Rebindin
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](references.md) · [fr-FR](../../fr-FR/language-basics/references.md) · [ja-JP](../../ja-JP/language-basics/references.md) · [ko-KR](../../ko-KR/language-basics/references.md) · [zh-CN](../../zh-CN/language-basics/references.md) · [zh-TW](../../zh-TW/language-basics/references.md)
+Language: [en-US](references.md) · [de-DE](../../de-DE/language-basics/references.md) · [es-ES](../../es-ES/language-basics/references.md) · [fr-FR](../../fr-FR/language-basics/references.md) · [it-IT](../../it-IT/language-basics/references.md) · [ja-JP](../../ja-JP/language-basics/references.md) · [ko-KR](../../ko-KR/language-basics/references.md) · [pt-BR](../../pt-BR/language-basics/references.md) · [ru-RU](../../ru-RU/language-basics/references.md) · [zh-CN](../../zh-CN/language-basics/references.md) · [zh-TW](../../zh-TW/language-basics/references.md)

@@ -369,7 +369,7 @@ void main(){R a=R();R b=a;}
 		using namespace VeroScript;
 		std::string Source =
 		    "int copies=0;int finished=-1;"
-		    "struct Item{int value=7;Item()=default;Item(const ref Item other){copies+=1;value=other.value;}};"
+		    "struct Item{int value=7;Item()=default;Item(Item const& other){copies+=1;value=other.value;}};"
 		    "struct Aggregate{";
 		for (int Index = 0; Index < 32; ++Index)
 		{
@@ -454,7 +454,7 @@ void main(){R a=R();R b=a;}
 		using namespace VeroScript;
 		std::string Source =
 		    "int copies=0;int finished=-1;"
-		    "struct Item{int value=7;Item()=default;Item(const ref Item other){copies+=1;value=other.value;}};"
+		    "struct Item{int value=7;Item()=default;Item(Item const& other){copies+=1;value=other.value;}};"
 		    "struct Aggregate{";
 		for (int Index = 0; Index < 32; ++Index)
 		{
@@ -636,7 +636,7 @@ void main(){R a=R();R b=a;}
 		    "struct Box{Packet first=Packet();Packet second=Packet();int value=42;};"
 		    "int consume(Box box){return box.value;}void exhaust(){while(true){}}"
 		    "Box cleanupBox=Box();int cleaned=0;int written=0;"
-		    "void write_value(){write_ref(ref written);}int read_written(){return written;}"
+		    "void write_value(){write_ref(&written);}int read_written(){return written;}"
 		    "void clean_after_limit(){try{exhaust();}finally{cleaned=consume(cleanupBox);write_value();}}"
 		    "int read_cleaned(){return cleaned;}",
 		    "warm-copy-interruption.vs", Options);
@@ -787,7 +787,7 @@ void main(){R a=R();R b=a;}
 		auto Plain = VeroScriptCompile::CompileSource(
 		    Unrelated + "struct Item{int value=7;};" + Copy, "copy-plan.vs");
 		auto Hooked = VeroScriptCompile::CompileSource(
-		    Unrelated + "struct Item{int value=7;Item()=default;Item(const ref Item other){value=other.value+100;}};" + Copy,
+		    Unrelated + "struct Item{int value=7;Item()=default;Item(Item const& other){value=other.value+100;}};" + Copy,
 		    "copy-plan.vs");
 		if (!Plain.bSuccess || !Hooked.bSuccess)
 		{
@@ -1086,7 +1086,7 @@ void main(){optional<S> original=optional<S>(S());stop=true;optional<S> copy=ori
 )",
 	    "copy\n", 7);
 	Ok &= Run("copy plan follows inherited multidimensional array fields", R"(
-struct Item{int value=7;Item()=default;Item(const ref Item other){value=other.value+100;}};
+struct Item{int value=7;Item()=default;Item(Item const& other){value=other.value+100;}};
 using Items=Item[2][2];
 struct Base{Items items;};struct Derived:Base{};
 int consume(Derived value){int saved=value.items[1][1].value;value.items[1][1].value=0;return saved;}
@@ -1095,7 +1095,7 @@ void main(){Derived source=Derived();print("{} {}",consume(source),source.items[
 	    "107 7\n", 0, true);
 	Ok &= Run("copy plan respects interface field payloads", R"(
 interface IValue{virtual int get()=0;};
-struct Item:IValue{int value=7;Item()=default;Item(const ref Item other){value=other.value+100;}int get(){return value;}};
+struct Item:IValue{int value=7;Item()=default;Item(Item const& other){value=other.value+100;}int get(){return value;}};
 struct Options{IValue item;};
 int consume(Options value){return value.item.get();}
 void main(){Options source=Options();source.item=Item();int before=source.item.get();
@@ -1378,7 +1378,7 @@ class Item{public:int value;Item(int input):value(input){}};
 weak<Item> global=weak<Item>();
 class Holder{public:weak<Item> observer=weak<Item>();void set(Item target){observer=weak<Item>(target);}};
 weak<Item>& stored(){return global;}
-weak<Item>& assign(ref weak<Item> target,const ref weak<Item> source){return target=source;}
+weak<Item>& assign(weak<Item>& target,weak<Item> const& source){return target=source;}
 void main(){Item first=Item(7);Item second=Item(9);
 weak<Item> local=weak<Item>();local=weak<Item>(first);assert(local.lock()==first);
 global=weak<Item>(second);assert(global.lock()==second);
@@ -1388,7 +1388,7 @@ array<weak<Item>> values=array<weak<Item>>();values.push(weak<Item>());values[0]
 weak<Item> fixed[1];fixed[0]=weak<Item>(second);assert(fixed[0].lock()==second);
 weak<Item> left=weak<Item>();weak<Item> right=weak<Item>();left=right=weak<Item>(first);assert(left.lock()==first && right.lock()==first);
 weak<Item>& alias=(stored()=weak<Item>(second));alias.reset();assert(global.expired());
-assign(ref local,ref right)=weak<Item>(second);assert(local.lock()==second && right.lock()==first);
+assign(&local,&right)=weak<Item>(second);assert(local.lock()==second && right.lock()==first);
 first=nullptr;assert(right.expired() && left.expired() && values[0].expired());
 second=nullptr;assert(local.expired() && holder.observer.expired() && fixed[0].expired());print("assigned");}
 )",
@@ -1398,7 +1398,7 @@ struct W<T>{T slot;W(){}W(T value){slot=value;}};
 W<int> global=W<int>();
 class Holder{public:W<int> member;void set(int value){member=W<int>(value);}};
 W<int>& stored(){return global;}
-W<int>& assign(ref W<int> target,const ref W<int> source){return target=source;}
+W<int>& assign(W<int>& target,W<int> const& source){return target=source;}
 void main(){W<int> local=W<int>();local=W<int>(7);assert(local.slot==7);
 global=W<int>(9);assert(global.slot==9);
 Holder holder=Holder();holder.member=W<int>(11);assert(holder.member.slot==11);holder.set(13);assert(holder.member.slot==13);
@@ -1406,7 +1406,7 @@ array<W<int>> values=array<W<int>>();values.push(W<int>());values[0]=W<int>(15);
 W<int> fixed[1];fixed[0]=W<int>(17);assert(fixed[0].slot==17);
 W<int> left=W<int>();W<int> right=W<int>();left=right=W<int>(19);assert(left.slot==19 && right.slot==19);
 W<int>& alias=(stored()=W<int>(21));alias.slot=23;assert(global.slot==23);
-assign(ref local,ref right)=W<int>(25);assert(local.slot==25 && right.slot==19);print("assigned");}
+assign(&local,&right)=W<int>(25);assert(local.slot==25 && right.slot==19);print("assigned");}
 )",
 	    "assigned\n");
 	Ok &= Run("map insertion constructs and overwrite assigns", R"(
@@ -1709,8 +1709,8 @@ values[0]=9;print(first);print(copy[0]);values[0]+=2;print(first);print(values[0
 void main(string[] args){string& first=args[0];args[0]="changed";print(first);}
 )", "changed\n", 0, false, nullptr, 0, nullptr, 0, {"hello"});
 	Ok &= Run("entry argument element writes retain right operand mutations", R"(
-string rewrite(ref string[] values){values[1]="side";return "changed";}
-void main(string[] args){args[0]=rewrite(ref args);print(args[0]);print(args[1]);}
+string rewrite(string[]& values){values[1]="side";return "changed";}
+void main(string[] args){args[0]=rewrite(&args);print(args[0]);print(args[1]);}
 )", "changed\nside\n", 0, false, nullptr, 0, nullptr, 0, {"hello", "world"});
 	Ok &= Run("captured entry argument writes retain right operand mutations", R"(
 void main(string[] args){auto right=[&args]()->string{args[1]="side";return "changed";};
@@ -1722,9 +1722,9 @@ string right(){print("right");return "changed";}void main(string[] args){args[-1
 	Ok &= Run("fixed array field and global element writes preserve borrows", R"(
 int values[1]={7};
 class Holder{public:int fields[1];static int shared[1];void update(){fields[0]+=1;}};
-void main(){Holder holder=Holder();holder.fields[0]=7;Holder.shared[0]=7;
-int& global=values[0];int& field=holder.fields[0];int& shared=Holder.shared[0];
-values[0]=8;holder.fields[0]=9;Holder.shared[0]=10;holder.update();
+void main(){Holder holder=Holder();holder.fields[0]=7;Holder::shared[0]=7;
+int& global=values[0];int& field=holder.fields[0];int& shared=Holder::shared[0];
+values[0]=8;holder.fields[0]=9;Holder::shared[0]=10;holder.update();
 print(global);print(field);print(shared);}
 )", "8\n10\n10\n");
 	Ok &= Run("nested fixed array element writes preserve borrows", R"(
@@ -1753,16 +1753,16 @@ void main(){Holder value=Holder();value.change();}
 array<array<int>> values={{7}};array<array<int>> original=values;
 int replace(){values=array<array<int>>();array<int> row={20};values.push(row);return 2;}
 class C{public:static array<int> values={7};};namespace N{array<int> values={7};}
-int replace_static(){C.values=array<int>();C.values.push(20);return 2;}
-int replace_namespace(){N.values=array<int>();N.values.push(20);return 2;}
+int replace_static(){C::values=array<int>();C::values.push(20);return 2;}
+int replace_namespace(){N::values=array<int>();N::values.push(20);return 2;}
 void main(){print(values[0][0]=replace());print(values[0][0]);print(original[0][0]);
-print(C.values[0]=replace_static());print(C.values[0]);print(N.values[0]=replace_namespace());print(N.values[0]);}
+print(C::values[0]=replace_static());print(C::values[0]);print(N::values[0]=replace_namespace());print(N::values[0]);}
 )", "2\n2\n7\n2\n2\n2\n2\n");
 	Ok &= Run("explicit nested borrows keep original identity across later arguments", R"(
 array<array<int>> values={{7}};array<array<int>> original=values;
 int replace(){values=array<array<int>>();array<int> row={20};values.push(row);return 2;}
-void change(ref int value,int unused){value=42;}
-void main(){change(ref values[0][0],replace());print(original[0][0]);print(values[0][0]);}
+void change(int& value,int unused){value=42;}
+void main(){change(&values[0][0],replace());print(original[0][0]);print(values[0][0]);}
 )", "42\n20\n");
 	Ok &= Run("map element reference retains original identity", R"(
 void main(){map<string,int> current=map<string,int>();current["a"]=10;map<string,int> original=current;int& first=current["a"];
@@ -1780,8 +1780,8 @@ deque<int> replacement=deque<int>();replacement.push_back(20);current=replacemen
 void main(){array<int> values={10};int& first=values[0];values[0]=20;values.push(30);first=42;print(values[0]);}
 )", "42\n");
 	Ok &= Run("reference forwarding normalizes aliases", R"(
-int count(ref int value,int remaining){if(remaining==0){value+=1;return value;}return count(ref value,remaining-1);}
-void main(){for(int n=62;n<=80;n+=1){int value=41;if(count(ref value,n)!=42||value!=42)throw 9;}print(42);}
+int count(int& value,int remaining){if(remaining==0){value+=1;return value;}return count(&value,remaining-1);}
+void main(){for(int n=62;n<=80;n+=1){int value=41;if(count(&value,n)!=42||value!=42)throw 9;}print(42);}
 )", "42\n");
 	Ok &= Run("weak lock observes script destruction", R"(
 weak<Item> observer=weak<Item>();

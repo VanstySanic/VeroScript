@@ -1193,11 +1193,11 @@ array<array<int>> values={{7}};array<array<int>> old=values;
 int replace(){values=array<array<int>>();array<int> row={20};values.push(row);return 2;}
 class C{public:static array<int> values={7};}
 namespace N{array<int> values={7};}
-int replace_static(){C.values=array<int>();C.values.push(20);return 2;}
-int replace_namespace(){N.values=array<int>();N.values.push(20);return 2;}
+int replace_static(){C::values=array<int>();C::values.push(20);return 2;}
+int replace_namespace(){N::values=array<int>();N::values.push(20);return 2;}
 void main(){print(values[0][0]=replace());print(values[0][0]);print(old[0][0]);
- print(C.values[0]=replace_static());print(C.values[0]);
- print(N.values[0]=replace_namespace());print(N.values[0]);}
+ print(C::values[0]=replace_static());print(C::values[0]);
+ print(N::values[0]=replace_namespace());print(N::values[0]);}
 )VS",
 		        "2\n2\n7\n2\n2\n2\n2\n",
 		        "nested and qualified index assignments resolve the current storage path", {}))
@@ -1310,7 +1310,7 @@ interface I{virtual int read(){return state.n;}}
 struct S{public:int n=7;}S state=S();
 class C:I{public:static int value=7;int own(){return state.n;}}
 class Box<T>{public:int read(){return state.n;}T value;Box(T input){value=input;state.n=8;}}
-void main(){C c=C();print(c.read());print(c.own());print(C.value);
+void main(){C c=C();print(c.read());print(c.own());print(C::value);
  Box<int> b=Box<int>(3);print(b.read());}
 )VS",
 		        "7\n7\n7\n8\n", "member and open template bodies see complete global layouts", {}))
@@ -1347,7 +1347,7 @@ void main(){C c=C();print(c.read());print(c.own());print(C.value);
 		if (!DualRun(R"VS(
 interface I{virtual int read()=0;}class C:I{public:int read(){return 7;}}
 class Box<T> where T:I{public:static int n=3;T value;int read(){return value.read();}}
-void main(){Box<C> b=Box<C>();b.value=C();print(b.read());print(Box<C>.n);}
+void main(){Box<C> b=Box<C>();b.value=C();print(b.read());print(Box<C>::n);}
 )VS",
 		        "7\n3\n", "deferred constrained template member and static field definitions", {}))
 		{
@@ -1358,7 +1358,7 @@ void main(){Box<C> b=Box<C>();b.value=C();print(b.read());print(Box<C>.n);}
 class Cell{public:string text="before";string& borrow(){return text;}}
 class D{public:~D(){string& alias=Cell().borrow();print(alias);}}
 string& echo(string& alias){return alias;}
-void main(){D d=D();string word="word";print(echo(ref word));}
+void main(){D d=D();string word="word";print(echo(&word));}
 )VS",
 		        "word\nbefore\n", "destructor aliases do not contaminate other function scopes", {}))
 		{
@@ -1873,7 +1873,7 @@ void main(){D value=D();print(escaped());print(indirect(value));}
 	 int __vs_eval_0_1=77;
 	 print(first()-second()); print(min(first(),second())); print(max(first(),second()));
 	 print(combine(first(),second())); print(generic<int>(first(),second()));
-	 C c=C();print(c.combine(first(),second()));print(C.mix(first(),second()));
+	 C c=C();print(c.combine(first(),second()));print(C::mix(first(),second()));
 	 print(N::combine(first(),second()));
 	 print(first()<second()); print(first()/second()); print(first()<<second());
 	 print(format("{} {}",first(),second())); print(__vs_eval_0_1);
@@ -1891,12 +1891,12 @@ void main(){D value=D();print(escaped());print(indirect(value));}
 	struct Value { public:int n=3; };
 	Value value=Value(); int change_value(){value.n=9;return 1;}
 	int read(Value v,int unused){return v.n;}
-	void bump(ref int x,int amount){x+=amount;}
-	int increment(ref int x){x++;return 2;}
+	void bump(int& x,int amount){x+=amount;}
+	int increment(int& x){x++;return 2;}
 	bool reject(){print("reject");return false;} bool accept(){print("accept");return true;}
 	bool unused(){print("wrong");return true;}
 	void main(){show(text,change()); print(read(value,change_value()));
-	 int x=4; bump(ref x,increment(ref x));print(x);
+	 int x=4; bump(&x,increment(&x));print(x);
 	 print(reject()&&unused());print(accept()||unused());}
 	)VS",
 		        "before\nsuffix\n3\n7\nreject\nfalse\naccept\ntrue\n",
@@ -1916,7 +1916,7 @@ void main(){D value=D();print(escaped());print(indirect(value));}
 	 int exercise(){return callback(replace_namespace_callable());}}
 	struct S {public:int n=3;int bump(int amount){n+=amount;return n;}}
 	void main(){print(item.read(replace()));print(callback(replace_callable()));
-	 print(N.exercise());print(get_callback()(replace_callable()));S s=S();print(s.bump(2));print(s.n);}
+	 print(N::exercise());print(get_callback()(replace_callable()));S s=S();print(s.bump(2));print(s.n);}
 	)VS",
 		        "3\n9\n9\ncallee\n9\n5\n5\n", "method and callable evaluation matches VM binding order", {}))
 		{
@@ -1929,7 +1929,7 @@ void main(){D value=D();print(escaped());print(indirect(value));}
 	struct V {public:int n;V(int input){print("convert");n=input;}}
 	int combine(V a,int b){return a.n-b;}
 	int sum(int a,int... rest){int total=a;for(int x:rest){total+=x;}return total;}
-	void main(){print(C.value);print(combine(first(),second()));print(sum(first(),second(),1));}
+	void main(){print(C::value);print(combine(first(),second()));print(sum(first(),second(),1));}
 	)VS",
 		        "first\nsecond\n5\nfirst\nconvert\nsecond\n5\nfirst\nsecond\n12\n",
 		        "conversions, namespace initializers and variadic calls preserve order", {}))
@@ -1968,9 +1968,9 @@ void main(){D value=D();print(escaped());print(indirect(value));}
 	array<int> values={7};array<int> original=values;
 	int grow(){values.reserve(1000);return 2;}
 	int replace(){values=array<int>();values.push(20);return 2;}
-	void bump(ref int value,int amount){value+=amount;}
-	void main(){bump(ref values[0],grow());print(values[0]);
-	 bump(ref values[0],replace());print(original[0]);print(values[0]);}
+	void bump(int& value,int amount){value+=amount;}
+	void main(){bump(&values[0],grow());print(values[0]);
+	 bump(&values[0],replace());print(original[0]);print(values[0]);}
 	)VS",
 		        "9\n11\n20\n", "indexed references borrow original storage before later arguments", {},
 		        "requires managed storage paths"))
@@ -1979,8 +1979,8 @@ void main(){D value=D();print(escaped());print(indirect(value));}
 		}
 		if (!CoreRuntimeRun(R"VS(
 	array<int> empty=array<int>();int fill(){print("wrong");empty.push(7);return 2;}
-	void bump(ref int value,int amount){value+=amount;}
-	void main(){bump(ref empty[0],fill());}
+	void bump(int& value,int amount){value+=amount;}
+	void main(){bump(&empty[0],fill());}
 	)VS", "", "missing reference target fails before later arguments", {},
 		        "requires managed storage paths", "target does not exist"))
 		{
@@ -1991,7 +1991,7 @@ void main(){D value=D();print(escaped());print(indirect(value));}
 	struct S {public:int n=3;}
 	S value=S();int change(){value.n=9;return 1;}
 	int copied(S self,int ignored){return self.n;}
-	int alias(ref S self,int ignored){return self.n;}
+	int alias(S& self,int ignored){return self.n;}
 	void main(){print(value.copied(change()));value.n=3;print(value.alias(change()));}
 	)VS",
 		        "3\n9\n", "extension receiver respects value and reference parameter modes", {}))
@@ -2001,8 +2001,8 @@ void main(){D value=D();print(escaped());print(indirect(value));}
 
 		if (!CoreRuntimeRun(R"VS(
 	array<int> values=array<int>();int bad(){return -1;}int later(){print("wrong");return 2;}
-	void bump(ref int value,int amount){value+=amount;}
-	void main(){bump(ref values[bad()],later());}
+	void bump(int& value,int amount){value+=amount;}
+	void main(){bump(&values[bad()],later());}
 	)VS",
 		        "", "invalid reference index fails before later argument side effects", {},
 		        "requires managed storage paths", "index"))
@@ -2047,7 +2047,7 @@ void main()
     auto direct=N::Inner::make;
     assert(direct==N::Inner::make);
     auto echo=N::echo;N::Payload payload=N::Payload();assert(echo(payload).value==12);
-    fn()->int typed=N.Inner.make;
+    fn()->int typed=N::Inner::make;
     auto global=[callback=::N::Inner::make]()->int{return callback();};
     print(direct());print(typed());print(global());
     auto generic=[value=N::Inner::identity<int>(8)]()->int{return value;};
@@ -2059,9 +2059,9 @@ void main()
     };
     int value=40;reference(&value);print(value);
     auto read=N::read;assert(read(&value)==42);
-    fn(ref int)->void typed_reference=[callback=N::bump](int& input)->void{callback(&input);};
+    fn(int&)->void typed_reference=[callback=N::bump](int& input)->void{callback(&input);};
     typed_reference(&value);assert(value==44);
-    fn(const ref int)->int contextual=fn(input)=>input;assert(contextual(&value)==44);
+    fn(const int&)->int contextual=fn(input)=>input;assert(contextual(&value)==44);
     {Receiver N=Receiver();auto field=[callback=N.make]()->int{return callback();};print(field());}
     Owner owner=Owner();auto field=owner.get();print(field());
     auto bare=[callback=make]()->int{return callback();};print(bare());
@@ -2133,7 +2133,7 @@ void main()
 {
     Owner owner=Owner();Plain plain=Plain();
     print(owner.get());auto callback=owner.get_callback();print(callback());
-    print(plain.get());print(value);print(E.value);
+    print(plain.get());print(value);print(E::value);
     {int value=13;print(value);}
     Generic<int> generic=Generic<int>(31);print(generic.get());
 }
@@ -2343,7 +2343,7 @@ void flip(bool& value){value=!value;}
 void main(){
     array<bool> shared=flags;
     print(flags[0]);print(equal(flags[0],clear_first()));
-    flip(ref flags[1]);print(shared[1]);
+    flip(&flags[1]);print(shared[1]);
     flags.reserve(16);flags.push(false);print(flags[len(flags)-1]);flags.remove_at(len(flags)-1);
     std::algorithm::reverse(flags);print(flags[0]);print(flags[2]);
     print(flags.remove(true));print(len(flags));
@@ -2601,7 +2601,7 @@ void main()
     values[unsignedIndex] = values[smallIndex] + 1;
     assert(values[index] == 10 && values[unsignedIndex] == 5, "wide indexing failed");
     int total = 0;
-    for (ref int value : values) { value += 1; total += value; }
+    for (int& value : values) { value += 1; total += value; }
     assert(total == 17, "wide foreach failed");
     values.remove_at(0i64);
     int narrowed = len(values);
@@ -3050,9 +3050,9 @@ int main()
 	        "void main() {\n"
 	        "    print(read());\n"
 	        "    print(getter());\n"
-	        "    print(GlobalState.record.value);\n"
-	        "    print(GlobalState.maybe.value.value);\n"
-	        "    GlobalState.record.value = 9;\n"
+	        "    print(GlobalState::record.value);\n"
+	        "    print(GlobalState::maybe.value.value);\n"
+	        "    GlobalState::record.value = 9;\n"
 	        "    print(getter());\n"
 	        "}\n",
 	        "7\n7\n7\n7\n9\n",
@@ -3162,7 +3162,7 @@ int main()
 	        "void main() {\n"
 	        "    int64 i = 9223372036854775807i64;\n"
 	        "    uint64 u = 18446744073709551615u64;\n"
-	        "    Color c = Color.Green;\n"
+	        "    Color c = Color::Green;\n"
 	        "    print(i); print(u); print(c);\n"
 	        "    print(40i64 + 2i64); print(to_int64(42)); print(to_uint64(42U));\n"
 	        "    switch (i) { case 9223372036854775807i64: print(7); }\n"
@@ -3247,13 +3247,13 @@ int main()
 	        "enum class Color { Red = 1, Green = 2 }\n"
 	        "void main() {\n"
 	        "    map<Color,int> scores = map<Color,int>();\n"
-	        "    scores[Color.Red] = 10;\n"
-	        "    scores[Color.Green] = 20;\n"
-	        "    print(scores[Color.Red]); print(scores.has(Color.Green));\n"
+	        "    scores[Color::Red] = 10;\n"
+	        "    scores[Color::Green] = 20;\n"
+	        "    print(scores[Color::Red]); print(scores.has(Color::Green));\n"
 	        "    set<Color> selected = set<Color>();\n"
-	        "    selected.add(Color.Red); print(selected.has(Color.Red));\n"
+	        "    selected.add(Color::Red); print(selected.has(Color::Red));\n"
 	        "    ordered_map<Color,int> ordered = ordered_map<Color,int>();\n"
-	        "    ordered[Color.Green] = 21; ordered[Color.Red] = 11;\n"
+	        "    ordered[Color::Green] = 21; ordered[Color::Red] = 11;\n"
 	        "    print(ordered.keys()[0]); print(ordered.values()[1]);\n"
 	        "}\n",
 	        "10\ntrue\ntrue\nColor(2)\n11\n",
@@ -3365,12 +3365,12 @@ int main()
 	        "enum class Big : int64 { Small = 1, Huge = 9223372036854775807i64 }\n"
 	        "enum Wide : int64 { WideHuge = 9223372036854775807i64 }\n"
 	        "void main() {\n"
-	        "    Big value = Big.Huge;\n"
+	        "    Big value = Big::Huge;\n"
 	        "    print(value);\n"
 	        "    print(WideHuge);\n"
 	        "    switch (value) {\n"
-	        "        case Big.Small: print(1); break;\n"
-	        "        case Big.Huge: print(2); break;\n"
+	        "        case Big::Small: print(1); break;\n"
+	        "        case Big::Huge: print(2); break;\n"
 	        "    }\n"
 	        "}\n",
 	        "Big(9223372036854775807)\n9223372036854775807\n2\n",
@@ -3650,9 +3650,9 @@ int main()
 	if (!DualRun(
 	        "enum Color { Red, Green = 2, Blue }\n"
 	        "void main() {\n"
-	        "    Color c = Color.Green;\n"
+	        "    Color c = Color::Green;\n"
 	        "    switch (c) {\n"
-	        "        case Color.Red:\n"
+	        "        case Color::Red:\n"
 	        "            print(1);\n"
 	        "        case Green:\n"
 	        "            print(2);\n"
@@ -3670,11 +3670,11 @@ int main()
 	if (!DualRun(
 	        "enum class Color { Red, Green = 2, Blue }\n"
 	        "void main() {\n"
-	        "    Color c = Color.Green;\n"
+	        "    Color c = Color::Green;\n"
 	        "    switch (c) {\n"
-	        "        case Color.Red:\n"
+	        "        case Color::Red:\n"
 	        "            print(1);\n"
-	        "        case Color.Green:\n"
+	        "        case Color::Green:\n"
 	        "            print(2);\n"
 	        "        default:\n"
 	        "            print(0);\n"
@@ -3810,10 +3810,10 @@ int main()
 	}
 
 	if (!DualRun(
-	        "void bump(ref int x) { x = x + 1; }\n"
+	        "void bump(int& x) { x = x + 1; }\n"
 	        "void main() {\n"
 	        "    int n = 5;\n"
-	        "    bump(ref n);\n"
+	        "    bump(&n);\n"
 	        "    print(n);\n"
 	        "}\n",
 	        "6\n",
@@ -3825,10 +3825,10 @@ int main()
 
 	if (!CoreRuntimeRun(
 	        "T identity<T>(T value) { return value; }\n"
-	        "void bump_index(ref int value) { value++; }\n"
+	        "void bump_index(int& value) { value++; }\n"
 	        "void main() {\n"
 	        "    array<int> values = {4};\n"
-	        "    bump_index(ref values[identity<int>(0)]);\n"
+	        "    bump_index(&values[identity<int>(0)]);\n"
 	        "    print(values[0]);\n"
 	        "}\n",
 	        "5\n",
@@ -3965,7 +3965,7 @@ int main()
 	        "shared<T> forward_same_shared<T>(handle<T> owner) { return keep_shared<T>(owner); }\n"
 	        "bool same_shared<T>(shared<T> first, handle<T> second) { return first == second; }\n"
 	        "int count_shared<T>(shared<T>... owners) { return len(owners); }\n"
-	        "void clear_shared<T>(ref handle<T> owner) { owner = nullptr; }\n"
+	        "void clear_shared<T>(handle<T>& owner) { owner = nullptr; }\n"
 	        "int read_shared<T>(shared<T> owner, int extra = 0) { return to_int(owner.value) + extra; }\n"
 	        "int sum_shared<T>(shared<T>... owners) { int total = 0; "
 	        "for (shared<T> owner : owners) { total += to_int(owner.value); } return total; }\n"
@@ -4807,7 +4807,7 @@ void main() {
 
 	if (!DualRun(
 	        "struct Counter { int value = 1; };\n"
-	        "int route(ref Counter self) { return 11; }\n"
+	        "int route(Counter& self) { return 11; }\n"
 	        "int route(Counter self) { return 22; }\n"
 	        "Counter make_counter() { return Counter(); }\n"
 	        "T choose<T>(T self, T other) { return other; }\n"
@@ -5012,14 +5012,14 @@ void main() {
 		        "class WorkerState { public: static int value = 11; };\n"
 		        "export void mutate_isolated_state(channel<int> output) {\n"
 		        "    worker_global = 99;\n"
-		        "    WorkerState.value = 101;\n"
-		        "    output.send(worker_global + WorkerState.value);\n"
+		        "    WorkerState::value = 101;\n"
+		        "    output.send(worker_global + WorkerState::value);\n"
 		        "}\n"
 		        "void main() {\n"
 		        "    task<int> work = std::concurrent::spawn_task<int>(\"mutate_isolated_state\");\n"
 		        "    print(work.await());\n"
 		        "    print(worker_global);\n"
-		        "    print(WorkerState.value);\n"
+		        "    print(WorkerState::value);\n"
 		        "}\n",
 		        "200\n7\n11\n",
 		        "W7 worker global and static isolation",
@@ -5420,17 +5420,17 @@ void main() {
 	        "    static int Count = 0;\n"
 	        "    static const int Max = 100;\n"
 	        "    static int Next() {\n"
-	        "        Counter.Count = Counter.Count + 1;\n"
-	        "        return Counter.Count;\n"
+	        "        Counter::Count = Counter::Count + 1;\n"
+	        "        return Counter::Count;\n"
 	        "    }\n"
 	        "}\n"
 	        "void main() {\n"
-	        "    print(Counter.Max);\n"
-	        "    print(Counter.Next());\n"
-	        "    print(Counter.Count);\n"
+	        "    print(Counter::Max);\n"
+	        "    print(Counter::Next());\n"
+	        "    print(Counter::Count);\n"
 	        "    Counter c = Counter();\n"
 	        "    print(c.Next());\n"
-	        "    print(Counter.Count);\n"
+	        "    print(Counter::Count);\n"
 	        "}\n",
 	        "100\n1\n1\n2\n2\n",
 	        "static class field and method",
@@ -5445,7 +5445,7 @@ void main() {
 	        "    static int Square(int x) { return x * x; }\n"
 	        "}\n"
 	        "void main() {\n"
-	        "    print(MathUtil.Square(9));\n"
+	        "    print(MathUtil::Square(9));\n"
 	        "}\n",
 	        "81\n",
 	        "static struct method",
@@ -5471,9 +5471,9 @@ void main() {
 	        "    a.Count = a.Count + 1;\n"
 	        "    print(a.Count);\n"
 	        "    print(s.Count);\n"
-	        "    Box<int>.Count = 9;\n"
+	        "    Box<int>::Count = 9;\n"
 	        "    print(a.Count);\n"
-	        "    print(Box<string>.Count);\n"
+	        "    print(Box<string>::Count);\n"
 	        "}\n",
 	        "1\n0\n2\n0\n9\n0\n",
 	        "generic per-instantiation static storage",
@@ -5490,10 +5490,10 @@ void main() {
 	        "    class Box {\n"
 	        "        public:\n"
 	        "        static int Value = 9;\n"
-	        "        static int Get() { return Ns.Box.Value; }\n"
+	        "        static int Get() { return Ns::Box::Value; }\n"
 	        "    }\n"
 	        "}\n"
-	        "void main() { print(Ns.Box.Get()); }\n",
+	        "void main() { print(Ns::Box::Get()); }\n",
 	        "9\n",
 	        "namespaced static member receiver",
 	        {"vs_Ns__dot__Box::Value", "vs_Ns__dot__Box::Get("}))
@@ -5511,14 +5511,14 @@ void main() {
 	        "    }\n"
 	        "}\n"
 	        "void main() {\n"
-	        "    Ns.Box<int> a = Ns.Box<int>();\n"
+	        "    Ns::Box<int> a = Ns::Box<int>();\n"
 	        "    a.Count = 1;\n"
 	        "    print(a.Count);\n"
-	        "    Ns.Box<string> s = Ns.Box<string>();\n"
+	        "    Ns::Box<string> s = Ns::Box<string>();\n"
 	        "    print(s.Count);\n"
-	        "    Ns.Box<int>.Count = 9;\n"
+	        "    Ns::Box<int>::Count = 9;\n"
 	        "    print(a.Count);\n"
-	        "    print(Ns.Box<string>.Count);\n"
+	        "    print(Ns::Box<string>::Count);\n"
 	        "}\n",
 	        "1\n0\n9\n0\n",
 	        "namespaced generic per-instantiation static",
@@ -5782,7 +5782,7 @@ void main() {
 	        "    set<uint32> s = set<uint32>(); s.add(key);\n"
 	        "    ordered_map<uint32,int32> o = ordered_map<uint32,int32>();\n"
 	        "    o[key] = 10;\n"
-	        "    print(m[key]); print(s.has(key)); print(o[key]); print(Flags.All);\n"
+	        "    print(m[key]); print(s.has(key)); print(o[key]); print(Flags::All);\n"
 	        "}\n",
 	        "9\ntrue\n10\nFlags(4294967295)\n",
 	        "int32 uint32 aliases and enum ABI",
@@ -5984,7 +5984,7 @@ void main() {
 	        "void choose(int value, int suffix = 2) { print(value + suffix); }\n"
 	        "void widen(int64 value, int suffix = 1) { print(value + suffix); }\n"
 	        "void widen(double value, int suffix = 2) { print(value + suffix); }\n"
-	        "void select(ref int value, int suffix = 1) { value += suffix; print(value); }\n"
+	        "void select(int& value, int suffix = 1) { value += suffix; print(value); }\n"
 	        "void select(double value, int suffix = 2) { print(value + suffix); }\n"
 	        "void main() {\n"
 	        "    choose(5); choose(\"x\");\n"
@@ -6022,10 +6022,10 @@ void main() {
 	        "namespace Visible {\n"
 	        "    int inspect(Counter self) { return self.value; }\n"
 	        "    double adjust(Counter self, double amount = 2.0) { return self.value + amount; }\n"
-	        "    int add_to(Counter self, ref int amount) { amount += self.value; return amount; }\n"
-	        "    int route(ref Counter self) { return 1; }\n"
+	        "    int add_to(Counter self, int& amount) { amount += self.value; return amount; }\n"
+	        "    int route(Counter& self) { return 1; }\n"
 	        "    int route(Counter self) { return 2; }\n"
-	        "    int enum_route(ref Token self) { return 33; }\n"
+	        "    int enum_route(Token& self) { return 33; }\n"
 	        "    int enum_route(Token self) { return 44; }\n"
 	        "    T echo<T>(T value) { return value; }\n"
 	        "    T get<T>(Counter self, T value) { return value + self.value; }\n"
@@ -6046,7 +6046,7 @@ void main() {
 	        "    print(fixed.route());\n"
 	        "    print(echo<int>(8));\n"
 	        "    print(counter.get<int>(4));\n"
-	        "    print(Separate.get<int>(12));\n"
+	        "    print(Separate::get<int>(12));\n"
 	        "    print(choose(9));\n"
 	        "}\n",
 	        "7\n8.5\n8\n44\n2\n8\n11\n12\n10\n",

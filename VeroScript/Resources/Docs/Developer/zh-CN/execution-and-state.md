@@ -100,4 +100,4 @@ VM 完整支持语义。Mixed／asmjit 对不支持的 variant 指令安全回�
 
 [开发文档](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/zh-CN/index.md)
 
-语言: [en-US](../en-US/execution-and-state.md) · [fr-FR](../fr-FR/execution-and-state.md) · [ja-JP](../ja-JP/execution-and-state.md) · [ko-KR](../ko-KR/execution-and-state.md) · [zh-CN](execution-and-state.md) · [zh-TW](../zh-TW/execution-and-state.md)
+语言: [en-US](../en-US/execution-and-state.md) · [de-DE](../de-DE/execution-and-state.md) · [es-ES](../es-ES/execution-and-state.md) · [fr-FR](../fr-FR/execution-and-state.md) · [it-IT](../it-IT/execution-and-state.md) · [ja-JP](../ja-JP/execution-and-state.md) · [ko-KR](../ko-KR/execution-and-state.md) · [pt-BR](../pt-BR/execution-and-state.md) · [ru-RU](../ru-RU/execution-and-state.md) · [zh-CN](execution-and-state.md) · [zh-TW](../zh-TW/execution-and-state.md)

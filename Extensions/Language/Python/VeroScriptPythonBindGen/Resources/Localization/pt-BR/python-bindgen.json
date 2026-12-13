@@ -1,0 +1,9 @@
+{
+  "python_tools.missing_annotation": "uma anotação de tipo é obrigatória para {0}",
+  "python_tools.unsupported_type": "anotação de tipo Python não suportada: {0}",
+  "python_tools.unsupported_parameter": "forma de parâmetro Python não suportada: {0}",
+  "python_tools.unsupported_decorator": "decorador Python não suportado: {0}",
+  "python_tools.unsupported_inheritance": "herança Python não suportada: {0}",
+  "python_tools.enum_value_required": "o membro de enum {0} deve ter um valor inteiro avaliável estaticamente",
+  "python_tools.catalog_validation_failed": "falha na validação do catálogo de vinculação gerado: {0}"
+}

@@ -2,7 +2,7 @@
 
 <!-- locale-navigation -->
 
-[English](../../../README.md) · **Français** · [日本語](README.ja-JP.md) · [한국어](README.ko-KR.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
+[English](../../../README.md) · [Deutsch](README.de-DE.md) · [Español](README.es-ES.md) · **Français** · [Italiano](README.it-IT.md) · [日本語](README.ja-JP.md) · [한국어](README.ko-KR.md) · [Português](README.pt-BR.md) · [Русский](README.ru-RU.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
 VeroScript est un langage de script embarquable et multiplateforme. Il fournit un compilateur, une bibliothèque standard, une machine virtuelle indépendante pour le bytecode, un JIT natif facultatif et des outils en ligne de commande. Il propose une API d’intégration C++, une ABI de processus C11, des SDK Python, C# et Java pour ordinateur, des intégrations multilingues de bureau et mobiles ainsi qu’un SDK WebAssembly.
 
@@ -16,7 +16,7 @@ VeroScript est encore en début de développement. De nouvelles versions peuvent
 
 1. Consultez les [téléchargements du runtime](https://github.com/VanstySanic/VeroScript/releases) pour votre système d’exploitation et votre architecture de processeur. Si aucun paquet adapté n’est proposé, consultez le [guide de compilation à partir des sources](../../../VeroScriptInstaller/Resources/Docs/Developer/fr-FR/build-and-bundle.md).
 2. [Installez ou extrayez le runtime](../../../VeroScriptInstaller/Resources/Docs/User/fr-FR/index.md), puis assurez-vous que `veroscript` est accessible via `PATH`.
-3. [Exécutez votre premier script](../Tutorials/fr-FR/getting-started/01-first-script.md) et vérifiez que le terminal affiche `hello, VeroScript`.
+3. [Exécutez votre premier script](../Tutorials/fr-FR/getting-started/01-first-script.md) et vérifiez que le terminal affiche `Hello, World!`.
 
 ## Plateformes
 
@@ -31,7 +31,7 @@ La disponibilité et le niveau de validation varient selon le produit et la vers
 
 ## Documentation
 
-[Vue d’ensemble](../Overview/fr-FR/index.md) · [Guide utilisateur](../User/fr-FR/index.md) · [Tutoriels](../Tutorials/fr-FR/index.md) · [Exemples](../../../VeroScript/Resources/Scripts/examples/README.md) · [Guide de développement](../Developer/fr-FR/index.md) · [Index de la documentation](../README.md) · [Notes de version](../Releases/fr-FR/index.md) · [VeroScript 0.6.1](../Releases/fr-FR/0.6.1.md)
+[Vue d’ensemble](../Overview/fr-FR/index.md) · [Guide utilisateur](../User/fr-FR/index.md) · [Tutoriels](../Tutorials/fr-FR/index.md) · [Exemples](../../../VeroScript/Resources/Scripts/examples/README.md) · [Guide de développement](../Developer/fr-FR/index.md) · [Index de la documentation](../README.md) · [Notes de version](../Releases/fr-FR/index.md) · [VeroScript 0.7.1](../Releases/fr-FR/0.7.1.md)
 
 ## Dépôt
 

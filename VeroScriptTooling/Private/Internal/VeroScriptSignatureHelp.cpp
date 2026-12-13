@@ -541,6 +541,12 @@ namespace VeroScript::Tooling::Detail
 			for (std::size_t Index = 0; Index < Tokens.size(); ++Index)
 			{
 				const FToken& Token = Tokens[Index];
+				if (Depth == 0 && BracketDepth == 0 && Open != Tokens.size() && Close != Tokens.size()
+					&& ((Token.Kind == ETokenKind::Keyword && Token.Lexeme == "where")
+						|| (Token.Kind == ETokenKind::Identifier && Token.Lexeme == "requires")))
+				{
+					break;
+				}
 				if (Token.Kind != ETokenKind::Symbol)
 				{
 					continue;
@@ -1368,7 +1374,7 @@ namespace VeroScript::Tooling::Detail
 					continue;
 				}
 				std::size_t TypeEnd = Index - 1;
-				while (TypeEnd > 0 && Tokens[TypeEnd].Kind == ETokenKind::Keyword && (Tokens[TypeEnd].Lexeme == "ref" || Tokens[TypeEnd].Lexeme == "const"))
+				while (TypeEnd > 0 && Tokens[TypeEnd].Kind == ETokenKind::Keyword && Tokens[TypeEnd].Lexeme == "const")
 				{
 					--TypeEnd;
 				}
@@ -2176,7 +2182,8 @@ namespace VeroScript::Tooling::Detail
 					{
 						--ColonProbe;
 					}
-					if (ColonProbe > 0 && Source[ColonProbe - 1] == ':')
+					if (ColonProbe > 0 && Source[ColonProbe - 1] == ':'
+					    && !(ColonProbe >= 2 && Source[ColonProbe - 2] == ':'))
 					{
 						return true;
 					}
@@ -2207,6 +2214,11 @@ namespace VeroScript::Tooling::Detail
 						{
 							if (Previous == ':')
 							{
+								if (Probe > 0 && Source[Probe - 1] == ':')
+								{
+									--Probe;
+									continue;
+								}
 								return true;
 							}
 							if (Previous == ';' || Previous == '{' || Previous == '}')

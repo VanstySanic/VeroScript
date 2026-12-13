@@ -8,7 +8,7 @@ See [Network: Source ownership — Build and native module registration](../../.
 
 When execution is permitted, run native data, static/dynamic registration, source-module and binary-library consumers separately. VEROSCRIPT_JSON_SCHEMA_CORPUS selects the pinned JSON Schema Test Suite, including format assertions; unknown-format cases use annotation mode. VEROSCRIPT_JSON_NORMALIZATION_CORPUS selects Unicode 17 NormalizationTest.txt; VEROSCRIPT_JSON_CORPUS selects JSONTestSuite. Fetch only through the explicit Resources/Tools/Tests helpers; normal builds do not download corpora. Record actual corpus/source/toolchain identities and real results. Old pass counts do not certify current code, JIT/AOT, hosts, mobile or browser targets.
 
-Maintain six json.json catalogs, stable IDs/argument counts and installed share/VeroScriptJson/Resources/Localization. The json staging profile replaces the destination profile rather than cumulatively overlaying it. Generate Unicode tables with Resources/Tools/Unicode/generate_schema_unicode.py from pinned inputs; no Python runtime becomes a product dependency. Preserve original notices and exact source inventories.
+Maintain all registered json.json catalogs, stable IDs/argument counts and installed share/VeroScriptJson/Resources/Localization. The json staging profile replaces the destination profile rather than cumulatively overlaying it. Generate Unicode tables with Resources/Tools/Unicode/generate_schema_unicode.py from pinned inputs; no Python runtime becomes a product dependency. Preserve original notices and exact source inventories.
 
 ```sh
 cmake -S Modules/Network/VeroScriptJson -B build/json -DCMAKE_BUILD_TYPE=Release

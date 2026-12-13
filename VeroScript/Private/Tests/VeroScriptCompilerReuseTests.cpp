@@ -207,8 +207,8 @@ namespace
 		    "namespace N { enum Large : int64 { Big = 5000000000L }; }"
 		    "using Alias = N::Large;"
 		    "struct Item { int value=7; int Read(); };"
-		    "void Set(ref Item item){item.value=42;}"
-		    "int Item::Read(){ Set(ref this); int k=1; int data[2]={k, this.value}; return data[0]+data[1]; }"
+		    "void Set(Item& item){item.value=42;}"
+		    "int Item::Read(){ Set(&this); int k=1; int data[2]={k, this.value}; return data[0]+data[1]; }"
 		    "void main(){ Item item=Item(); print(item.Read()); print(item.value); print(Alias::Big); }",
 		    "receiver-context.vs");
 		if (!Result.bSuccess)
@@ -474,13 +474,13 @@ namespace
 	{
 		const char* Sources[] = {
 		    "namespace Alpha { struct S { int value; }; }"
-		    "int main(){Alpha.S s=Alpha.S();return s.value;}",
+		    "int main(){Alpha::S s=Alpha::S();return s.value;}",
 		    "struct Box<T>{T value;}; int main(){Box<int> b=Box<int>();b.value=42;return b.value;}",
 		    "int answer=42; int main(){return answer;}",
 		    "int broken=missing_global; int main(){return broken;}",
 		    "int answer=7; int main(){return answer;}",
 		    "class Counter{public: static int initial=5; int value=1;"
-		    "int get(){return value+Counter.initial;}} int main(){Counter c=Counter();return c.get();}",
+		    "int get(){return value+Counter::initial;}} int main(){Counter c=Counter();return c.get();}",
 		    "int main(){try{throw 1;}catch(int x){return x;}return 0;}",
 		    "int main(){goto absent;return 0;}",
 		    "fn()->int saved=[]()->int=>41; int main(){return saved();}",
@@ -532,7 +532,7 @@ namespace
 		auto Valid = Parse(
 		    "struct Box<T>{static int seed=2;T value;};"
 		    "fn(int)->int make(int offset){return [offset](int value)->int=>value+offset;}"
-		    "int main(){Box<int> box=Box<int>();box.value=40;return make(Box<int>.seed)(box.value);}",
+		    "int main(){Box<int> box=Box<int>();box.value=40;return make(Box<int>::seed)(box.value);}",
 		    "fresh-after-failure.vs");
 		if (!Invalid || !Valid)
 		{
@@ -2067,6 +2067,320 @@ namespace
 		std::filesystem::remove_all(Dir, Ec);
 		return true;
 	}
+
+	bool TestInc01SymbolProofAndTransitiveDependencies()
+	{
+		const auto RunPair = [](const std::string& A, const std::string& B, int ExpectedA, int ExpectedB,
+		                         bool bExpectEditFail, const char* Label) -> bool
+		{
+			FCompileOptions Opt = VeroScript::Test::MakeCompileOptions();
+			Opt.ReuseSession = std::make_shared<FCompileReuseSession>();
+			const std::string File = "inc01.vs";
+			const auto Seed = VeroScriptCompile::CompileSource(A, File, Opt);
+			if (!Expect(Seed.bSuccess && Seed.Module != nullptr, Label)) return false;
+			{
+				std::ostringstream Out;
+				VeroScriptVm Vm(Out);
+				VeroScript::Test::Configure(Vm);
+				if (!Expect(Vm.Execute(*Seed.Module, ERunMode::Script) && Vm.GetProcessExitCode() == ExpectedA, Label))
+					return false;
+			}
+			const auto Warm = VeroScriptCompile::CompileSource(B, File, Opt);
+			FCompileOptions ColdOpt = VeroScript::Test::MakeCompileOptions();
+			const auto Cold = VeroScriptCompile::CompileSource(B, File, ColdOpt);
+			if (bExpectEditFail)
+			{
+				return Expect(!Warm.bSuccess && !Cold.bSuccess, Label);
+			}
+			if (!Expect(Warm.bSuccess && Cold.bSuccess && Warm.Module && Cold.Module, Label)) return false;
+			std::vector<std::uint8_t> WarmBytes, ColdBytes;
+			std::string Err;
+			if (!Expect(VeroScriptBytecodeIO::SerializeBytecode(*Warm.Module, 0, WarmBytes, Err) &&
+			        VeroScriptBytecodeIO::SerializeBytecode(*Cold.Module, 0, ColdBytes, Err) &&
+			        WarmBytes == ColdBytes, Label))
+				return false;
+			std::ostringstream Out;
+			VeroScriptVm Vm(Out);
+			VeroScript::Test::Configure(Vm);
+			return Expect(Vm.Execute(*Warm.Module, ERunMode::Script) && Vm.GetProcessExitCode() == ExpectedB, Label);
+		};
+
+		if (!RunPair(
+		        "namespace A{int Call(){return 1;}} namespace B{int Call(){return 2;}}\nusing namespace A;\nint Read(){return Call();} int main(){return Read();}",
+		        "namespace A{int Call(){return 1;}} namespace B{int Call(){return 2;}}\nusing namespace B;\nint Read(){return Call();} int main(){return Read();}",
+		        1, 2, false, "INC-01 using namespace switch"))
+			return false;
+		if (!RunPair(
+		        "struct N{int operator+(float x){return 3;}};\nint Read(N a){return a+1;} int main(){return Read(N());}",
+		        "struct N{int operator+(float x){return 3;} int operator+(int x){return 7;}};\nint Read(N a){return a+1;} int main(){return Read(N());}",
+		        3, 7, false, "INC-01 better operator overload"))
+			return false;
+		if (!RunPair(
+		        "constexpr int B(){return 1;} constexpr int A(){return B();}\nint Read(){constexpr int v=A();return v;} int main(){return Read();}",
+		        "constexpr int B(){return 2;} constexpr int A(){return B();}\nint Read(){constexpr int v=A();return v;} int main(){return Read();}",
+		        1, 2, false, "INC-01 transitive constexpr callee"))
+			return false;
+		if (!RunPair(
+		        "int F(      int a) {a=4;return a;}\nint main(){return F(2);}",
+		        "int F(const int a) {a=4;return a;}\nint main(){return F(2);}",
+		        4, 0, true, "INC-01 const parameter invalidation"))
+			return false;
+		if (!RunPair(
+		        "class A{public:int Get(){return 3;}};class B{public:int Get(){return 7;}};class C:public A{};\nint Call(C x){return x.Get();} int main(){return Call(C());}",
+		        "class A{public:int Get(){return 3;}};class B{public:int Get(){return 7;}};class C:public B{};\nint Call(C x){return x.Get();} int main(){return Call(C());}",
+		        3, 7, false, "INC-01 base swap"))
+			return false;
+		if (!RunPair(
+		        "class Item{public:int Value=1;};\nint Read(Item x){return x.Value;} int main(){return Read(Item());}",
+		        "class Item{private:int Value=1;};\nint Read(Item x){return x.Value;} int main(){return Read(Item());}",
+		        1, 0, true, "INC-01 field visibility change"))
+			return false;
+		return true;
+	}
+
+	bool TestInc02DiskCacheLocalStaticConstexprAndV1Invalidation()
+	{
+		const auto Dir = std::filesystem::temp_directory_path() /
+		    ("vero-inc02-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+		const auto CacheDir = Dir / "cache";
+		std::error_code Ec;
+		std::filesystem::create_directories(CacheDir, Ec);
+		const auto ScriptPath = Dir / "static.vs";
+		{
+			std::ofstream Out(ScriptPath, std::ios::binary);
+			Out << "int Read(){static constexpr int x=2;return x;}\nint main(){return Read()+1;}\n";
+		}
+		const std::string ScriptUtf8 = PathUtil::ToUtf8(ScriptPath);
+		const std::string CacheUtf8 = PathUtil::ToUtf8(CacheDir);
+
+		// 1. Write to disk cache.
+		FCompileOptions Opt = VeroScript::Test::MakeCompileOptions();
+		Opt.IncrementalCacheDirectory = CacheUtf8;
+		const auto First = VeroScriptCompile::CompileFile(ScriptUtf8, Opt);
+		if (!Expect(First.bSuccess && First.Module && First.ReuseStatistics.DiskCacheWrites > 0,
+		        "INC-02 first compile writes local static constexpr to disk cache"))
+		{
+			std::filesystem::remove_all(Dir, Ec);
+			return false;
+		}
+		// 2. Fresh compile without shared ReuseSession hits disk cache, serializes cleanly, and executes VM:3.
+		const auto Second = VeroScriptCompile::CompileFile(ScriptUtf8, Opt);
+		FCompileOptions ColdOpt = VeroScript::Test::MakeCompileOptions();
+		const auto Cold = VeroScriptCompile::CompileFile(ScriptUtf8, ColdOpt);
+		std::vector<std::uint8_t> WarmBytes, ColdBytes;
+		std::string Err;
+		if (!Expect(Second.bSuccess && Second.Module && Cold.bSuccess && Cold.Module &&
+		        Second.ReuseStatistics.DiskCacheHits > 0 && Second.ReuseStatistics.ReusedFunctions >= 2 &&
+		        VeroScriptBytecodeIO::SerializeBytecode(*Second.Module, 0, WarmBytes, Err) &&
+		        VeroScriptBytecodeIO::SerializeBytecode(*Cold.Module, 0, ColdBytes, Err) &&
+		        WarmBytes == ColdBytes,
+		        "INC-02 disk cache hit restores ConstantValue and serializes identically to cold"))
+		{
+			std::filesystem::remove_all(Dir, Ec);
+			return false;
+		}
+		{
+			std::ostringstream Out;
+			VeroScriptVm Vm(Out);
+			VeroScript::Test::Configure(Vm);
+			if (!Expect(Vm.Execute(*Second.Module, ERunMode::Script) && Vm.GetProcessExitCode() == 3,
+			        "INC-02 replayed local static constexpr executes to 3"))
+			{
+				std::filesystem::remove_all(Dir, Ec);
+				return false;
+			}
+		}
+		// 3. Legacy FormatVersion 1 shard is auto-invalidated and rewritten cleanly as v2.
+		const auto ShardPath = CacheDir / DiskIncrementalCache::MakeModuleCacheFileName(ScriptUtf8);
+		{
+			std::ofstream Out(ShardPath, std::ios::binary | std::ios::trunc);
+			const std::uint8_t V1Header[16] = {'V', 'S', 'I', 'C', 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+			Out.write(reinterpret_cast<const char*>(V1Header), sizeof(V1Header));
+		}
+		const auto AfterV1 = VeroScriptCompile::CompileFile(ScriptUtf8, Opt);
+		if (!Expect(AfterV1.bSuccess && AfterV1.ReuseStatistics.DiskCacheInvalidations > 0 &&
+		        AfterV1.ReuseStatistics.DiskCacheWrites > 0,
+		        "INC-02 legacy v1 shard auto-invalidates and rewrites as v2"))
+		{
+			std::filesystem::remove_all(Dir, Ec);
+			return false;
+		}
+		std::filesystem::remove_all(Dir, Ec);
+		return true;
+	}
+
+	bool TestInc03OwnedFileLabelAndShiftedFragmentReuse()
+	{
+		// 1. Owned FileLabel lifetime check: destroy temporary label/source/result before second compile.
+		auto Session = std::make_shared<FCompileReuseSession>();
+		{
+			auto TempLabel = std::make_unique<std::string>("ephemeral-label-inc03.vs");
+			auto TempSrc = std::make_unique<std::string>(
+			    "int Helper(int x) { auto f = [x](int y) -> int => x + y; return f(2); }\n"
+			    "int main() { return Helper(3); }\n");
+			FCompileOptions Opt = VeroScript::Test::MakeCompileOptions();
+			Opt.ReuseSession = Session;
+			const auto Seed = VeroScriptCompile::CompileSource(*TempSrc, *TempLabel, Opt);
+			if (!Expect(Seed.bSuccess, "INC-03 lifecycle seed compile succeeds")) return false;
+			TempLabel->assign(64, 'X');
+			TempSrc->assign(64, 'Y');
+		}
+		{
+			const std::string ShiftedSrc =
+			    "\n"
+			    "int Helper(int x) { auto f = [x](int y) -> int => x + y; return f(2); }\n"
+			    "int main() { return Helper(3); }\n";
+			FCompileOptions Opt = VeroScript::Test::MakeCompileOptions();
+			Opt.ReuseSession = Session;
+			const auto Warm = VeroScriptCompile::CompileSource(ShiftedSrc, "ephemeral-label-inc03.vs", Opt);
+			Opt.ReuseSession.reset();
+			const auto Cold = VeroScriptCompile::CompileSource(ShiftedSrc, "ephemeral-label-inc03.vs", Opt);
+			std::vector<std::uint8_t> A, B;
+			std::string Err;
+			if (!Expect(Warm.bSuccess && Cold.bSuccess &&
+			        Warm.ReuseStatistics.EmittedFunctions == 0 &&
+			        VeroScriptBytecodeIO::SerializeBytecode(*Warm.Module, 0, A, Err) &&
+			        VeroScriptBytecodeIO::SerializeBytecode(*Cold.Module, 0, B, Err) && A == B,
+			        "INC-03 shifted function with closure reuses cleanly with owned FileLabel and cold-equal bytes"))
+				return false;
+		}
+		// 2. Multiline function shifted horizontally on line 1 must only shift column on OriginLine, never lines 2+.
+		{
+			const std::string Base =
+			    "int F(int x) {\n"
+			    "    int y = x + 1;\n"
+			    "    return y;\n"
+			    "}\n"
+			    "int main() { return F(4); }\n";
+			const std::string ShiftedCol = "    " + Base;
+			FCompileOptions Opt = VeroScript::Test::MakeCompileOptions();
+			Opt.ReuseSession = std::make_shared<FCompileReuseSession>();
+			const auto Seed = VeroScriptCompile::CompileSource(Base, "col-shift.vs", Opt);
+			const auto Warm = VeroScriptCompile::CompileSource(ShiftedCol, "col-shift.vs", Opt);
+			Opt.ReuseSession.reset();
+			const auto Cold = VeroScriptCompile::CompileSource(ShiftedCol, "col-shift.vs", Opt);
+			std::vector<std::uint8_t> A, B;
+			std::string Err;
+			if (!Expect(Seed.bSuccess && Warm.bSuccess && Cold.bSuccess &&
+			        VeroScriptBytecodeIO::SerializeBytecode(*Warm.Module, 0, A, Err) &&
+			        VeroScriptBytecodeIO::SerializeBytecode(*Cold.Module, 0, B, Err) && A == B,
+			        "INC-03 horizontal shift on line 1 preserves exact debug columns on lines 2+"))
+				return false;
+		}
+		return true;
+	}
+
+	bool TestInc04DeferredShadowingAndScopedTypeUsesCaching()
+	{
+		class FEmptyTypesProc final : public ICompileProcessor
+		{
+			void Process(const FCompileProcessingContext&, FCompileProcessingOutput&) override {}
+		};
+		auto Registry = std::make_shared<FCompileProcessorRegistry>();
+		FCompileProcessorDesc Desc;
+		Desc.ProcessorId = "tests.inc04-scope";
+		Desc.Version = "1";
+		Desc.Phases = CompilePhaseMask(ECompileProcessingPhase::Types);
+		Desc.Subscriptions.push_back({ECompileProcessingEvent::Module});
+		Desc.Factory = [] { return std::make_unique<FEmptyTypesProc>(); };
+		std::string Err;
+		if (!Expect(Registry->Register(std::move(Desc), Err), "INC-04 register processor")) return false;
+		Registry->Freeze();
+
+		// 1. reverse-shadow must not reuse shadowed parameter AST.
+		{
+			const std::string Ns = "namespace Lab { struct Token { int Count; }; }\n";
+			const std::string A = Ns + "struct Source { int Token() { return 1; } };\nint Probe(Source Lab) { auto item = Lab.Token(); return 7; }\nint main() { return 1; }\n";
+			const std::string B = Ns + "struct Source { int Token() { return 2; } };\nint Probe(Source arg) { auto item = Lab.Token(); return 7; }\nint main() { return 2; }\n";
+			const std::string C = Ns + "struct Source { int Token() { return 2; } };\nint Probe(Source arg) { auto item = Lab::Token(); return 7; }\nint main() { return 2; }\n";
+			FCompileOptions Opt = VeroScript::Test::MakeCompileOptions();
+			Opt.CompileProcessing.Registry = Registry;
+			Opt.ReuseSession = std::make_shared<FCompileReuseSession>();
+			const auto Seed = VeroScriptCompile::CompileSource(A, "inc04.vs", Opt);
+			const auto WarmDot = VeroScriptCompile::CompileSource(B, "inc04.vs", Opt);
+			const auto WarmScope = VeroScriptCompile::CompileSource(C, "inc04.vs", Opt);
+			Opt.ReuseSession.reset();
+			const auto ColdDot = VeroScriptCompile::CompileSource(B, "inc04.vs", Opt);
+			const auto ColdScope = VeroScriptCompile::CompileSource(C, "inc04.vs", Opt);
+			std::vector<std::uint8_t> WB, CB;
+			if (!Expect(Seed.bSuccess && !WarmDot.bSuccess && !ColdDot.bSuccess &&
+			        WarmScope.bSuccess && ColdScope.bSuccess &&
+			        VeroScriptBytecodeIO::SerializeBytecode(*WarmScope.Module, 0, WB, Err) &&
+			        VeroScriptBytecodeIO::SerializeBytecode(*ColdScope.Module, 0, CB, Err) && WB == CB,
+			        "INC-04 reverse-shadow matches cold compile"))
+				return false;
+		}
+		// 2. ScopedTypeUses caching: editing main reuses Read fragment.
+		{
+			const std::string Src =
+			    "namespace Lab { struct Token { int Count; }; }\n"
+			    "int Read(int arg) { auto item = Lab::Token(); item.Count = 7; return item.Count; }\n"
+			    "int main() { return Read(1); }\n";
+			std::string Edited = Src;
+			Edited[Edited.rfind('1')] = '2';
+			FCompileOptions Opt = VeroScript::Test::MakeCompileOptions();
+			Opt.CompileProcessing.Registry = Registry;
+			Opt.ReuseSession = std::make_shared<FCompileReuseSession>();
+			const auto Seed = VeroScriptCompile::CompileSource(Src, "inc04-caller.vs", Opt);
+			const auto Warm = VeroScriptCompile::CompileSource(Edited, "inc04-caller.vs", Opt);
+			if (!Expect(Seed.bSuccess && Warm.bSuccess &&
+			        Warm.ReuseStatistics.ReusedDeferredFragments >= 1 &&
+			        Warm.ReuseStatistics.ParsedDeferredFragments == 1,
+			        "INC-04 caller:: reuses Read deferred fragment with ScopedTypeUses"))
+				return false;
+		}
+		return true;
+	}
+
+	bool TestInc05NativeSignatureValidationAndFineGrainedHostInvalidation()
+	{
+		std::vector<FNativeFunction> Base(1);
+		Base[0].Name = "HostRead";
+		Base[0].ReturnType = ENativeType::Int;
+		Base[0].Origin.ProviderId = "tests.inc05-a";
+		Base[0].Callback = [](const FNativeCallContext&, FValue& Out, std::string&)
+		{
+			Out = std::int32_t{7};
+			return true;
+		};
+		auto Extended = Base;
+		Extended.push_back(Base[0]);
+		Extended.back().Name = "UnusedHostFn";
+
+		// 1. Native call reuse with FallbackPool == 0.
+		{
+			const std::string Input = "int Read(){return HostRead();} int main(){return Read()+1;}";
+			const std::string Edited = "int Read(){return HostRead();} int main(){return Read()+2;}";
+			FCompileOptions Opt = VeroScript::Test::MakeCompileOptions();
+			Opt.Natives = &Base;
+			Opt.ReuseSession = std::make_shared<FCompileReuseSession>();
+			const auto Seed = VeroScriptCompile::CompileSource(Input, "inc05-nat.vs", Opt);
+			const auto Warm = VeroScriptCompile::CompileSource(Edited, "inc05-nat.vs", Opt);
+			if (!Expect(Seed.bSuccess && Warm.bSuccess &&
+			        Warm.ReuseStatistics.EmittedFunctions == 1 &&
+			        Warm.ReuseStatistics.FallbackPool == 0,
+			        "INC-05 native call reuses Read with FallbackPool == 0"))
+				return false;
+		}
+		// 2. Adding/removing unrelated native emits 0 unchanged script functions.
+		{
+			const std::string Src = "int F0(int x){return x+1;} int main(){return F0(1);}";
+			FCompileOptions Opt = VeroScript::Test::MakeCompileOptions();
+			Opt.Natives = &Base;
+			Opt.ReuseSession = std::make_shared<FCompileReuseSession>();
+			const auto Seed = VeroScriptCompile::CompileSource(Src, "inc05-unused.vs", Opt);
+			Opt.Natives = &Extended;
+			const auto Added = VeroScriptCompile::CompileSource(Src, "inc05-unused.vs", Opt);
+			Opt.Natives = &Base;
+			const auto Removed = VeroScriptCompile::CompileSource(Src, "inc05-unused.vs", Opt);
+			if (!Expect(Seed.bSuccess && Added.bSuccess && Removed.bSuccess &&
+			        Added.ReuseStatistics.EmittedFunctions == 0 &&
+			        Removed.ReuseStatistics.EmittedFunctions == 0,
+			        "INC-05 unrelated native add/remove emits 0 unchanged script functions"))
+				return false;
+		}
+		return true;
+	}
 }
 
 int main()
@@ -2096,6 +2410,11 @@ int main()
 	Success = TestCore10FineGrainedCrossModuleDependencyGraph() && Success;
 	Success = TestCore11DiskPersistentIncrementalCache() && Success;
 	Success = TestCore12LazyDeclarationInspection() && Success;
+	Success = TestInc01SymbolProofAndTransitiveDependencies() && Success;
+	Success = TestInc02DiskCacheLocalStaticConstexprAndV1Invalidation() && Success;
+	Success = TestInc03OwnedFileLabelAndShiftedFragmentReuse() && Success;
+	Success = TestInc04DeferredShadowingAndScopedTypeUsesCaching() && Success;
+	Success = TestInc05NativeSignatureValidationAndFineGrainedHostInvalidation() && Success;
 	if (!Success)
 	{
 		return EXIT_FAILURE;

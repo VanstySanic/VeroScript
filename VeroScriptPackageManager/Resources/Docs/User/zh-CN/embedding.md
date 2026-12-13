@@ -9,9 +9,9 @@
 ```cmake
 cmake_minimum_required(VERSION 3.25)
 project(PackageManagerEmbed LANGUAGES CXX)
-find_package(VeroScript 0.6.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptPackageManager 0.6.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptBytecodeVm 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScript 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPackageManager 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptBytecodeVm 0.7.1 EXACT CONFIG REQUIRED)
 add_executable(package-manager-embed main.cpp)
 target_link_libraries(package-manager-embed PRIVATE
 	VeroScript::VeroScriptPackageManager VeroScript::VeroScriptBytecodeVm)
@@ -121,4 +121,4 @@ if (!FPackageManager{}.Execute(Request, Result, Error))
 
 ---
 
-[VeroScript](../../../../../Resources/Docs/User/zh-CN/index.md) · [en-US](../en-US/embedding.md) · [fr-FR](../fr-FR/embedding.md) · [ja-JP](../ja-JP/embedding.md) · [ko-KR](../ko-KR/embedding.md) · [zh-CN](embedding.md) · [zh-TW](../zh-TW/embedding.md)
+[VeroScript](../../../../../Resources/Docs/User/zh-CN/index.md) · [en-US](../en-US/embedding.md) · [de-DE](../de-DE/embedding.md) · [es-ES](../es-ES/embedding.md) · [fr-FR](../fr-FR/embedding.md) · [it-IT](../it-IT/embedding.md) · [ja-JP](../ja-JP/embedding.md) · [ko-KR](../ko-KR/embedding.md) · [pt-BR](../pt-BR/embedding.md) · [ru-RU](../ru-RU/embedding.md) · [zh-CN](embedding.md) · [zh-TW](../zh-TW/embedding.md)

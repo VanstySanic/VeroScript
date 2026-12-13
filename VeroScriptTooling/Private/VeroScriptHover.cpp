@@ -123,6 +123,8 @@ namespace VeroScript::Tooling
 				return "import";
 			case EOutlineSymbolKind::Namespace:
 				return "namespace";
+			case EOutlineSymbolKind::Concept:
+				return "concept";
 			case EOutlineSymbolKind::Function:
 				return "function";
 			case EOutlineSymbolKind::Method:

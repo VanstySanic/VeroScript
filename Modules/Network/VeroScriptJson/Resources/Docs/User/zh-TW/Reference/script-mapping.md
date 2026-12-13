@@ -2,7 +2,7 @@
 
 VS::Json::converter<T> 在活動 VM 中轉換腳本物件並產生輸入/輸出 Schema。登記原生擴充後，將 bindings、processors、dependencies、Owners 一起放入模組環境，專案 owner 宣告 json 提供者相依後再編譯。單獨繫結目錄不會安裝處理器；原生 C++ 對映獨立。
 
-write(ref value) 明確接受 const ref。write_with_options/read_with_options/try_write/try_read 及選項變體遇一般錯誤傳回 false、VS::Json::error、保留原輸出，成功清除錯誤。取消、逾時及不可恢復 VM 錯誤仍結束執行。
+write(value) 接受唯讀參考（`const T&`）。write_with_options/read_with_options/try_write/try_read 及選項變體遇一般錯誤傳回 false、VS::Json::error、保留原輸出，成功清除錯誤。取消、逾時及不可恢復 VM 錯誤仍結束執行。
 
 bool/整數/有限浮點/string 保持 JSON 型別和範圍，整數不經 double。列舉預設成員名稱，可用 JsonName。array/deque/queue/stack/priority_queue 使用 values() 順序，stack 由底至頂。set 拒絕重複，multiset 保留數量。string 鍵 map/ordered_map 為物件，其他 map 與全部 multimap 需要 key_value_pairs。公開 struct/class 執行個體欄位可轉換，class 可 null，VS::Json::value 保留原值。雜湊順序依容器契約；要求插入順序使用 ordered。特殊宿主型別/函式須明確轉換器。
 
@@ -37,7 +37,7 @@ public:
 int main()
 {
 	Record source = Record();
-	VS::Json::value document = VS::Json::converter<Record>::write(ref source);
+	VS::Json::value document = VS::Json::converter<Record>::write(source);
 	Record result = VS::Json::converter<Record>::read(document);
 	VS::Json::schema shape = VS::Json::compile_schema(VS::Json::converter<Record>::schema());
 	assert(result.id == 7 && shape.is_valid(document));
@@ -57,4 +57,4 @@ static VS::Json::value schema(VS::Json::mapping_context context);
 
 [JSON](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-[en-US](../../en-US/Reference/script-mapping.md) · [fr-FR](../../fr-FR/Reference/script-mapping.md) · [ja-JP](../../ja-JP/Reference/script-mapping.md) · [ko-KR](../../ko-KR/Reference/script-mapping.md) · [zh-CN](../../zh-CN/Reference/script-mapping.md) · [zh-TW](script-mapping.md)
+[en-US](../../en-US/Reference/script-mapping.md) · [de-DE](../../de-DE/Reference/script-mapping.md) · [es-ES](../../es-ES/Reference/script-mapping.md) · [fr-FR](../../fr-FR/Reference/script-mapping.md) · [it-IT](../../it-IT/Reference/script-mapping.md) · [ja-JP](../../ja-JP/Reference/script-mapping.md) · [ko-KR](../../ko-KR/Reference/script-mapping.md) · [pt-BR](../../pt-BR/Reference/script-mapping.md) · [ru-RU](../../ru-RU/Reference/script-mapping.md) · [zh-CN](../../zh-CN/Reference/script-mapping.md) · [zh-TW](script-mapping.md)

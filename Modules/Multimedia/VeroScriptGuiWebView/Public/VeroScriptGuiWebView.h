@@ -15,7 +15,7 @@
 namespace VeroScript::Gui::WebViewExt
 {
 	inline constexpr const char* PackageName = "vs-gui-webview";
-	inline constexpr const char* ModuleVersion = "0.6.1";
+	inline constexpr const char* ModuleVersion = "0.7.1";
 	inline constexpr const char* WidgetName = "WebView";
 
 	struct FWebViewWidgetOptions

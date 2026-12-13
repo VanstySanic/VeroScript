@@ -9,7 +9,7 @@ L’enregistrement seul n’initialise pas SDL. Créez et utilisez les services 
 ## Utiliser le SDK natif installé
 
 ```cmake
-find_package(VeroScriptSdl3 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptSdl3 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Sdl3)
 ```
 
@@ -65,7 +65,7 @@ Voir [VeroScriptPlatform — Fondations — Manettes, joysticks et vibration](..
 
 ## Audio
 
-Si l’audio est inclus, le fournisseur SDL fournit `audio/sdl3` (`veroscript.audio`, 0.6.1). `CreateAudio` initialise uniquement l’audio dans le même runtime SDL. `VS::Audio` fournit des flux de lecture/enregistrement, des instantanés de périphériques, des changements de topologie regroupables, des files PCM bornées et le contrôle du gain/de la pause. SDL convertit fréquence et canaux ; le module Audio décode le RIFF/WAVE PCM/flottant non compressé sans périphérique.
+Si l’audio est inclus, le fournisseur SDL fournit `audio/sdl3` (`veroscript.audio`, 0.7.1). `CreateAudio` initialise uniquement l’audio dans le même runtime SDL. `VS::Audio` fournit des flux de lecture/enregistrement, des instantanés de périphériques, des changements de topologie regroupables, des files PCM bornées et le contrôle du gain/de la pause. SDL convertit fréquence et canaux ; le module Audio décode le RIFF/WAVE PCM/flottant non compressé sans périphérique.
 
 Les flux démarrent en pause et sont indépendants. Un débordement d’enregistrement vide les données non lues et conserve son indicateur ; le thread audio n’exécute aucun rappel script. Fermez les flux et terminez leur retrait sur le thread propriétaire. Le SDK Linux déployé doit inclure un pilote réel, par exemple ALSA/PulseAudio. Permissions du microphone, gestes utilisateur du navigateur et disponibilité matérielle restent à vérifier sur la cible.
 
@@ -89,4 +89,4 @@ Sur iOS/iPadOS/tvOS, le périphérique `opengles` annonce `bDeviceRecovery == fa
 
 [VeroScript](../../../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

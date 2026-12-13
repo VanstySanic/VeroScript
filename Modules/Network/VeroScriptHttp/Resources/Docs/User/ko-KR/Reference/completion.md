@@ -10,4 +10,4 @@ HTTP 작업의 완료와 수명은 공통 계약인 [Network — 완료와 수�
 
 [Http](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-[en-US](../../en-US/Reference/completion.md) · [fr-FR](../../fr-FR/Reference/completion.md) · [ja-JP](../../ja-JP/Reference/completion.md) · [ko-KR](completion.md) · [zh-CN](../../zh-CN/Reference/completion.md) · [zh-TW](../../zh-TW/Reference/completion.md)
+[en-US](../../en-US/Reference/completion.md) · [de-DE](../../de-DE/Reference/completion.md) · [es-ES](../../es-ES/Reference/completion.md) · [fr-FR](../../fr-FR/Reference/completion.md) · [it-IT](../../it-IT/Reference/completion.md) · [ja-JP](../../ja-JP/Reference/completion.md) · [ko-KR](completion.md) · [pt-BR](../../pt-BR/Reference/completion.md) · [ru-RU](../../ru-RU/Reference/completion.md) · [zh-CN](../../zh-CN/Reference/completion.md) · [zh-TW](../../zh-TW/Reference/completion.md)

@@ -195,4 +195,4 @@ int select_grade(int total)
 
 [튜토리얼](../index.md)
 
-언어: [en-US](../../en-US/language/03-values-and-control-flow.md) · [fr-FR](../../fr-FR/language/03-values-and-control-flow.md) · [ja-JP](../../ja-JP/language/03-values-and-control-flow.md) · [ko-KR](03-values-and-control-flow.md) · [zh-CN](../../zh-CN/language/03-values-and-control-flow.md) · [zh-TW](../../zh-TW/language/03-values-and-control-flow.md)
+언어: [en-US](../../en-US/language/03-values-and-control-flow.md) · [de-DE](../../de-DE/language/03-values-and-control-flow.md) · [es-ES](../../es-ES/language/03-values-and-control-flow.md) · [fr-FR](../../fr-FR/language/03-values-and-control-flow.md) · [it-IT](../../it-IT/language/03-values-and-control-flow.md) · [ja-JP](../../ja-JP/language/03-values-and-control-flow.md) · [ko-KR](03-values-and-control-flow.md) · [pt-BR](../../pt-BR/language/03-values-and-control-flow.md) · [ru-RU](../../ru-RU/language/03-values-and-control-flow.md) · [zh-CN](../../zh-CN/language/03-values-and-control-flow.md) · [zh-TW](../../zh-TW/language/03-values-and-control-flow.md)

@@ -16,8 +16,8 @@ veroscript --vm-backend=./custom-vm script.vs
 既存 CMake ターゲット `app` で互換な両 SDK を検索し、両ターゲットをリンクします。実行前に各 VM を明示的に設定します。リンクだけでは選択されません。C++ Session/Engine は `FEngineConfig` または対応する選択 API を使います。
 
 ```cmake
-find_package(VeroScript 0.6.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptBytecodeVm 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScript 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptBytecodeVm 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScript VeroScript::VeroScriptBytecodeVm)
 ```
@@ -48,4 +48,4 @@ VeroScript::BytecodeVm::Configure(vm);
 
 [User](../../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

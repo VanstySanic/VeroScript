@@ -70,7 +70,7 @@ veroscript publish ./library-0.1.1.vspkg
 veroscript install ./library.vspkg
 veroscript install ./library.zip --path "./My App"
 veroscript install ./library.vspkg --root
-veroscript install ./library.vspkg --root --path "D:/VeroScript/SDK/Core/0.6.1"
+veroscript install ./library.vspkg --root --path "D:/VeroScript/SDK/Core/0.7.1"
 veroscript --path "./My App" "./My App/main.vs"
 ```
 
@@ -82,4 +82,4 @@ veroscript --path "./My App" "./My App/main.vs"
 
 [用户文档](index.md) · [VeroScript](../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../en-US/packages.md) · [fr-FR](../fr-FR/packages.md) · [ja-JP](../ja-JP/packages.md) · [ko-KR](../ko-KR/packages.md) · [zh-CN](packages.md) · [zh-TW](../zh-TW/packages.md)
+语言: [en-US](../en-US/packages.md) · [de-DE](../de-DE/packages.md) · [es-ES](../es-ES/packages.md) · [fr-FR](../fr-FR/packages.md) · [it-IT](../it-IT/packages.md) · [ja-JP](../ja-JP/packages.md) · [ko-KR](../ko-KR/packages.md) · [pt-BR](../pt-BR/packages.md) · [ru-RU](../ru-RU/packages.md) · [zh-CN](packages.md) · [zh-TW](../zh-TW/packages.md)

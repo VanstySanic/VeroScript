@@ -16,7 +16,7 @@ Créez `hello.vs` dans votre répertoire de travail :
 ```VeroScript
 int main()
 {
-	print("hello, VeroScript");
+	print("Hello, World!");
 	return 0;
 }
 ```
@@ -35,7 +35,7 @@ veroscript hello.vs
 Le résultat devrait ressembler à :
 
 ```text
-hello, VeroScript
+Hello, World!
 ```
 
 `--check` compile le fichier et signale les problèmes sans exécuter `main`. Utilisez-le d'abord pendant le développement, puis exécutez le script une fois la vérification réussie.
@@ -48,7 +48,7 @@ Changez le script en :
 int main()
 {
 	string name = "Ada";
-	print("hello, " + name);
+	print("Hello, " + name + "!");
 	return 0;
 }
 ```
@@ -56,7 +56,7 @@ int main()
 Vous devriez maintenant voir :
 
 ```text
-hello, Ada
+Hello, Ada!
 ```
 
 `string name` déclare une variable chaîne. L'opérateur `+` concatène les deux chaînes.
@@ -83,4 +83,4 @@ L'exemple minimal complet est [`examples/hello.vs`](../../../../../VeroScript/Re
 
 [Tutoriels](../index.md)
 
-Langue: [en-US](../../en-US/getting-started/01-first-script.md) · [fr-FR](01-first-script.md) · [ja-JP](../../ja-JP/getting-started/01-first-script.md) · [ko-KR](../../ko-KR/getting-started/01-first-script.md) · [zh-CN](../../zh-CN/getting-started/01-first-script.md) · [zh-TW](../../zh-TW/getting-started/01-first-script.md)
+Langue: [en-US](../../en-US/getting-started/01-first-script.md) · [de-DE](../../de-DE/getting-started/01-first-script.md) · [es-ES](../../es-ES/getting-started/01-first-script.md) · [fr-FR](01-first-script.md) · [it-IT](../../it-IT/getting-started/01-first-script.md) · [ja-JP](../../ja-JP/getting-started/01-first-script.md) · [ko-KR](../../ko-KR/getting-started/01-first-script.md) · [pt-BR](../../pt-BR/getting-started/01-first-script.md) · [ru-RU](../../ru-RU/getting-started/01-first-script.md) · [zh-CN](../../zh-CN/getting-started/01-first-script.md) · [zh-TW](../../zh-TW/getting-started/01-first-script.md)

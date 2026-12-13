@@ -123,4 +123,4 @@ Repeated compiled-program execution may reuse internal workspace while each run 
 
 [Developer documentation](index.md) · [VeroScript](../../../../../../../Resources/Docs/Developer/en-US/index.md)
 
-Language: [en-US](runtime-and-bindings.md) · [fr-FR](../fr-FR/runtime-and-bindings.md) · [ja-JP](../ja-JP/runtime-and-bindings.md) · [ko-KR](../ko-KR/runtime-and-bindings.md) · [zh-CN](../zh-CN/runtime-and-bindings.md) · [zh-TW](../zh-TW/runtime-and-bindings.md)
+Language: [en-US](runtime-and-bindings.md) · [de-DE](../de-DE/runtime-and-bindings.md) · [es-ES](../es-ES/runtime-and-bindings.md) · [fr-FR](../fr-FR/runtime-and-bindings.md) · [it-IT](../it-IT/runtime-and-bindings.md) · [ja-JP](../ja-JP/runtime-and-bindings.md) · [ko-KR](../ko-KR/runtime-and-bindings.md) · [pt-BR](../pt-BR/runtime-and-bindings.md) · [ru-RU](../ru-RU/runtime-and-bindings.md) · [zh-CN](../zh-CN/runtime-and-bindings.md) · [zh-TW](../zh-TW/runtime-and-bindings.md)

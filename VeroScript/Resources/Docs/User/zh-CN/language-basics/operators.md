@@ -7,7 +7,7 @@
 | 类别 | 运算符 |
 | --- | --- |
 | 算术 | `+`、`-`、`*`、`/`、`%` |
-| 比较 | `==`、`!=`、`<`、`>`、`<=`、`>=` |
+| 比较 | `==`、`!=`、`<`、`>`、`<=`、`>=`、`in` |
 | 逻辑 | `!`、`&&`、`||` |
 | 位运算 | `&`、`|`、`^`、`<<`、`>>` |
 | 赋值 | `=`、`+=`、`-=`、`*=`、`/=`、`%=`、`&=`、`|=`、`^=`、`<<=`、`>>=` |
@@ -28,11 +28,11 @@
 | 按位或 | `|` | 左结合 |
 | 按位异或 | `^` | 左结合 |
 | 按位与 | `&` | 左结合 |
-| 比较 | `==`, `!=`, `<`, `>`, `<=`, `>=` | 左结合 |
+| 比较 | `==`, `!=`, `<`, `>`, `<=`, `>=`, `in` | 左结合 |
 | 移位 | `<<`, `>>` | 左结合 |
 | 加减 | `+`, `-` | 左结合 |
 | 乘除余 | `*`, `/`, `%` | 左结合 |
-| 前缀 | `!`, `~`, 一元 `+`/`-`, 前缀 `++`/`--`, `new`, `delete`, 转换和 `ref` | 右结合 |
+| 前缀 | `!`, `~`, 一元 `+`/`-`, 前缀 `++`/`--`, `new`, `delete`, 转换和 `&`（显式引用实参标记） | 右结合 |
 | 后缀/访问 | 调用 `()`, 索引 `[]`, `.`, `::`, 后缀 `++`/`--` | 左结合 |
 
 `&&` 和 `||` 先计算左操作数并短路；`?:` 先计算条件，随后只计算一个分支。除此之外，当副作用顺序会影响结果时，不应依赖操作数或函数实参之间的相对求值顺序，应拆成独立语句。运算符重载不会改变语法优先级或结合性。VeroScript 没有通用逗号运算符；逗号分隔的表达式只允许出现在经典 `for` 的初始化和迭代子句中。
@@ -58,12 +58,13 @@ string message = "value: " + to_string(total);
 
 ## 比较和逻辑运算
 
-比较运算符产生布尔结果。逻辑运算符用于组合布尔表达式：
+比较运算符产生布尔结果。`in` 成员运算符用于检查某个值是否存在于集合（`set`、`multiset`、`ordered_multiset`）中，或某个键是否存在于映射（`map`、`multimap`、`ordered_map`、`ordered_multimap`）中。普通数组（`array<T>` 和定长数组）不支持 `in`。逻辑运算符用于组合布尔表达式：
 
 ```VeroScript
 bool in_range = value >= 0 && value <= 100;
 bool invalid = value < 0 || value > 100;
 bool enabled = !disabled;
+bool has_key = "timeout" in settings;
 ```
 
 上例中的 `empty` 是否可用取决于对象类型和已导入的库；对字符串通常使用标准库提供的字符串函数完成检查。
@@ -78,24 +79,22 @@ value += 2;
 value *= 3;
 ```
 
-赋值两侧必须满足语言规定的类型转换规则。赋值不会改变左侧变量的静态类型。
+赋值两侧必须满足语言规定的类型转换规则。赋值不会改变左侧变量的静态类型。复合赋值（`+=`、`-=` 等）和前置/后置 `++`/`--` 会按目标槽位声明的类型进行转换并回写（例如 `int8` 或 `uint16` 槽位会保持其声明的标量宽度与符号性，而不会拓宽槽位）。
 
 ## 访问运算
 
-索引运算符 `[]` 用于访问数组或容器元素，成员访问运算符 `.` 用于访问对象成员：
+索引运算符 `[]` 用于访问数组或容器元素。`.` 与 `::` 根据左侧实体类型严格区分：
+
+- `.` 用于值和实例表达式：实例字段、实例方法以及通过实例访问的静态成员（`obj.static_member`）。
+- `::` 用于作用域和类型实体：命名空间（`std::print`、`Math::add`）、类型上的静态成员（`Counter::total`）、嵌套类型、枚举值（`Color::Red`）、`Super::member` 以及显式祖先方法调用（`obj.Base::value()`）。
 
 ```VeroScript
 int first = values[0];
 point.x = 10;
-```
-
-命名空间和类型成员也可以使用 `::`：
-
-```VeroScript
 Color color = Color::Red;
 ```
 
-值成员访问使用 `.`；命名空间、类型、枚举成员和静态成员优先使用 `::`。开头的 `::` 会从全局/根作用域开始查找，并忽略当前命名空间、本地别名和 `using namespace` 的回退结果。
+对命名空间、类型、枚举或 `Super` 使用 `.`（如 `std.print`、`Color.Red`、`Counter.total`、`Super.value()`），或对普通实例表达式使用 `::`（如 `point::x`），均属于编译期错误。开头的 `::` 从全局/根作用域开始查找（例如 `::std::print` 或 `::Math::add`），不会回退到当前命名空间、本地别名或 `using namespace` 指令。
 
 ## 运算符重载
 
@@ -174,7 +173,7 @@ int main()
 
 ## 运算符重载中的引用
 
-运算符实参按 C++ 风格隐式绑定引用参数：`a + b`、`a[i]` 和 `f(x)` 不必添加 `&` 或 `ref`。普通函数与方法调用仍要求显式引用实参标记。`T&` 只能绑定类型别名归一化后类型一致且可写的存储位置，不能绑定常量、临时值或需要数值转换的实参；`const T&` 可以绑定只读存储和转换后生成的临时值。
+运算符操作数与普通调用都会自动绑定引用参数：`a + b`、`a[i]` 和 `f(x)` 都不必添加 `&`。普通调用仍可使用显式 `&x` 来要求引用形参或消除重载歧义。`T&` 只能绑定类型别名归一化后类型一致且可写的存储位置，不能绑定常量、临时值或需要数值转换的实参；`const T&` 可以绑定只读存储和转换后生成的临时值。
 
 其余转换相同时，可写左值优先匹配 `T&` 而不是 `const T&`。按值与引用重载的转换无法区分时会产生歧义，编译器会拒绝调用。
 
@@ -242,4 +241,4 @@ void main()
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/language-basics/operators.md) · [fr-FR](../../fr-FR/language-basics/operators.md) · [ja-JP](../../ja-JP/language-basics/operators.md) · [ko-KR](../../ko-KR/language-basics/operators.md) · [zh-CN](operators.md) · [zh-TW](../../zh-TW/language-basics/operators.md)
+语言: [en-US](../../en-US/language-basics/operators.md) · [de-DE](../../de-DE/language-basics/operators.md) · [es-ES](../../es-ES/language-basics/operators.md) · [fr-FR](../../fr-FR/language-basics/operators.md) · [it-IT](../../it-IT/language-basics/operators.md) · [ja-JP](../../ja-JP/language-basics/operators.md) · [ko-KR](../../ko-KR/language-basics/operators.md) · [pt-BR](../../pt-BR/language-basics/operators.md) · [ru-RU](../../ru-RU/language-basics/operators.md) · [zh-CN](operators.md) · [zh-TW](../../zh-TW/language-basics/operators.md)

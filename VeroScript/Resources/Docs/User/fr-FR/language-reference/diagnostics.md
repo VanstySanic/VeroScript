@@ -10,7 +10,7 @@ La compilation vérifie la structure lexicale et syntaxique, la recherche de nom
 veroscript --check script.vs
 ```
 
-Le mode de vérification n'appelle pas `main`, ce qui le rend adapté aux vérifications de l'éditeur en temps de sauvegarde, à la validation CI et à la vérification préalable à la distribution. Les diagnostics incluent normalement un fichier, des informations sur les lignes et les colonnes, ainsi qu'une explication. Une cause première peut produire plusieurs diagnostics associés, alors corrigez d’abord la première erreur.
+Le mode de vérification n'appelle pas `main`, ce qui le rend adapté aux vérifications de l'éditeur en temps de sauvegarde, à la validation CI et à la vérification préalable à la distribution. Les diagnostics incluent des informations de fichier, de ligne et de colonne, affichent des noms source propres (en préservant les signatures de surcharge, les portées, les arguments génériques et les couches de référence/`const` sans marqueurs internes de liaison) et localisent précisément les séparateurs d'accès `.` / `::` invalides. Une cause première peut produire plusieurs diagnostics associés, alors corrigez d’abord la première erreur.
 
 ## Erreurs d'exécution
 
@@ -61,4 +61,4 @@ Les pages de référence doivent d'abord établir les déclarations, les portée
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/language-reference/diagnostics.md) · [fr-FR](diagnostics.md) · [ja-JP](../../ja-JP/language-reference/diagnostics.md) · [ko-KR](../../ko-KR/language-reference/diagnostics.md) · [zh-CN](../../zh-CN/language-reference/diagnostics.md) · [zh-TW](../../zh-TW/language-reference/diagnostics.md)
+Langue: [en-US](../../en-US/language-reference/diagnostics.md) · [de-DE](../../de-DE/language-reference/diagnostics.md) · [es-ES](../../es-ES/language-reference/diagnostics.md) · [fr-FR](diagnostics.md) · [it-IT](../../it-IT/language-reference/diagnostics.md) · [ja-JP](../../ja-JP/language-reference/diagnostics.md) · [ko-KR](../../ko-KR/language-reference/diagnostics.md) · [pt-BR](../../pt-BR/language-reference/diagnostics.md) · [ru-RU](../../ru-RU/language-reference/diagnostics.md) · [zh-CN](../../zh-CN/language-reference/diagnostics.md) · [zh-TW](../../zh-TW/language-reference/diagnostics.md)

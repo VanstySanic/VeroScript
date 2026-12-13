@@ -5,9 +5,14 @@
 | Language | Overview | User | Developer | Release notes |
 | --- | --- | --- | --- | --- |
 | en-US | [en-US](Overview/en-US/index.md) | [User guide](User/en-US/index.md) | [Developer guide](Developer/en-US/index.md) | [Release notes](Releases/en-US/index.md) |
+| de-DE | [de-DE](Overview/de-DE/index.md) | [Benutzerhandbuch](User/de-DE/index.md) | [Entwicklerhandbuch](Developer/de-DE/index.md) | [Versionshinweise](Releases/de-DE/index.md) |
+| es-ES | [es-ES](Overview/es-ES/index.md) | [Guía de usuario](User/es-ES/index.md) | [Guía de desarrollo](Developer/es-ES/index.md) | [Notas de la versión](Releases/es-ES/index.md) |
 | fr-FR | [fr-FR](Overview/fr-FR/index.md) | [Guide utilisateur](User/fr-FR/index.md) | [Guide de développement](Developer/fr-FR/index.md) | [Notes de version](Releases/fr-FR/index.md) |
+| it-IT | [it-IT](Overview/it-IT/index.md) | [Guida utente](User/it-IT/index.md) | [Guida per gli sviluppatori](Developer/it-IT/index.md) | [Note di rilascio](Releases/it-IT/index.md) |
 | ja-JP | [ja-JP](Overview/ja-JP/index.md) | [ユーザーガイド](User/ja-JP/index.md) | [開発者ガイド](Developer/ja-JP/index.md) | [リリースノート](Releases/ja-JP/index.md) |
 | ko-KR | [ko-KR](Overview/ko-KR/index.md) | [사용자 안내](User/ko-KR/index.md) | [개발자 안내](Developer/ko-KR/index.md) | [릴리스 노트](Releases/ko-KR/index.md) |
+| pt-BR | [pt-BR](Overview/pt-BR/index.md) | [Guia do usuário](User/pt-BR/index.md) | [Guia do desenvolvedor](Developer/pt-BR/index.md) | [Notas de versão](Releases/pt-BR/index.md) |
+| ru-RU | [ru-RU](Overview/ru-RU/index.md) | [Руководство пользователя](User/ru-RU/index.md) | [Руководство разработчика](Developer/ru-RU/index.md) | [Примечания к выпускам](Releases/ru-RU/index.md) |
 | zh-CN | [zh-CN](Overview/zh-CN/index.md) | [用户文档](User/zh-CN/index.md) | [开发文档](Developer/zh-CN/index.md) | [发行说明](Releases/zh-CN/index.md) |
 | zh-TW | [zh-TW](Overview/zh-TW/index.md) | [使用者文件](User/zh-TW/index.md) | [開發文件](Developer/zh-TW/index.md) | [發行說明](Releases/zh-TW/index.md) |
 

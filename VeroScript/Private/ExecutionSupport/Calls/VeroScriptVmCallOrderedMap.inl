@@ -8,6 +8,11 @@
 				ReportError("method call requires object", SourceLocation);
 				return false;
 			}
+			if ((*OrderedMapHandle)->StructEntries && (*OrderedMapHandle)->StructEntries->ActiveKeyProtocolDepth > 0)
+			{
+				ReportError("reentrant method call on struct-keyed ordered_map during key hash/equality evaluation", SourceLocation);
+				return false;
+			}
 			if (MethodName == "reserve")
 			{
 				const std::optional<std::size_t> Count = ReadReserveCount();
@@ -223,6 +228,39 @@
 						*EnumKey);
 				}
 				else if (const auto* ObjectKey = std::get_if<FObjectHandle>(&Arguments[0]);
+				    ObjectKey && IsScriptStructKeyType((*OrderedMapHandle)->KeyTypeName))
+				{
+					bMatchedKey = true;
+					if (MethodName == "add")
+					{
+						bOperationSucceeded = StructOrderedMapAddMulti(**OrderedMapHandle, *ObjectKey, FValue{true}, true, SourceLocation);
+					}
+					else if (MethodName == "count")
+					{
+						std::shared_ptr<FScriptStructMapEntry> Match;
+						if (StructOrderedMapFind(**OrderedMapHandle, *ObjectKey, Match, SourceLocation))
+						{
+							std::int64_t Count = 0;
+							if (Match && Match->ValueCell)
+							{
+								const auto* Occ = std::get_if<FDynamicArrayHandle>(&Match->ValueCell->Value);
+								if (Occ && *Occ) Count = static_cast<std::int64_t>((*Occ)->ElementCount());
+							}
+							Push(Count);
+							bOperationSucceeded = true;
+						}
+					}
+					else
+					{
+						bool bRemoved = false;
+						if (StructOrderedMapRemoveMultiSetOne(**OrderedMapHandle, *ObjectKey, bRemoved, SourceLocation))
+						{
+							Push(bRemoved);
+							bOperationSucceeded = true;
+						}
+					}
+				}
+				else if (const auto* ObjectKey = std::get_if<FObjectHandle>(&Arguments[0]);
 				    ObjectKey && ScriptKeyMatchesType(*ObjectKey, (*OrderedMapHandle)->KeyTypeName))
 				{
 					VisitBucket((*OrderedMapHandle)->ObjectEntries.emplace(), (*OrderedMapHandle)->ObjectKeyOrder, *ObjectKey);
@@ -321,6 +359,26 @@
 						}
 						return true;
 					};
+				if ((*OrderedMapHandle)->StructEntries)
+				{
+					for (const auto& Entry : (*OrderedMapHandle)->StructEntries->Order)
+					{
+						if (!Entry || !Entry->Key || !Entry->ValueCell) continue;
+						const auto* Occ = std::get_if<FDynamicArrayHandle>(&Entry->ValueCell->Value);
+						const std::size_t Count = Occ && *Occ ? (*Occ)->ElementCount() : 0u;
+						for (std::size_t Idx = 0; Idx < Count; ++Idx)
+						{
+							FValue ClonedKey;
+							if (!CloneValueOrReport(FValue{Entry->Key}, ClonedKey, SourceLocation) ||
+							    !AppendDynamicArrayValue(*Values, ClonedKey, SourceLocation))
+							{
+								return false;
+							}
+						}
+					}
+					Push(Values);
+					return true;
+				}
 				const bool bAppended = (*OrderedMapHandle)->ObjectEntries
 					? AppendOrdered(*(*OrderedMapHandle)->ObjectEntries, (*OrderedMapHandle)->ObjectKeyOrder)
 					: VmDetail::IsSigned32KeyStorageType(
@@ -478,6 +536,11 @@
 						*EnumKey);
 				}
 				else if (const auto* ObjectKey = std::get_if<FObjectHandle>(&Arguments[0]);
+				    ObjectKey && IsScriptStructKeyType((*OrderedMapHandle)->KeyTypeName))
+				{
+					bAdded = StructOrderedMapAddMulti(**OrderedMapHandle, *ObjectKey, Arguments[1], false, SourceLocation);
+				}
+				else if (const auto* ObjectKey = std::get_if<FObjectHandle>(&Arguments[0]);
 				    ObjectKey && ScriptKeyMatchesType(*ObjectKey, (*OrderedMapHandle)->KeyTypeName))
 				{
 					bAdded = AddValue((*OrderedMapHandle)->ObjectEntries.emplace(), (*OrderedMapHandle)->ObjectKeyOrder, *ObjectKey);
@@ -590,6 +653,17 @@
 				{
 					Push((*OrderedMapHandle)->EnumEntries.find(*Key)
 						!= (*OrderedMapHandle)->EnumEntries.end());
+					return true;
+				}
+				if (const auto* Key = std::get_if<FObjectHandle>(&Arguments[0]);
+				    Key && IsScriptStructKeyType((*OrderedMapHandle)->KeyTypeName))
+				{
+					std::shared_ptr<FScriptStructMapEntry> Match;
+					if (!StructOrderedMapFind(**OrderedMapHandle, *Key, Match, SourceLocation))
+					{
+						return false;
+					}
+					Push(Match != nullptr);
 					return true;
 				}
 				if (const auto* Key = std::get_if<FObjectHandle>(&Arguments[0]);
@@ -774,6 +848,17 @@
 					return true;
 				}
 				if (const auto* Key = std::get_if<FObjectHandle>(&Arguments[0]);
+				    Key && IsScriptStructKeyType((*OrderedMapHandle)->KeyTypeName))
+				{
+					bool bRemoved = false;
+					if (!StructOrderedMapRemove(**OrderedMapHandle, *Key, bRemoved, SourceLocation))
+					{
+						return false;
+					}
+					Push(bRemoved);
+					return true;
+				}
+				if (const auto* Key = std::get_if<FObjectHandle>(&Arguments[0]);
 				    Key && ScriptKeyMatchesType(*Key, (*OrderedMapHandle)->KeyTypeName))
 				{
 					auto Removed = (*OrderedMapHandle)->ObjectEntries.emplace().extract(*Key);
@@ -915,6 +1000,20 @@
 					for (const FEnumValue& Key : (*OrderedMapHandle)->EnumKeyOrder)
 					{
 						if (!AppendDynamicArrayValue(*KeysArray, FValue{Key}, SourceLocation))
+						{
+							return false;
+						}
+					}
+				}
+				else if ((*OrderedMapHandle)->StructEntries)
+				{
+					ReserveDynamicArrayStorage(*KeysArray, (*OrderedMapHandle)->StructEntries->Order.size());
+					for (const auto& Entry : (*OrderedMapHandle)->StructEntries->Order)
+					{
+						if (!Entry || !Entry->Key) continue;
+						FValue ClonedKey;
+						if (!CloneValueOrReport(FValue{Entry->Key}, ClonedKey, SourceLocation) ||
+						    !AppendDynamicArrayValue(*KeysArray, ClonedKey, SourceLocation))
 						{
 							return false;
 						}
@@ -1089,6 +1188,15 @@
 						{
 							return false;
 						}
+					}
+				}
+				else if ((*OrderedMapHandle)->StructEntries)
+				{
+					ReserveDynamicArrayStorage(*ValuesArray, (*OrderedMapHandle)->StructEntries->Order.size());
+					for (const auto& Entry : (*OrderedMapHandle)->StructEntries->Order)
+					{
+						if (!Entry || !Entry->ValueCell) continue;
+						if (!AppendDynamicArrayValue(*ValuesArray, Entry->ValueCell->Value, SourceLocation)) return false;
 					}
 				}
 				else if ((*OrderedMapHandle)->ObjectEntries)
@@ -1342,6 +1450,22 @@
 						FValue ClonedEntry;
 						if (!CloneValueOrReport(It->second, ClonedEntry, SourceLocation)
 							|| !PushEntry(Key, std::move(ClonedEntry)))
+						{
+							return false;
+						}
+					}
+				}
+				else if ((*OrderedMapHandle)->StructEntries)
+				{
+					EntriesArray->Elements.reserve((*OrderedMapHandle)->StructEntries->Order.size());
+					for (const auto& Entry : (*OrderedMapHandle)->StructEntries->Order)
+					{
+						if (!Entry || !Entry->Key || !Entry->ValueCell) continue;
+						FValue ClonedKey;
+						FValue ClonedVal;
+						if (!CloneValueOrReport(FValue{Entry->Key}, ClonedKey, SourceLocation) ||
+						    !CloneValueOrReport(Entry->ValueCell->Value, ClonedVal, SourceLocation) ||
+						    !PushEntry(std::move(ClonedKey), std::move(ClonedVal)))
 						{
 							return false;
 						}

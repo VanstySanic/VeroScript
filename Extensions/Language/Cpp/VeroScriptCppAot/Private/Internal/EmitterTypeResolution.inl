@@ -211,7 +211,9 @@
 				{
 					std::string PairFirst;
 					std::string PairSecond;
-					if (!HasUserPairTemplate() && Runtime::ParsePairType(TypeName, PairFirst, PairSecond))
+					const bool bExplicitStdPair = TypeName.compare(0, 9, "std.pair<") == 0
+						|| TypeName.compare(0, 10, "std::pair<") == 0;
+					if ((bExplicitStdPair || !HasUserPairTemplate()) && Runtime::ParsePairType(TypeName, PairFirst, PairSecond))
 					{
 						bNeedsUtility = true;
 						return "vs_InternalPair<" + MapType(PairFirst) + ", "
@@ -279,7 +281,7 @@
 						return "vs_Weak<" + MapType(Args[0]) + ">";
 					}
 				}
-				if (TypeName == "multicast_delegate")
+				if (IsBareMulticastEventTypeName(TypeName))
 				{
 					bNeedsMemory = true;
 					bNeedsFunctional = true;
@@ -289,7 +291,7 @@
 				}
 				{
 					std::vector<std::string> McArgs;
-					if (TryParseTypeApplication(TypeName, "multicast_delegate", McArgs))
+					if (TryParseMulticastDelegateType(TypeName, McArgs))
 					{
 						bNeedsMemory = true;
 						bNeedsFunctional = true;
@@ -315,7 +317,7 @@
 				}
 				{
 					std::vector<std::string> DelArgs;
-					if (TryParseTypeApplication(TypeName, "delegate", DelArgs))
+					if (TryParseDelegateType(TypeName, DelArgs))
 					{
 						bNeedsMemory = true;
 						bNeedsFunctional = true;
@@ -2041,22 +2043,26 @@
 							? Index
 							: Function->Parameters.size() - 1;
 						const FFunctionParam& Param = Function->Parameters[ParamIndex];
-						const bool bArgumentIsRef = Index < Arguments.size()
-							&& (Arguments[Index]->Kind == EExprKind::Ref
-								|| (bImplicitReceiverRefBinding && Index == 0));
-						if (Param.bIsRef != bArgumentIsRef)
+						const FExpr* RawArgument = Index < Arguments.size() ? Arguments[Index].get() : nullptr;
+						const bool bExplicitRef = RawArgument && RawArgument->Kind == EExprKind::Ref;
+						if (bExplicitRef && !Param.bIsRef)
 						{
 							bCompatible = false;
 							break;
 						}
-						if (bArgumentIsRef && !Param.bIsConst && Index < Arguments.size())
+						const FExpr* Target = bExplicitRef
+							? static_cast<const FRefExpr&>(*RawArgument).Operand.get()
+							: RawArgument;
+						const bool bImplicitLValue = Target && (Target->Kind == EExprKind::Identifier
+							|| Target->Kind == EExprKind::MemberAccess
+							|| Target->Kind == EExprKind::IndexAccess
+							|| Target->Kind == EExprKind::Call
+							|| Target->Kind == EExprKind::MethodCall
+							|| Target->Kind == EExprKind::Ref);
+						if (Param.bIsRef && !Param.bIsConst && Target)
 						{
-							const FExpr* Target = Arguments[Index].get();
-							if (Target->Kind == EExprKind::Ref)
-							{
-								Target = static_cast<const FRefExpr&>(*Target).Operand.get();
-							}
-							if (Target && IsConstExtensionReceiver(*Target))
+							if ((!bExplicitRef && !bImplicitReceiverRefBinding && !bImplicitLValue)
+								|| IsConstExtensionReceiver(*Target))
 							{
 								bCompatible = false;
 								break;
@@ -2065,12 +2071,28 @@
 						const int Contribution = ScoreAotValueConversion(
 							Param.TypeName, ArgTypes[Index]);
 						if (Contribution < 0
-							|| (Param.bIsRef && Contribution < 16))
+							|| (Param.bIsRef && !Param.bIsConst && Contribution < 16))
 						{
 							bCompatible = false;
 							break;
 						}
-						Score += Contribution;
+						int ModeBonus = 0;
+						if (!bExplicitRef)
+						{
+							if (!Param.bIsRef)
+							{
+								ModeBonus = 2;
+							}
+							else if (!Param.bIsConst)
+							{
+								ModeBonus = 1;
+							}
+						}
+						else if (Target)
+						{
+							ModeBonus = IsConstExtensionReceiver(*Target) == Param.bIsConst ? 2 : 1;
+						}
+						Score += Contribution * 4 + ModeBonus;
 					}
 					if (!bCompatible)
 					{
@@ -2466,36 +2488,48 @@
 								? Index
 								: Function->Parameters.size() - 1;
 							const FFunctionParam& Param = Function->Parameters[ParamIndex];
-							bool bArgumentIsRef = false;
+							bool bExplicitRef = false;
 							const FExpr* RefTarget = nullptr;
 							if (Index == 0)
 							{
-								bArgumentIsRef = Param.bIsRef && bReceiverCanBindRef;
+								if (Param.bIsRef && !bReceiverCanBindRef)
+								{
+									bCompatible = false;
+									break;
+								}
 								RefTarget = Call.Object.get();
 							}
 							else if (Index - 1 < Call.Arguments.size())
 							{
 								const FExpr* Argument = Call.Arguments[Index - 1].get();
-								bArgumentIsRef = Argument->Kind == EExprKind::Ref;
-								RefTarget = bArgumentIsRef
+								bExplicitRef = Argument->Kind == EExprKind::Ref;
+								if (bExplicitRef && !Param.bIsRef)
+								{
+									bCompatible = false;
+									break;
+								}
+								RefTarget = bExplicitRef
 									? static_cast<const FRefExpr&>(*Argument).Operand.get()
 									: Argument;
 							}
-							if (Param.bIsRef != bArgumentIsRef
-								|| (bArgumentIsRef && !Param.bIsConst && RefTarget
-									&& IsConstExtensionReceiver(*RefTarget)))
+							if (Param.bIsRef && !Param.bIsConst && RefTarget && IsConstExtensionReceiver(*RefTarget))
 							{
 								bCompatible = false;
 								break;
 							}
 							const int Contribution = ScoreAotValueConversion(
 								Param.TypeName, ArgTypes[Index]);
-							if (Contribution < 0 || (Param.bIsRef && Contribution < 16))
+							if (Contribution < 0 || (Param.bIsRef && !Param.bIsConst && Contribution < 16))
 							{
 								bCompatible = false;
 								break;
 							}
-							Score += Contribution;
+							int ModeBonus = 0;
+							if (!bExplicitRef && Index > 0)
+							{
+								ModeBonus = !Param.bIsRef ? 2 : (!Param.bIsConst ? 1 : 0);
+							}
+							Score += Contribution * 4 + ModeBonus;
 						}
 						if (!bCompatible
 							|| (Function->Parameters.front().bIsRef && bConstReceiver

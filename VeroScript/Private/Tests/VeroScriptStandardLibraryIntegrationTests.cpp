@@ -266,7 +266,7 @@ int RunSuite()
 	bool Ok = CheckSessionFailures();
 	Ok &= CheckTaskInitialization();
 	constexpr std::string_view TextValues = R"VS(import "string.vs";
-string change(ref string text)
+string change(string& text)
 {
 	text = "changed";
 	return "\0z";
@@ -298,7 +298,7 @@ void main()
 		assert(std::strings::starts_with(original, "é\0"));
 		assert(std::strings::ends_with(original, "\0z"));
 		string caller = original;
-		assert(std::strings::find(caller, change(ref caller)) == 2);
+		assert(std::strings::find(caller, change(&caller)) == 2);
 		assert(caller == "changed");
 	}
 	finally
@@ -320,8 +320,8 @@ void main() {
     assert(std::strings::parse<int64>(" -9223372036854775808 ") == -9223372036854775807i64 - 1i64);
     assert(std::strings::parse<uint64>("18446744073709551615") == 18446744073709551615u64);
     int value = 73;
-    assert(!std::strings::try_parse("+-1", ref value)); assert(value == 73);
-    assert(std::strings::try_parse<int>("ff", ref value, 16)); assert(value == 255);
+    assert(!std::strings::try_parse("+-1", &value)); assert(value == 73);
+    assert(std::strings::try_parse<int>("ff", &value, 16)); assert(value == 255);
     assert(std::strings::parse<bool>("true"));
     assert(std::strings::parse<float>("1.5") == 1.5f);
     assert(len(std::strings::repeat("abc", 1000)) == 3000);

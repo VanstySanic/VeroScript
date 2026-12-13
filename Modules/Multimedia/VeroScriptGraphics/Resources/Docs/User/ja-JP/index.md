@@ -2,7 +2,7 @@
 
 <a id="graphics-service-contract"></a>
 
-Graphics は VS::Graphics を通じてデバイス、テクスチャ、サンプラー、インデックス付きジオメトリ、Renderer2D を提供します。公開契約に SDL/Core 型は含みません。モジュールとネイティブサービス契約は同じバージョン 0.6.1 を使用します。更新時はホストとプロバイダーを一緒に再ビルドします。
+Graphics は VS::Graphics を通じてデバイス、テクスチャ、サンプラー、インデックス付きジオメトリ、Renderer2D を提供します。公開契約に SDL/Core 型は含みません。モジュールとネイティブサービス契約は同じバージョン 0.7.1 を使用します。更新時はホストとプロバイダーを一緒に再ビルドします。
 
 スクリプトのリソース、機能、寸法の取得と完了した要求の結果取得（`GetDevice`、`GetPixels`）は const メソッドで、読み取り専用の値キャプチャから呼び出せます。描画、更新、要求のポーリングや取り消し、リソースの終了には書き込み可能な受信側が必要です。`GetError` も要求をポーリングします。これらの操作では `mutable` または書き込み可能な参照キャプチャを使用してください。
 
@@ -39,7 +39,7 @@ SDL ウィンドウ表面は線形ブレンドを保つため SDR_LINEAR 合成�
 ## インストール済みネイティブ SDK の使用
 
 ```cmake
-find_package(VeroScriptGraphics 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptGraphics 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Graphics)
 ```
 
@@ -77,4 +77,4 @@ CreateDeviceAsync/RecoverDeviceAsync は DeviceRequest、Device.ReadTextureAsync
 
 [VeroScript](../../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

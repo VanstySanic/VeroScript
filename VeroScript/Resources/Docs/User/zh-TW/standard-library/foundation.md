@@ -30,8 +30,8 @@ setenv(name, "") 設定存在的空值；刪除使用 unsetenv，刪除不存在
 // string.vs
 T std::strings::parse<T>(string text);
 T std::strings::parse<T>(string text, int base);
-bool std::strings::try_parse<T>(string text, ref T output);
-bool std::strings::try_parse<T>(string text, ref T output, int base);
+bool std::strings::try_parse<T>(string text, T& output);
+bool std::strings::try_parse<T>(string text, T& output, int base);
 std::memory::buffer std::strings::encode_utf8(string text);
 string std::strings::decode_utf8(region bytes);
 bool std::strings::is_valid_utf8(string text);
@@ -82,4 +82,4 @@ WebAssembly: runtime.setStandardLibraryLimits(maxTextBytes, maxReadBytes, maxSpl
 
 [使用者文件](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../../en-US/standard-library/foundation.md) · [fr-FR](../../fr-FR/standard-library/foundation.md) · [ja-JP](../../ja-JP/standard-library/foundation.md) · [ko-KR](../../ko-KR/standard-library/foundation.md) · [zh-CN](../../zh-CN/standard-library/foundation.md) · [zh-TW](foundation.md)
+語言: [en-US](../../en-US/standard-library/foundation.md) · [de-DE](../../de-DE/standard-library/foundation.md) · [es-ES](../../es-ES/standard-library/foundation.md) · [fr-FR](../../fr-FR/standard-library/foundation.md) · [it-IT](../../it-IT/standard-library/foundation.md) · [ja-JP](../../ja-JP/standard-library/foundation.md) · [ko-KR](../../ko-KR/standard-library/foundation.md) · [pt-BR](../../pt-BR/standard-library/foundation.md) · [ru-RU](../../ru-RU/standard-library/foundation.md) · [zh-CN](../../zh-CN/standard-library/foundation.md) · [zh-TW](foundation.md)

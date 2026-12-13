@@ -845,7 +845,7 @@
 				std::vector<std::string> TypeArgs) const
 			{
 				// Soft pair<T,U> keeps its own identity beside user templates of other arities.
-				if (OpenName == "pair" && TypeArgs.size() == 2 && !HasUserPairTemplate())
+				if (((OpenName == "pair" && !HasUserPairTemplate()) || OpenName == "std.pair" || OpenName == "std::pair") && TypeArgs.size() == 2)
 				{
 					return Runtime::MakePairTypeName(TypeArgs[0], TypeArgs[1]);
 				}

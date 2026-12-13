@@ -104,7 +104,7 @@ When a function is called, the compiler selects an overload using the name, argu
 
 ## Reference parameters
 
-Reference parameters allow a function to modify an object owned by its caller. Public examples prefer `T&`; `ref T` is the equivalent keyword-style spelling:
+Reference parameters allow a function to modify an object owned by its caller using trailing `&` (`T&`, `const T&`). Callers normally pass arguments directly; the compiler binds the reference automatically, and `&value` may be written explicitly to disambiguate overloads:
 
 ```VeroScript
 void increment(int& value)
@@ -115,11 +115,11 @@ void increment(int& value)
 int main()
 {
 	int value = 1;
-	increment(&value);
+	increment(value);
 }
 ```
 
-The argument uses the matching `&` or `ref` marker at the call site. VeroScript has no general-purpose script pointer type, and references do not support pointer arithmetic.
+VeroScript has no general-purpose script pointer type, and references do not support pointer arithmetic. See [References](references.md) for two-level `const`, explicit `&x` disambiguation, and overload ranking.
 
 ## Variadic parameters
 
@@ -162,4 +162,4 @@ int main()
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](functions.md) · [fr-FR](../../fr-FR/language-basics/functions.md) · [ja-JP](../../ja-JP/language-basics/functions.md) · [ko-KR](../../ko-KR/language-basics/functions.md) · [zh-CN](../../zh-CN/language-basics/functions.md) · [zh-TW](../../zh-TW/language-basics/functions.md)
+Language: [en-US](functions.md) · [de-DE](../../de-DE/language-basics/functions.md) · [es-ES](../../es-ES/language-basics/functions.md) · [fr-FR](../../fr-FR/language-basics/functions.md) · [it-IT](../../it-IT/language-basics/functions.md) · [ja-JP](../../ja-JP/language-basics/functions.md) · [ko-KR](../../ko-KR/language-basics/functions.md) · [pt-BR](../../pt-BR/language-basics/functions.md) · [ru-RU](../../ru-RU/language-basics/functions.md) · [zh-CN](../../zh-CN/language-basics/functions.md) · [zh-TW](../../zh-TW/language-basics/functions.md)

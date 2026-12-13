@@ -881,7 +881,7 @@ int main()
 	{
 		std::string AccessError;
 		if (!Expect(
-				Run(
+				!Run(
 					"class Base {\n"
 					"    public:\n"
 					"    protected:\n"
@@ -897,14 +897,8 @@ int main()
 					"}\n",
 					Output,
 						&AccessError),
-				"using Base.Get should be equivalent to Base::Get"))
+				"using Base.Get must be rejected under CORE-02"))
 		{
-			std::cerr << AccessError << '\n';
-			return EXIT_FAILURE;
-		}
-		if (!Expect(Output == "4\n", "using Base.Get output"))
-		{
-			std::cerr << "got: [" << Output << "]\n";
 			return EXIT_FAILURE;
 		}
 	}
@@ -1229,7 +1223,7 @@ int main()
 		std::string AccessError;
 		if (!Expect(
 				!Run(
-					"void set_el(ref int x) { x = 9; }\n"
+					"void set_el(int& x) { x = 9; }\n"
 					"class Base {\n"
 					"    public:\n"
 					"    private:\n"
@@ -1239,7 +1233,7 @@ int main()
 					"}\n"
 					"class Derived : public Base{\n"
 					"    public:\n"
-					"        void Bad() { set_el(ref items[0]); }\n"
+					"        void Bad() { set_el(items[0]&); }\n"
 					"}\n"
 					"void main() {\n"
 					"    Derived d = Derived();\n"

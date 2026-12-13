@@ -37,4 +37,4 @@ bounded 연산은 modulo bias를 피하기 위해 rejection sampling을 사용�
 
 [사용자 문서](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../../en-US/standard-library/random.md) · [fr-FR](../../fr-FR/standard-library/random.md) · [ja-JP](../../ja-JP/standard-library/random.md) · [ko-KR](random.md) · [zh-CN](../../zh-CN/standard-library/random.md) · [zh-TW](../../zh-TW/standard-library/random.md)
+언어: [en-US](../../en-US/standard-library/random.md) · [de-DE](../../de-DE/standard-library/random.md) · [es-ES](../../es-ES/standard-library/random.md) · [fr-FR](../../fr-FR/standard-library/random.md) · [it-IT](../../it-IT/standard-library/random.md) · [ja-JP](../../ja-JP/standard-library/random.md) · [ko-KR](random.md) · [pt-BR](../../pt-BR/standard-library/random.md) · [ru-RU](../../ru-RU/standard-library/random.md) · [zh-CN](../../zh-CN/standard-library/random.md) · [zh-TW](../../zh-TW/standard-library/random.md)

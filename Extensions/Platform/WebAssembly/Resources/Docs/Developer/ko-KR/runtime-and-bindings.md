@@ -89,4 +89,4 @@ native C++ surface에는 `FRuntime::RunSource`, `RunSourceWithInputStream`, `Che
 
 [개발자 문서](index.md) · [VeroScript](../../../../../../../Resources/Docs/Developer/ko-KR/index.md)
 
-언어: [en-US](../en-US/runtime-and-bindings.md) · [fr-FR](../fr-FR/runtime-and-bindings.md) · [ja-JP](../ja-JP/runtime-and-bindings.md) · [ko-KR](runtime-and-bindings.md) · [zh-CN](../zh-CN/runtime-and-bindings.md) · [zh-TW](../zh-TW/runtime-and-bindings.md)
+언어: [en-US](../en-US/runtime-and-bindings.md) · [de-DE](../de-DE/runtime-and-bindings.md) · [es-ES](../es-ES/runtime-and-bindings.md) · [fr-FR](../fr-FR/runtime-and-bindings.md) · [it-IT](../it-IT/runtime-and-bindings.md) · [ja-JP](../ja-JP/runtime-and-bindings.md) · [ko-KR](runtime-and-bindings.md) · [pt-BR](../pt-BR/runtime-and-bindings.md) · [ru-RU](../ru-RU/runtime-and-bindings.md) · [zh-CN](../zh-CN/runtime-and-bindings.md) · [zh-TW](../zh-TW/runtime-and-bindings.md)

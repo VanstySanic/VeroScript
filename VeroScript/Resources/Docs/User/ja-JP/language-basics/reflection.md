@@ -101,7 +101,7 @@ print(method.parameter_is_const(0));
 | `metadata_count()`、`metadata_key(i)`、`metadata_value(i)` |メソッド宣言のメタデータを照会します。 |
 | `has_metadata(key)`、`metadata(key)`、`has_annotation(name)` |メソッドのメタデータとアノテーションを名前で検索します。 |
 
-`parameter_type(i)` は、`ref` または `const ref` を削除した後の基になる型を返します。完全なパラメーター セマンティクスを再構築するには、`parameter_is_ref(i)` および `parameter_is_const(i)` も検査します。
+`parameter_type(i)` は、末尾の `&` を削除した後の対象型を返します（たとえば、`C&`、`C const&`、`const C&`、`const C const&` は `parameter_is_ref(i)` として `true`、`parameter_type(i)` としてそれぞれ `C`、`C`、`const C`、`const C`、`parameter_is_const(i)` としてそれぞれ `false`、`true`、`false`、`true` を報告します）。`parameter_is_const(i)` はスロットの const 性を報告するため、クラス対象が読み取り専用かどうかを判断するには `parameter_type(i)` も併せて検査してください。
 
 ## 実行可能なリフレクション
 
@@ -118,9 +118,9 @@ int doubled = twice.invoke_static<int>(21);
 
 公開されたスクリプトのインスタンス フィールドと、スクリプトのクラスまたはインターフェイスで宣言された公開メソッドを実行できます。抽象インターフェイス メソッドはレシーバーの実装に解決され、公開された既定メソッドと静的インターフェイス メソッドも呼び出せます。仮想呼び出しは動的ディスパッチされ、構造体のフィールド書き込みは元のオブジェクトを更新します。無効・偽造・失効・別プログラム・アクセス不可の記述子は実行時エラーになります。非公開メンバー、ホスト メンバー、静的フィールド、コンストラクター、デストラクター、削除済みメソッドは照会のみ可能です。C++、Python、C# AOT は現在、この実行操作をコンパイル時に拒否します。古い開発ビルドのバイトコード パッケージとの互換性はサポートしません。現在のコンパイラーでソースから再構築してください。[完全な例](../../../../Scripts/examples/reflection_executable.vs)も参照してください。
 
-`invoke` と `invoke_static` は参照引数と参照戻り値をサポートします。引数は `&value` または `ref value` と明示し、型を厳密に一致させます。書き込み可能な参照は読み取り専用ストレージに束縛できません。戻り値には `invoke<int&>(receiver, ...)` または `invoke<const int&>(receiver, ...)` を指定し、静的呼び出しでも同じ型を使用します。戻り値は別名と const を保持し、値として読む場合は参照先の値を取得します。通常の呼び出しと同じ管理された参照セルを使い、コピーによる書き戻しは行いません。全引数を検証してからメソッドに入り、例外前の変更は通常の呼び出し規則に従います。
+`invoke` と `invoke_static` は参照引数と参照戻り値をサポートします。引数は `&value` と明示し、型を厳密に一致させます。書き込み可能な参照は読み取り専用ストレージに束縛できません。戻り値には `invoke<int&>(receiver, ...)` または `invoke<const int&>(receiver, ...)` を指定し、静的呼び出しでも同じ型を使用します。戻り値は別名と const を保持し、値として読む場合は参照先の値を取得します。通常の呼び出しと同じ管理された参照セルを使い、コピーによる書き戻しは行いません。全引数を検証してからメソッドに入り、例外前の変更は通常の呼び出し規則に従います。
 
-参照戻り値を別の参照引数として渡す場合は、先にローカル参照へ束縛し、`&alias` または `ref alias` を渡してください。
+参照戻り値を別の参照引数として渡す場合は、先にローカル参照へ束縛し、`&alias` を渡してください。
 
 オブジェクト引数は呼び出し位置の静的な型でも検証されます。有効なアップキャストと null ハンドルは許可されますが、暗黙のダウンキャストはメソッド本体の実行前に拒否されます。ダウンキャストが必要な場合は、先に明示的な `cast<T>` を使用してください。`set<V>` はソースの型を `V` に代入できるかコンパイル時に検証します。`void` 式は引数にできません。
 
@@ -132,7 +132,7 @@ int doubled = twice.invoke_static<int>(21);
 
 `module_info()` は、エントリ モジュールから見える宣言を公開します。 `function_count()`、`global_count()`、および `type_count()` を境界として使用し、`function_info(i)` または `global_info(i)` を構築します。 `type_name(i)` は、表示されている各スクリプト タイプ名を返します。インポートされたプライベート宣言は公開されません。エントリモジュールのプライベート宣言とエクスポートされたインポートされた宣言は、通常のインポート/エクスポート ルールに従って引き続き表示されます。
 
-`function_info` は、名前、安定したリンケージ名、モジュール パス、戻り値とパラメーターの署名、`ref`/`const` フラグ、削除/エクスポートされたフラグ、および宣言メタデータを報告します。 `global_info` は、名前、リンケージ名、モジュール パス、宣言/実行時タイプ、const/エクスポート フラグ、および宣言メタデータを報告します。静的データ メンバーはフィールドのままであり、`global_info` では重複しません。
+`function_info` は、名前、安定したリンケージ名、モジュール パス、戻り値とパラメーターの署名、参照/`const` フラグ、削除/エクスポートされたフラグ、および宣言メタデータを報告します。 `global_info` は、名前、リンケージ名、モジュール パス、宣言/実行時タイプ、const/エクスポート フラグ、および宣言メタデータを報告します。静的データ メンバーはフィールドのままであり、`global_info` では重複しません。
 
 列挙型 `E` の場合、`enum_member_info<E>(type<E>().qualified_name, i)` を構築して、列挙子の名前、完全な `int64` 値、および宣言メタデータを検査します。これは、`type<E>` ですでに利用可能なコンパクトな列挙クエリを補完します。
 
@@ -301,4 +301,4 @@ int main()
 
 [ユーザー文書](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../../en-US/language-basics/reflection.md) · [fr-FR](../../fr-FR/language-basics/reflection.md) · [ja-JP](reflection.md) · [ko-KR](../../ko-KR/language-basics/reflection.md) · [zh-CN](../../zh-CN/language-basics/reflection.md) · [zh-TW](../../zh-TW/language-basics/reflection.md)
+言語: [en-US](../../en-US/language-basics/reflection.md) · [de-DE](../../de-DE/language-basics/reflection.md) · [es-ES](../../es-ES/language-basics/reflection.md) · [fr-FR](../../fr-FR/language-basics/reflection.md) · [it-IT](../../it-IT/language-basics/reflection.md) · [ja-JP](reflection.md) · [ko-KR](../../ko-KR/language-basics/reflection.md) · [pt-BR](../../pt-BR/language-basics/reflection.md) · [ru-RU](../../ru-RU/language-basics/reflection.md) · [zh-CN](../../zh-CN/language-basics/reflection.md) · [zh-TW](../../zh-TW/language-basics/reflection.md)

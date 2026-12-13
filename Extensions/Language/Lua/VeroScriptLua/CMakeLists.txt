@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 cmake_minimum_required(VERSION 3.25)
-set(_veroscript_lua_version 0.6.1)
+set(_veroscript_lua_version 0.7.1)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	project(VeroScriptLua VERSION "${_veroscript_lua_version}" LANGUAGES C CXX)
 	include(CTest)

@@ -1,6 +1,6 @@
 # 泛型
 
-泛型允许类型或函数在声明时使用类型参数，并在使用时替换为具体类型。VeroScript 支持泛型结构体、类、接口和函数，也支持 `where` 类型约束。
+泛型允许类型或函数在声明时使用类型和值参数，并在使用时替换为具体实参。VeroScript 支持泛型结构体、类、接口和函数，以及 `where` 接口约束、尾置 `requires (...)` 编译期约束与可复用的 `concept` 声明。
 
 ## 泛型类型
 
@@ -81,6 +81,97 @@ T describe<T>(T value) where T : IReadable, IName
 
 接口类型别名或别名链也可以作为约束：声明 `using Readable = IReadable;` 后，可写 `where T : Readable`。指向 `IBox<int>` 等具体泛型接口实例的别名同样支持。别名在声明所属模块中解析，实际类型仍须实现解析后的接口。
 
+## 编译期约束（`requires`）、`concept` 与 `if constexpr`
+
+VeroScript 将接口约束、编译期布尔约束、可复用结构化 concept 以及函数体级编译期分支清晰区分：
+
+| 语法构造 | 作用 | 示例 |
+| --- | --- | --- |
+| `template<...>` 或名称后置 `<...>` | 声明类型与值模板参数 | `template<T, int N>` 或 `readBlock<T, int N>` |
+| `template<Concept T>` | 单参数 concept 约束简写 | `template<Addable T>` 或 `combine<Addable T>` |
+| `where` | 要求满足接口契约 | `where T : IReader` |
+| `requires (...)` | 使用编译期 `bool` 表达式筛选候选 | `requires (N > 0 && N <= 64)` |
+| `concept` | 命名可复用的编译期约束或表达式探测 | `concept Readable<T> = requires(T x) { x.read(); };` |
+| `if constexpr (...)` | 在已选中的函数体内选择编译期分支 | `if constexpr (std::Hashable<T>) { ... }` |
+
+### 尾置 `requires (...)` 子句
+
+泛型自由函数、方法模板、泛型类、结构体与接口均可在 `where`（以及方法限定符或继承列表）之后附带可选的尾置 `requires` 子句：
+
+```VeroScript
+interface IReader
+{
+	virtual int read(int size) = 0;
+};
+
+class Reader : public IReader
+{
+public:
+	int read(int size) override
+	{
+		return size;
+	}
+};
+
+template<T, int N>
+int readBlock(T input)
+	where T : IReader
+	requires (N > 0 && N <= 64)
+{
+	return input.read(N);
+}
+
+int main()
+{
+	print(readBlock<Reader, 16>(Reader())); // 16
+	return 0;
+}
+```
+
+- 条件必须求值为编译期 `bool`（整数不会隐式转换）。支持标准短路求值（`&&`、`||`、`!`），因此当 `N == 0` 时，`requires (N != 0 && 64 / N > 0)` 会安全求值为 `false`。
+- 当整个条件仅为单个 concept 引用时，可省略外层括号（`requires Readable<T>`）。
+- 约束按顺序检查：先检查 `where`，再从左到右检查参数列表中的 concept 简写，最后检查尾置 `requires`。约束为 `false` 会直接淘汰该候选而不实例化函数体，从而允许选中其他可行重载。
+- **v1 范围边界**：0.7.1 暂不支持独立前置 `requires` 子句、别名模板约束、非模板声明上的约束，以及仅通过不同 `requires` 子句区分两个签名完全相同的重载。
+
+### `concept` 声明与 `requires(T x) { ... }` 探测
+
+使用 `concept` 对类型或值参数上的可复用约束命名。`requires(params) { ... }` 表达式检查子表达式是否合法，并可通过 `{ expr } -> ExpectedType;` 额外校验其精确结果类型：
+
+```VeroScript
+template<T>
+concept Addable = requires(T a, T b)
+{
+	a + b;
+};
+
+template<T>
+concept ClosedAddable = requires(T a, T b)
+{
+	{ a + b } -> T;
+};
+
+template<Addable T>
+T sum_two(T a, T b)
+{
+	return a + b;
+}
+
+int main()
+{
+	print(sum_two(20, 22)); // 42
+	if constexpr (ClosedAddable<int>)
+	{
+		print("closed");
+	}
+	return 0;
+}
+```
+
+- `template<T> concept Name = ...;` 与 `concept Name<T> = ...;` 两种写法均受支持。
+- `concept` 与 `requires` 为上下文关键字：在约束位置之外，名为 `concept` 或 `requires` 的普通函数、变量或类型依然有效。
+- concept 探测仅检查表达式合法性与访问权限，不会执行构造函数、方法或宿主回调。
+- 内置容器键 concept（`std::Equatable<T>` 与 `std::Hashable<K>`）请参阅[容器](containers.md)。
+
 ## 泛型成员和接口
 
 泛型类型可以继承接口或泛型基类，接口本身也可以带类型参数：
@@ -153,4 +244,4 @@ struct Buffer
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/language-basics/generics.md) · [fr-FR](../../fr-FR/language-basics/generics.md) · [ja-JP](../../ja-JP/language-basics/generics.md) · [ko-KR](../../ko-KR/language-basics/generics.md) · [zh-CN](generics.md) · [zh-TW](../../zh-TW/language-basics/generics.md)
+语言: [en-US](../../en-US/language-basics/generics.md) · [de-DE](../../de-DE/language-basics/generics.md) · [es-ES](../../es-ES/language-basics/generics.md) · [fr-FR](../../fr-FR/language-basics/generics.md) · [it-IT](../../it-IT/language-basics/generics.md) · [ja-JP](../../ja-JP/language-basics/generics.md) · [ko-KR](../../ko-KR/language-basics/generics.md) · [pt-BR](../../pt-BR/language-basics/generics.md) · [ru-RU](../../ru-RU/language-basics/generics.md) · [zh-CN](generics.md) · [zh-TW](../../zh-TW/language-basics/generics.md)

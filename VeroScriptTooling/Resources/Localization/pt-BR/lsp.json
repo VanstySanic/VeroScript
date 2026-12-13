@@ -1,0 +1,23 @@
+{
+  "lsp.code_action.format_document": "Formatar documento",
+  "lsp.code_action.implement_interface_member": "Implementar {0}",
+  "lsp.code_action.override_inherited_member": "Sobrescrever {0}",
+  "lsp.code_action.remove_duplicate_imports": "Remover importações duplicadas",
+  "lsp.completion.implement_interface_member": "Implementar membro da interface",
+  "lsp.completion.override_inherited_member": "Sobrescrever membro herdado",
+  "lsp.document_link.open_import": "Abrir módulo VeroScript importado",
+  "lsp.protocol.method_not_found": "método não encontrado: {0}",
+  "lsp.rename.missing_document_position": "textDocument/position ausente",
+  "lsp.rename.no_identifier_under_caret": "nenhum identificador renomeável sob o cursor",
+  "lsp.rename.symbol_cannot_be_renamed": "o símbolo não pode ser renomeado",
+  "lsp.rename.unsupported_line_endings": "A renomeação não suporta quebras de linha CR isoladas. Converta os documentos afetados para LF ou CRLF e tente novamente.",
+  "lsp.request_cancelled": "solicitação cancelada",
+  "lsp.request_timed_out": "tempo limite da solicitação esgotado",
+  "lsp.semantic_queue_full": "A fila de análise semântica está cheia",
+  "lsp.content_modified": "Documento ou dependência alterados durante a análise",
+  "lsp.semantic_analysis_stopped": "Análise semântica interrompida",
+  "lsp.host_bindings_current": "O catálogo de vinculações do host VeroScript está atualizado",
+  "lsp.host_bindings_last_snapshot": "O catálogo de vinculações do host VeroScript está indisponível; usando o último snapshot válido. {0}",
+  "lsp.host_bindings_unavailable": "O catálogo de vinculações do host VeroScript está indisponível; nenhuma vinculação do host foi carregada. {0}",
+  "lsp.project_package_analysis_timeout": "A análise de pacotes do projeto excedeu o orçamento de preparação."
+}

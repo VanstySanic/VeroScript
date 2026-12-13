@@ -16,7 +16,7 @@ public final class ScriptNames {
 		"bool", "int8", "uint8", "int16", "uint16", "int32", "uint32", "int64", "uint64",
 		"string", "wstring", "unsigned", "auto", "fn", "function", "fallthrough", "struct",
 		"import", "export", "using", "typedef", "namespace", "friend", "delete", "const",
-		"constexpr", "ref", "explicit", "virtual", "override", "where", "operator", "template", "in", "nullptr", "null");
+		"constexpr", "explicit", "virtual", "override", "where", "operator", "template", "in", "nullptr", "null");
 	private static final Set<String> CONTAINERS = Set.of(
 		"channel", "array", "map", "multimap", "set", "multiset", "queue", "priority_queue",
 		"stack", "ordered_map", "ordered_multimap", "deque", "ordered_multiset");

@@ -151,7 +151,7 @@ void main()
 	auto f=[callback=N::make]()->int{return callback();};
 	assert(N::calls==0 && f()==42 && f()==43 && N::calls==2);
 	auto direct=N::Inner::make;
-	fn()->int typed=N.Inner.make;
+	fn()->int typed=N::Inner::make;
 	auto global=[callback=::N::Inner::make]()->int{return callback();};
 	assert(direct()==7 && typed()==7 && global()==7);
 	auto create=[callback=N::make_result]()->N::Result{return callback();};
@@ -474,7 +474,7 @@ void main()
 {
 	map<string,int> values=map<string,int>();
 	values["key"]=7;
-	for(ref pair<string,int> entry:values)
+	for(pair<string,int>& entry:values)
 	{
 		{
 			static int entry=42;
@@ -749,7 +749,7 @@ void main()
 	}
 	for (const auto* Source : {
 	         "void main(){static int value=value;}",
-	         "void main(){static ref int value=1;}",
+	         "void main(){static int& value=1;}",
 	         "void main(){auto f=[x=1,x=2]()->int{return x;};}",
 	         "void main(){auto f=[x=1](int x)->int{return x;};}",
 	         "void main(){auto f=[&x=1]()->int{return x;};}",
@@ -1595,7 +1595,7 @@ void main()
 }
 )vs",
 	        "6\n9\n1\n11\n11\n12\n7\n",
-	        "reflected struct, global, map, static const-ref calls preserve storage and single evaluation"))
+	        "reflected struct, global, map, static const-calls& preserve storage and single evaluation"))
 	{
 		return EXIT_FAILURE;
 	}
@@ -2699,7 +2699,7 @@ int result=bare()+direct()+nested();assert(local==1 && cached==1);return result;
 int write(){auto f=[&]()->int{value++;return pick();};return f();}
 };
 class Parent {public:int read()const{return 7;}};
-class Child:Parent{public:int read()const{auto f=[=]()->int{return Super.read();};return f();}};
+class Child:Parent{public:int read()const{auto f=[=]()->int{return Super::read();};return f();}};
 void main(){const ConstLambda c=ConstLambda();ConstLambda m=ConstLambda();
 assert(c.read()==6 && m.write()==1 && m.value==1);
 const Child child=Child();assert(child.read()==7);
@@ -2723,14 +2723,14 @@ auto parameter=[](Parent Super)->int{return Super.read();};assert(parameter(Pare
 		if (!Expect(!CompileSource(Source), "const-this lambda rejects member mutation")) return EXIT_FAILURE;
 	}
 	if (!Expect(!CompileSource("class Parent{public:int read(){return 1;}};"
-	                           "class Child:Parent{public:int read()const{auto f=[&]()->int{return Super.read();};return f();}};"
+	                           "class Child:Parent{public:int read()const{auto f=[&]()->int{return Super::read();};return f();}};"
 	                           "void main(){}"),
 	        "const-this lambda rejects mutable base method"))
 	{
 		return EXIT_FAILURE;
 	}
 	if (!Expect(!CompileSource("class Parent{public:int read()const{return 1;}};"
-	                           "class Child:Parent{public:int read()const{auto f=[]()->int{return Super.read();};return f();}};"
+	                           "class Child:Parent{public:int read()const{auto f=[]()->int{return Super::read();};return f();}};"
 	                           "void main(){}"),
 	        "captureless lambda rejects implicit Super capture"))
 	{

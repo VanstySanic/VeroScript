@@ -33,4 +33,4 @@ import "path.vs";
 
 [使用者文件](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../../en-US/standard-library/path.md) · [fr-FR](../../fr-FR/standard-library/path.md) · [ja-JP](../../ja-JP/standard-library/path.md) · [ko-KR](../../ko-KR/standard-library/path.md) · [zh-CN](../../zh-CN/standard-library/path.md) · [zh-TW](path.md)
+語言: [en-US](../../en-US/standard-library/path.md) · [de-DE](../../de-DE/standard-library/path.md) · [es-ES](../../es-ES/standard-library/path.md) · [fr-FR](../../fr-FR/standard-library/path.md) · [it-IT](../../it-IT/standard-library/path.md) · [ja-JP](../../ja-JP/standard-library/path.md) · [ko-KR](../../ko-KR/standard-library/path.md) · [pt-BR](../../pt-BR/standard-library/path.md) · [ru-RU](../../ru-RU/standard-library/path.md) · [zh-CN](../../zh-CN/standard-library/path.md) · [zh-TW](path.md)

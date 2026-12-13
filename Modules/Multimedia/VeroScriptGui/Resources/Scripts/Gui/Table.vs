@@ -32,7 +32,7 @@ namespace VS::Gui
 			if (ch == "9") return 9;
 			return -1;
 		}
-		export bool TryParseTableNumber(string text, ref double value)
+		export bool TryParseTableNumber(string text, double& value)
 		{
 			int64 n = len(text);
 			int64 i = 0;
@@ -81,8 +81,8 @@ namespace VS::Gui
 			{
 				double a = 0.0;
 				double b = 0.0;
-				bool okA = VS::Gui::Internal::TryParseTableNumber(left, ref a);
-				bool okB = VS::Gui::Internal::TryParseTableNumber(right, ref b);
+				bool okA = VS::Gui::Internal::TryParseTableNumber(left, &a);
+				bool okB = VS::Gui::Internal::TryParseTableNumber(right, &b);
 				if (okA && okB)
 				{
 					if (a < b) return -1;
@@ -458,7 +458,22 @@ namespace VS::Gui
 			}
 			virtualDefaults = false;
 			virtualData = weak<VS::Gui::Internal::VirtualTableData>();
-			content.SetChildren(widgets);
+			virtualAllKeys = array<string>();
+			authoredRowsBackup = array<Widget>();
+			groupOrder = array<string>();
+			if (sortedColumn != "" && columnIndices.has(sortedColumn))
+			{
+				widgets = VsguiSortAuthoredRowWidgets(widgets, sortedColumn, sortAscending);
+			}
+			if (hasActiveFilter || groupedColumn != "")
+			{
+				authoredRowsBackup = widgets;
+				VsguiRebuildAuthoredView();
+			}
+			else
+			{
+				content.SetChildren(widgets);
+			}
 		}
 		@ GuiMethod void SetVirtualRows(array<array<string>> values, double rowHeight = 28, int64 overscan = 2)
 		{
@@ -521,6 +536,24 @@ namespace VS::Gui
 				}
 				throw;
 			}
+			if (VsguiGetVirtualRows() != nullptr && virtualDefaults && virtualData.lock() == data)
+			{
+				authoredRowsBackup = array<Widget>();
+				groupOrder = array<string>();
+				virtualAllKeys = source;
+				if (sortedColumn != "" && columnIndices.has(sortedColumn))
+				{
+					virtualAllKeys = VsguiSortVirtualKeyList(virtualAllKeys, data, sortedColumn, sortAscending);
+					if (!hasActiveFilter && groupedColumn == "")
+					{
+						SetVirtualOrder(virtualAllKeys);
+					}
+				}
+				if (hasActiveFilter || groupedColumn != "")
+				{
+					VsguiApplyFilterAndGroup();
+				}
+			}
 		}
 		@ GuiMethod void SetCellText(string rowKey, string columnKey, string text)
 		{
@@ -562,74 +595,16 @@ namespace VS::Gui
 				assert(virtualDefaults, "Custom virtual tables sort their source through SetVirtualOrder");
 				VS::Gui::Internal::VirtualTableData data = virtualData.lock();
 				assert(data != nullptr, "Virtual table source is not available");
-				array<string> order = VsguiGetVirtualRows().GetKeys();
-				array<string> values = array<string>();
-				for (string key : order)
+				if (len(virtualAllKeys) > 0)
 				{
-					values.push(data.Rows[key][columnIndex]);
+					virtualAllKeys = VsguiSortVirtualKeyList(virtualAllKeys, data, columnKey, ascending);
 				}
-				for (int64 width = 1; width < len(order); width *= 2)
-				{
-					array<string> merged = array<string>();
-					array<string> mergedValues = array<string>();
-					for (int64 start = 0; start < len(order); start += width * 2)
-					{
-						int64 middle = min(start + width, len(order));
-						int64 end = min(start + width * 2, len(order));
-						int64 left = start, right = middle;
-						while (left < middle || right < end)
-						{
-							int cmp = 0;
-							if (left < middle && right < end)
-							{
-								cmp = hasCustom ? columnComparators[columnKey](values[right], values[left]) : VS::Gui::Internal::CompareTypedCell(values[right], values[left], sortType);
-							}
-							bool takeRight = right < end && (left == middle || (ascending ? cmp < 0 : cmp > 0));
-							int64 index = takeRight ? right++: left++;
-							merged.push(order[index]);
-							mergedValues.push(values[index]);
-						}
-					}
-					order = merged;
-					values = mergedValues;
-				}
+				array<string> order = VsguiSortVirtualKeyList(VsguiGetVirtualRows().GetKeys(), data, columnKey, ascending);
 				SetVirtualOrder(order);
 				VsguiCommitSort(columnKey, ascending);
 				return;
 			}
-			array<Widget> rows = VsguiCollectAuthoredRows();
-			array<string> values = array<string>();
-			for (Widget row : rows)
-			{
-				values.push(VsguiReadRowCellText(cast<TableRow>(row), columnIndex));
-			}
-			// Stable bottom-up merge: read each cell once, keep equal rows in authored order.
-			for (int64 width = 1; width < len(rows); width *= 2)
-			{
-				array<Widget> merged = array<Widget>();
-				array<string> keys = array<string>();
-				for (int64 start = 0; start < len(rows); start += width * 2)
-				{
-					int64 middle = min(start + width, len(rows));
-					int64 end = min(start + width * 2, len(rows));
-					int64 left = start;
-					int64 right = middle;
-					while (left < middle || right < end)
-					{
-						int cmp = 0;
-						if (left < middle && right < end)
-						{
-							cmp = hasCustom ? columnComparators[columnKey](values[right], values[left]) : VS::Gui::Internal::CompareTypedCell(values[right], values[left], sortType);
-						}
-						bool takeRight = right < end && (left == middle || (ascending ? cmp < 0 : cmp > 0));
-						int64 index = takeRight ? right++: left++;
-						merged.push(rows[index]);
-						keys.push(values[index]);
-					}
-				}
-				rows = merged;
-				values = keys;
-			}
+			array<Widget> rows = VsguiSortAuthoredRowWidgets(VsguiCollectAuthoredRows(), columnKey, ascending);
 			if (hasActiveFilter || groupedColumn != "")
 			{
 				authoredRowsBackup = rows;
@@ -1202,6 +1177,10 @@ namespace VS::Gui
 		void VsguiConfigureVirtualSource(bool builtin) override
 		{
 			virtualDefaults = builtin;
+			if (!builtin)
+			{
+				virtualAllKeys = array<string>();
+			}
 		}
 		void OnInitialized() override
 		{
@@ -1228,6 +1207,84 @@ namespace VS::Gui
 			ItemActivated.broadcast(this, key);
 		}
 	private:
+		array<string> VsguiSortVirtualKeyList(array<string> order, VS::Gui::Internal::VirtualTableData data, string columnKey, bool ascending) const
+		{
+			int64 columnIndex = columnIndices[columnKey];
+			TableColumn sortCol = GetColumns()[columnIndex];
+			string sortType = sortCol.GetSortType();
+			bool hasCustom = columnComparators.has(columnKey);
+			array<string> values = array<string>();
+			for (string key : order)
+			{
+				values.push(data.Rows[key][columnIndex]);
+			}
+			for (int64 width = 1; width < len(order); width *= 2)
+			{
+				array<string> merged = array<string>();
+				array<string> mergedValues = array<string>();
+				for (int64 start = 0; start < len(order); start += width * 2)
+				{
+					int64 middle = min(start + width, len(order));
+					int64 end = min(start + width * 2, len(order));
+					int64 left = start, right = middle;
+					while (left < middle || right < end)
+					{
+						int cmp = 0;
+						if (left < middle && right < end)
+						{
+							cmp = hasCustom ? columnComparators[columnKey](values[right], values[left]) : VS::Gui::Internal::CompareTypedCell(values[right], values[left], sortType);
+						}
+						bool takeRight = right < end && (left == middle || (ascending ? cmp < 0 : cmp > 0));
+						int64 index = takeRight ? right++: left++;
+						merged.push(order[index]);
+						mergedValues.push(values[index]);
+					}
+				}
+				order = merged;
+				values = mergedValues;
+			}
+			return order;
+		}
+		array<Widget> VsguiSortAuthoredRowWidgets(array<Widget> rows, string columnKey, bool ascending) const
+		{
+			int64 columnIndex = columnIndices[columnKey];
+			TableColumn sortCol = GetColumns()[columnIndex];
+			string sortType = sortCol.GetSortType();
+			bool hasCustom = columnComparators.has(columnKey);
+			array<string> values = array<string>();
+			for (Widget row : rows)
+			{
+				values.push(VsguiReadRowCellText(cast<TableRow>(row), columnIndex));
+			}
+			// Stable bottom-up merge: read each cell once, keep equal rows in authored order.
+			for (int64 width = 1; width < len(rows); width *= 2)
+			{
+				array<Widget> merged = array<Widget>();
+				array<string> keys = array<string>();
+				for (int64 start = 0; start < len(rows); start += width * 2)
+				{
+					int64 middle = min(start + width, len(rows));
+					int64 end = min(start + width * 2, len(rows));
+					int64 left = start;
+					int64 right = middle;
+					while (left < middle || right < end)
+					{
+						int cmp = 0;
+						if (left < middle && right < end)
+						{
+							cmp = hasCustom ? columnComparators[columnKey](values[right], values[left]) : VS::Gui::Internal::CompareTypedCell(values[right], values[left], sortType);
+						}
+						bool takeRight = right < end && (left == middle || (ascending ? cmp < 0 : cmp > 0));
+						int64 index = takeRight ? right++: left++;
+						merged.push(rows[index]);
+						keys.push(values[index]);
+					}
+				}
+				rows = merged;
+				values = keys;
+			}
+			return rows;
+		}
 		bool VsguiHasTableRow(string rowKey) const
 		{
 			if (IsVirtualized() && virtualDefaults)

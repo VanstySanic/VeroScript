@@ -22,7 +22,7 @@ int current = Util::Seed;
 int next = Util::next_seed();
 ```
 
-修飾名により、所有する名前空間が明示的になります。型メンバー、列挙型メンバー、静的メンバーにも `::` を優先します。
+修飾名により、所有する名前空間が明示的になります。名前空間メンバー、型メンバー、列挙型メンバー、静的メンバーにも `::` を使用します（`.` は値・インスタンスアクセス専用です）。
 
 ```VeroScript
 enum class State
@@ -115,7 +115,7 @@ std::print(std::format("selected: {}", selected.get()));
 互換性エイリアスは残ります。 `std::` はコンパイル時に解決され、何も追加されません。
 VM または JIT ディスパッチ。 `std::sqrt` などのソース ライブラリ関数には引き続き必要があります
 通常のモジュールのインポート。修飾は `import`/`export` をバイパスしません。
-グローバル `std` 名前空間は予約されており、スクリプトで拡張することはできません。
+グローバル `std` 名前空間は予約されており、スクリプトで拡張することはできません。明示的な `std::` および `::std::` は標準宣言へ直接解決され、同じ短縮名を持つユーザー型や関数から分離されます。
 
 ネームスペースは名前を整理しますが、エクスポート ステータスは自動的に変更されません。宣言がそのモジュールの外部に表示されるかどうかは、引き続きモジュールの `export` ルールによって制御されます。
 
@@ -150,4 +150,4 @@ int value = MathTools::base + 3;
 
 [ユーザー文書](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../../en-US/language-basics/namespaces.md) · [fr-FR](../../fr-FR/language-basics/namespaces.md) · [ja-JP](namespaces.md) · [ko-KR](../../ko-KR/language-basics/namespaces.md) · [zh-CN](../../zh-CN/language-basics/namespaces.md) · [zh-TW](../../zh-TW/language-basics/namespaces.md)
+言語: [en-US](../../en-US/language-basics/namespaces.md) · [de-DE](../../de-DE/language-basics/namespaces.md) · [es-ES](../../es-ES/language-basics/namespaces.md) · [fr-FR](../../fr-FR/language-basics/namespaces.md) · [it-IT](../../it-IT/language-basics/namespaces.md) · [ja-JP](namespaces.md) · [ko-KR](../../ko-KR/language-basics/namespaces.md) · [pt-BR](../../pt-BR/language-basics/namespaces.md) · [ru-RU](../../ru-RU/language-basics/namespaces.md) · [zh-CN](../../zh-CN/language-basics/namespaces.md) · [zh-TW](../../zh-TW/language-basics/namespaces.md)

@@ -73,4 +73,4 @@ PreparedProgram は宣言、操作、由来、依存指紋を保持します。M
 
 [開発者ドキュメント](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/ja-JP/index.md)
 
-言語: [en-US](../en-US/compile-processing.md) · [fr-FR](../fr-FR/compile-processing.md) · [ja-JP](compile-processing.md) · [ko-KR](../ko-KR/compile-processing.md) · [zh-CN](../zh-CN/compile-processing.md) · [zh-TW](../zh-TW/compile-processing.md)
+言語: [en-US](../en-US/compile-processing.md) · [de-DE](../de-DE/compile-processing.md) · [es-ES](../es-ES/compile-processing.md) · [fr-FR](../fr-FR/compile-processing.md) · [it-IT](../it-IT/compile-processing.md) · [ja-JP](compile-processing.md) · [ko-KR](../ko-KR/compile-processing.md) · [pt-BR](../pt-BR/compile-processing.md) · [ru-RU](../ru-RU/compile-processing.md) · [zh-CN](../zh-CN/compile-processing.md) · [zh-TW](../zh-TW/compile-processing.md)

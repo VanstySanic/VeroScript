@@ -2,7 +2,7 @@
 
 VS::Json::converter<T> は活動中 VM の script 値を変換し、入出力 Schema を生成します。native extension 登録後に bindings、processors、dependencies、Owners を module environment へまとめて渡し、project owner は json provider に依存を宣言してからコンパイルします。カタログだけでは processor を提供できません。native C++ 変換は独立です。
 
-write(ref value) は const ref を明示します。write_with_options/read_with_options/try_write/try_read と options 形式は通常の失敗で false と VS::Json::error、出力保持、成功時にエラーを消去します。取消、timeout、回復不能 VM エラーは実行を終了します。
+`write(value)` は読み取り専用参照（`const T&`）を受け取ります。write_with_options/read_with_options/try_write/try_read と options 形式は通常の失敗で false と VS::Json::error、出力保持、成功時にエラーを消去します。取消、timeout、回復不能 VM エラーは実行を終了します。
 
 bool／整数／有限 float／string は型と範囲を保持し、整数を double にしません。enum は member 名で JsonName により変更できます。array/deque/queue/stack/priority_queue は values() の順、stack は底から上です。set は重複拒否、multiset は個数保持です。string key の map/ordered_map は object、それ以外と全 multimap は key_value_pairs が必要です。公開 struct/class instance field を変換し、class は null を許容、VS::Json::value は元値を保持します。hash の順序はコンテナー契約、挿入順には ordered を使います。特殊 host 型や function には明示 converter が必要です。
 
@@ -37,7 +37,7 @@ public:
 int main()
 {
 	Record source = Record();
-	VS::Json::value document = VS::Json::converter<Record>::write(ref source);
+	VS::Json::value document = VS::Json::converter<Record>::write(source);
 	Record result = VS::Json::converter<Record>::read(document);
 	VS::Json::schema shape = VS::Json::compile_schema(VS::Json::converter<Record>::schema());
 	assert(result.id == 7 && shape.is_valid(document));
@@ -57,4 +57,4 @@ static VS::Json::value schema(VS::Json::mapping_context context);
 
 [JSON](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-[en-US](../../en-US/Reference/script-mapping.md) · [fr-FR](../../fr-FR/Reference/script-mapping.md) · [ja-JP](script-mapping.md) · [ko-KR](../../ko-KR/Reference/script-mapping.md) · [zh-CN](../../zh-CN/Reference/script-mapping.md) · [zh-TW](../../zh-TW/Reference/script-mapping.md)
+[en-US](../../en-US/Reference/script-mapping.md) · [de-DE](../../de-DE/Reference/script-mapping.md) · [es-ES](../../es-ES/Reference/script-mapping.md) · [fr-FR](../../fr-FR/Reference/script-mapping.md) · [it-IT](../../it-IT/Reference/script-mapping.md) · [ja-JP](script-mapping.md) · [ko-KR](../../ko-KR/Reference/script-mapping.md) · [pt-BR](../../pt-BR/Reference/script-mapping.md) · [ru-RU](../../ru-RU/Reference/script-mapping.md) · [zh-CN](../../zh-CN/Reference/script-mapping.md) · [zh-TW](../../zh-TW/Reference/script-mapping.md)

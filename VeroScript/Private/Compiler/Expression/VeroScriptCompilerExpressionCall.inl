@@ -112,47 +112,7 @@
 					{
 						const FExpr& RawArgument = *Call.GetArguments()[ArgumentIndex];
 						const std::string& EncodedParamType = ParamTypes[ArgumentIndex];
-						const bool bConstRefParam =
-						    EncodedParamType.rfind("const ref ", 0) == 0;
-						const bool bRefParam = bConstRefParam || EncodedParamType.rfind("ref ", 0) == 0;
-						const bool bRefArgument = RawArgument.Kind == EExprKind::Ref;
-						if (bRefArgument != bRefParam)
-						{
-							ReportErrorId(
-							    bRefParam
-							        ? "diag.ref_parameter_requires_ref_argument"
-							        : "diag.ref_argument_requires_ref_parameter",
-							    Expression.Location);
-							return false;
-						}
-						const std::string ValueParamType = bConstRefParam
-						    ? EncodedParamType.substr(10)
-						    : (bRefParam ? EncodedParamType.substr(4) : EncodedParamType);
-						const FExpr& Argument = UnwrapRefOperand(RawArgument);
-						if (bRefParam)
-						{
-							if (!ValidateRefArgumentType(
-							        ValueParamType, Argument, Expression.Location, bConstRefParam) ||
-							    !CompileRefArgument(
-							        Emitter,
-							        Argument,
-							        Expression.Location,
-							        !bConstRefParam))
-							{
-								return false;
-							}
-							continue;
-						}
-						const std::string PreviousExpectedType = ExpressionExpectedType;
-						ExpressionExpectedType = ValueParamType;
-						const bool bCompiledArg = CompileExpression(Argument);
-						const bool bCoerced = bCompiledArg && EmitValueCoercionForTarget(Emitter, ValueParamType, Argument, Expression.Location);
-						if (bCoerced && NeedsPassByValueCopy(ValueParamType) && !CanTransferCoercedValue(Argument, ValueParamType))
-						{
-							EmitValueCopy(Emitter, ValueParamType);
-						}
-						ExpressionExpectedType = PreviousExpectedType;
-						if (!bCompiledArg || !bCoerced)
+						if (!CompileOperatorArgument(Emitter, RawArgument, EncodedParamType, Expression.Location))
 						{
 							return false;
 						}
@@ -885,47 +845,7 @@
 						{
 							const FExpr& RawArgument = *Call.GetArguments()[ArgumentIndex];
 							const std::string& EncodedParamType = ParamTypes[ArgumentIndex];
-							const bool bConstRefParam =
-							    EncodedParamType.rfind("const ref ", 0) == 0;
-							const bool bRefParam = bConstRefParam || EncodedParamType.rfind("ref ", 0) == 0;
-							const bool bRefArgument = RawArgument.Kind == EExprKind::Ref;
-							if (bRefArgument != bRefParam)
-							{
-								ReportErrorId(
-								    bRefParam
-								        ? "diag.ref_parameter_requires_ref_argument"
-								        : "diag.ref_argument_requires_ref_parameter",
-								    Expression.Location);
-								return false;
-							}
-							const std::string ValueParamType = bConstRefParam
-							    ? EncodedParamType.substr(10)
-							    : (bRefParam ? EncodedParamType.substr(4) : EncodedParamType);
-							const FExpr& Argument = UnwrapRefOperand(RawArgument);
-							if (bRefParam)
-							{
-								if (!ValidateRefArgumentType(
-								        ValueParamType, Argument, Expression.Location, bConstRefParam) ||
-								    !CompileRefArgument(
-								        Emitter,
-								        Argument,
-								        Expression.Location,
-								        !bConstRefParam))
-								{
-									return false;
-								}
-								continue;
-							}
-							const std::string PreviousExpectedType = ExpressionExpectedType;
-							ExpressionExpectedType = ValueParamType;
-							const bool bCompiledArg = CompileExpression(Argument);
-							const bool bCoerced = bCompiledArg && EmitValueCoercionForTarget(Emitter, ValueParamType, Argument, Expression.Location);
-							if (bCoerced && NeedsPassByValueCopy(ValueParamType) && !CanTransferCoercedValue(Argument, ValueParamType))
-							{
-								EmitValueCopy(Emitter, ValueParamType);
-							}
-							ExpressionExpectedType = PreviousExpectedType;
-							if (!bCompiledArg || !bCoerced)
+							if (!CompileOperatorArgument(Emitter, RawArgument, EncodedParamType, Expression.Location))
 							{
 								return false;
 							}
@@ -979,6 +899,10 @@
 					if (Builtin->Id == EBuiltinId::ScalarParse || Builtin->Id == EBuiltinId::ScalarTryParse || Builtin->Id == EBuiltinId::NumericTypeValidate || (Builtin->Id >= EBuiltinId::MakeSynchronized && Builtin->Id <= EBuiltinId::SynchronizedFetchAdd) || Builtin->Id == EBuiltinId::TypedTaskAwait || Builtin->Id == EBuiltinId::TypedTaskAwaitFor || Builtin->Id == EBuiltinId::TaskGroupAwaitAll || Builtin->Id == EBuiltinId::TaskArrayAwaitAll)
 					{
 						return CompileTypedStandardLibraryCall(Call, Builtin->Id, Emitter);
+					}
+					if (Builtin->Id == EBuiltinId::StdHash || Builtin->Id == EBuiltinId::StdKeyEqual)
+					{
+						return CompileStdKeyOperationCall(Call, Builtin->Id, Emitter);
 					}
 					if (Builtin->Id == EBuiltinId::TryReadLine || Builtin->Id == EBuiltinId::TryReadToken || Builtin->Id == EBuiltinId::TryGetEnv)
 					{
@@ -1666,6 +1590,10 @@
 						ReportError("map constructor expects no arguments", Expression.Location);
 						return false;
 					}
+					if (!ValidateFieldTypeName(EffectiveCallee, Expression.Location))
+					{
+						return false;
+					}
 					Emitter.EmitU16Operand(
 					    EOpcode::NewMap,
 					    AddString(QualifyTypeName(NormalizeTypeAlias(EffectiveCallee), CurrentModulePath)));
@@ -1677,6 +1605,10 @@
 					if (!Call.GetArguments().empty())
 					{
 						ReportError("set constructor expects no arguments", Expression.Location);
+						return false;
+					}
+					if (!ValidateFieldTypeName(EffectiveCallee, Expression.Location))
+					{
 						return false;
 					}
 					Emitter.EmitU16Operand(
@@ -1691,6 +1623,10 @@
 						ReportError(
 						    "multiset constructor expects no arguments",
 						    Expression.Location);
+						return false;
+					}
+					if (!ValidateFieldTypeName(EffectiveCallee, Expression.Location))
+					{
 						return false;
 					}
 					Emitter.EmitU16Operand(
@@ -1753,6 +1689,10 @@
 					if (!Call.GetArguments().empty())
 					{
 						ReportError("ordered_map constructor expects no arguments", Expression.Location);
+						return false;
+					}
+					if (!ValidateFieldTypeName(EffectiveCallee, Expression.Location))
+					{
 						return false;
 					}
 					Emitter.EmitU16Operand(
@@ -1821,7 +1761,9 @@
 						    ArgumentIndex < Call.GetArguments().size();
 						    ++ArgumentIndex)
 						{
-							if (Call.GetArguments()[ArgumentIndex]->Kind == EExprKind::Ref && !NativeParamFlagIsRef(NativeParamFlagAt(Signature, ArgumentIndex)))
+							const auto Flag = NativeParamFlagAt(Signature, ArgumentIndex);
+							const bool bNativeParamIsRef = NativeParamFlagIsRef(Flag);
+							if (Call.GetArguments()[ArgumentIndex]->Kind == EExprKind::Ref && !bNativeParamIsRef)
 							{
 								ReportErrorId("diag.native_does_not_accept_ref_arguments",
 								    Expression.Location);
@@ -1829,11 +1771,11 @@
 							}
 							const std::string ParamTypeName =
 							    ResolveNativeParamTypeName(Signature, ArgumentIndex);
-							if (Call.GetArguments()[ArgumentIndex]->Kind == EExprKind::Ref)
+							if (bNativeParamIsRef)
 							{
-								const auto Flag = NativeParamFlagAt(Signature, ArgumentIndex);
 								if (!CompileOperatorArgument(Emitter, *Call.GetArguments()[ArgumentIndex],
-								        ((Flag & NativeParamFlagConstRef) ? "const ref " : "ref ") + ParamTypeName, Expression.Location))
+								        ((Flag & NativeParamFlagConstRef) ? "const ref " : "ref ") + ParamTypeName, Expression.Location,
+								        ArgumentIndex < Signature.ParamTypes.size() && Signature.ParamTypes[ArgumentIndex] == ENativeType::HostObject))
 								{
 									return false;
 								}
@@ -2011,15 +1953,16 @@
 					}
 					for (std::size_t ArgumentIndex = 0; ArgumentIndex < Call.GetArguments().size(); ++ArgumentIndex)
 					{
-						if (Call.GetArguments()[ArgumentIndex]->Kind == EExprKind::Ref && !NativeParamFlagIsRef(NativeParamFlagAt(*Native, ArgumentIndex)))
+						const auto Flag = NativeParamFlagAt(*Native, ArgumentIndex);
+						const bool bNativeParamIsRef = NativeParamFlagIsRef(Flag);
+						if (Call.GetArguments()[ArgumentIndex]->Kind == EExprKind::Ref && !bNativeParamIsRef)
 						{
 							ReportErrorId("diag.native_does_not_accept_ref_arguments", Expression.Location);
 							return false;
 						}
 						const std::string ParamTypeName = ResolveNativeParamTypeName(*Native, ArgumentIndex);
-						if (Call.GetArguments()[ArgumentIndex]->Kind == EExprKind::Ref)
+						if (bNativeParamIsRef)
 						{
-							const auto Flag = NativeParamFlagAt(*Native, ArgumentIndex);
 							if (!CompileOperatorArgument(Emitter, *Call.GetArguments()[ArgumentIndex],
 							        ((Flag & NativeParamFlagConstRef) ? "const ref " : "ref ") + ParamTypeName,
 							        Expression.Location, Native->ParamTypes[ArgumentIndex] == ENativeType::HostObject))
@@ -2078,18 +2021,18 @@
 						CallArgTypeNames.emplace_back();
 						continue;
 					}
-					const bool bArgIsRef = ArgExpr->Kind == EExprKind::Ref;
-					const FExpr& Arg = UnwrapRefOperand(*ArgExpr);
-					std::string ArgType;
-					if (!TryResolveExprTypeName(Arg, ArgType))
+					if (Call.bImplicitReceiverRefBinding && ArgIndex == 0)
 					{
-						ArgType.clear();
+						const FExpr& Arg = UnwrapRefOperand(*ArgExpr);
+						std::string ArgType;
+						if (TryResolveExprTypeName(Arg, ArgType) && !ArgType.empty())
+						{
+							ArgType = EncodeRefCallArgType(Arg, std::move(ArgType));
+						}
+						CallArgTypeNames.push_back(std::move(ArgType));
+						continue;
 					}
-					else if ((bArgIsRef || (Call.bImplicitReceiverRefBinding && ArgIndex == 0)) && !ArgType.empty())
-					{
-						ArgType = EncodeRefCallArgType(Arg, std::move(ArgType));
-					}
-					CallArgTypeNames.push_back(std::move(ArgType));
+					CallArgTypeNames.push_back(EncodeOperatorArgType(*ArgExpr));
 				}
 				{
 					const FFunctionDecl* GenericCandidate = nullptr;
@@ -2201,15 +2144,26 @@
 				std::vector<std::string> SpecializedParamTypes;
 				if (FuncDecl)
 				{
+					const auto StripArgCategory = [](std::string_view T) -> std::string_view
+					{
+						if (T.rfind("const lvalue ", 0) == 0) return T.substr(13);
+						if (T.rfind("lvalue ", 0) == 0 || T.rfind("rvalue ", 0) == 0) return T.substr(7);
+						if (T.rfind("const ref ", 0) == 0) return T.substr(10);
+						if (T.rfind("ref ", 0) == 0) return T.substr(4);
+						return T;
+					};
 					for (std::size_t I = 0; I < CallArgTypeNames.size(); ++I)
 					{
-						if (StandardLibrary::IsDiscreteArgument(FuncDecl->Name, I) && !StandardLibrary::IsScalarParseType(CanonicalTypeNameForCoercion(CallArgTypeNames[I]), true))
+						const std::string BareArg(StripArgCategory(CallArgTypeNames[I]));
+						if (StandardLibrary::IsDiscreteArgument(FuncDecl->Name, I) && !StandardLibrary::IsScalarParseType(CanonicalTypeNameForCoercion(BareArg), true))
 						{
 							ReportErrorId("diag.stdlib_arguments", Expression.Location);
 							return false;
 						}
 					}
-					if (FuncDecl->Name == "__std_clamp" && Call.TypeArgs.empty() && CallArgTypeNames.size() == 3 && (CallArgTypeNames[0] != CallArgTypeNames[1] || CallArgTypeNames[0] != CallArgTypeNames[2]))
+					if (FuncDecl->Name == "__std_clamp" && Call.TypeArgs.empty() && CallArgTypeNames.size() == 3 &&
+					    (StripArgCategory(CallArgTypeNames[0]) != StripArgCategory(CallArgTypeNames[1]) ||
+					        StripArgCategory(CallArgTypeNames[0]) != StripArgCategory(CallArgTypeNames[2])))
 					{
 						ReportErrorId("diag.stdlib_arguments", Expression.Location);
 						return false;
@@ -2303,35 +2257,20 @@
 					{
 						const FExpr& RawArgument = *Call.GetArguments()[ArgumentIndex];
 						const bool bParamIsRef = FuncDecl->Parameters[ArgumentIndex].bIsRef;
-						const bool bArgIsRef = RawArgument.Kind == EExprKind::Ref || (Call.bImplicitReceiverRefBinding && ArgumentIndex == 0 && bParamIsRef);
-						if (bArgIsRef != bParamIsRef)
-						{
-							ReportErrorId(
-							    bParamIsRef
-							        ? "diag.ref_parameter_requires_ref_argument"
-							        : "diag.ref_argument_requires_ref_parameter",
-							    Expression.Location);
-							return false;
-						}
 						const FExpr& Argument = UnwrapRefOperand(RawArgument);
 						const std::string ParamType = ParameterType(*FuncDecl, ArgumentIndex);
 						if (!ValidateDynamicArrayAssignment(ParamType, Argument, Expression.Location))
 						{
 							return false;
 						}
-						if (bArgIsRef)
+						if (bParamIsRef || RawArgument.Kind == EExprKind::Ref)
 						{
-							const bool bMutableRef = !NormalizeTypeQualifiers(
+							const bool bSlotConst = NormalizeTypeQualifiers(
 							    ParamType, FuncDecl->Parameters[ArgumentIndex].bIsConst, FuncDecl->ModulePath).bSlotConst;
-							if (!ValidateRefArgumentType(ParamType, Argument, Expression.Location, !bMutableRef))
-							{
-								return false;
-							}
-							if (!CompileRefArgument(
-							        Emitter,
-							        Argument,
-							        Expression.Location,
-							        bMutableRef))
+							const std::string EncodedParam = bParamIsRef
+							    ? ((bSlotConst ? "const ref " : "ref ") + ParamType)
+							    : ParamType;
+							if (!CompileOperatorArgument(Emitter, RawArgument, EncodedParam, Expression.Location))
 							{
 								return false;
 							}
@@ -2439,16 +2378,6 @@
 					{
 						const FExpr& RawArgument = *Call.GetArguments()[ArgumentIndex];
 						const bool bParamIsRef = ArgumentIndex < FuncDecl->Parameters.size() && FuncDecl->Parameters[ArgumentIndex].bIsRef;
-						const bool bArgIsRef = RawArgument.Kind == EExprKind::Ref || (Call.bImplicitReceiverRefBinding && ArgumentIndex == 0 && bParamIsRef);
-						if (bArgIsRef != bParamIsRef)
-						{
-							ReportErrorId(
-							    bParamIsRef
-							        ? "diag.ref_parameter_requires_ref_argument"
-							        : "diag.ref_argument_requires_ref_parameter",
-							    Expression.Location);
-							return false;
-						}
 						const FExpr& Argument = UnwrapRefOperand(RawArgument);
 						const std::string ParamType = ArgumentIndex < FuncDecl->Parameters.size()
 						    ? (!TemplateParameterNames(*FuncDecl).empty()
@@ -2459,19 +2388,14 @@
 						{
 							return false;
 						}
-						if (bArgIsRef)
+						if (bParamIsRef || RawArgument.Kind == EExprKind::Ref)
 						{
-							const bool bMutableRef = !(ArgumentIndex < FuncDecl->Parameters.size() &&
-							    NormalizeTypeQualifiers(ParamType, FuncDecl->Parameters[ArgumentIndex].bIsConst, FuncDecl->ModulePath).bSlotConst);
-							if (!ParamType.empty() && !ValidateRefArgumentType(ParamType, Argument, Expression.Location, !bMutableRef))
-							{
-								return false;
-							}
-							if (!CompileRefArgument(
-							        Emitter,
-							        Argument,
-							        Expression.Location,
-							        bMutableRef))
+							const bool bSlotConst = ArgumentIndex < FuncDecl->Parameters.size() &&
+							    NormalizeTypeQualifiers(ParamType, FuncDecl->Parameters[ArgumentIndex].bIsConst, FuncDecl->ModulePath).bSlotConst;
+							const std::string EncodedParam = bParamIsRef
+							    ? ((bSlotConst ? "const ref " : "ref ") + ParamType)
+							    : ParamType;
+							if (!CompileOperatorArgument(Emitter, RawArgument, EncodedParam, Expression.Location))
 							{
 								return false;
 							}
@@ -2660,11 +2584,6 @@
 								const std::string PreviousExpectedType = ExpressionExpectedType;
 								ExpressionExpectedType = ParamType;
 								const auto& Parameter = MatchingCtor->Parameters[ArgIndex];
-								if (Parameter.bIsRef && Argument.Kind != EExprKind::Ref && !(Module->Types[GenericTypeIndex].Kind == EScriptObjectKind::Struct && IsCopyConstructor(*MatchingCtor, ResolvedLinkage, ResolveOwnerModulePath(ResolvedLinkage))))
-								{
-									ReportError("constructor reference arguments require an explicit ref marker", Expression.Location);
-									return false;
-								}
 								const auto ParamNorm = NormalizeTypeQualifiers(
 								    QualifyTypeName(NormalizeTypeAlias(ParamType, CurrentModulePath), CurrentModulePath),
 								    Parameter.bIsConst, CurrentModulePath);
@@ -2811,11 +2730,6 @@
 								const std::string PreviousExpectedType = ExpressionExpectedType;
 								ExpressionExpectedType = ParamType;
 								const auto& Parameter = MatchingCtor->Parameters[ArgIndex];
-								if (Parameter.bIsRef && Argument.Kind != EExprKind::Ref && !(Module->Types[ExpectedTypeIndex].Kind == EScriptObjectKind::Struct && IsCopyConstructor(*MatchingCtor, ResolvedLinkage, ResolveOwnerModulePath(ResolvedLinkage))))
-								{
-									ReportError("constructor reference arguments require an explicit ref marker", Expression.Location);
-									return false;
-								}
 								const auto ParamNorm = NormalizeTypeQualifiers(
 								    QualifyTypeName(NormalizeTypeAlias(ParamType, CurrentModulePath), CurrentModulePath),
 								    Parameter.bIsConst, CurrentModulePath);
@@ -2975,11 +2889,6 @@
 							const std::string PreviousExpectedType = ExpressionExpectedType;
 							ExpressionExpectedType = ParamType;
 							const auto& Parameter = MatchingCtor->Parameters[ArgIndex];
-							if (Parameter.bIsRef && Argument.Kind != EExprKind::Ref && !(Module->Types[TypeIndex].Kind == EScriptObjectKind::Struct && IsCopyConstructor(*MatchingCtor, TypeLinkageName, ResolveOwnerModulePath(TypeLinkageName))))
-							{
-								ReportError("constructor reference arguments require an explicit ref marker", Expression.Location);
-								return false;
-							}
 							const auto ParamNorm = NormalizeTypeQualifiers(
 							    QualifyTypeName(NormalizeTypeAlias(ParamType, CurrentModulePath), CurrentModulePath),
 							    Parameter.bIsConst, CurrentModulePath);

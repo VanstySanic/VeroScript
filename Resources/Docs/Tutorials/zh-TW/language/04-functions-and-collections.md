@@ -95,4 +95,4 @@ int main()
 
 [教學](../index.md)
 
-語言: [en-US](../../en-US/language/04-functions-and-collections.md) · [fr-FR](../../fr-FR/language/04-functions-and-collections.md) · [ja-JP](../../ja-JP/language/04-functions-and-collections.md) · [ko-KR](../../ko-KR/language/04-functions-and-collections.md) · [zh-CN](../../zh-CN/language/04-functions-and-collections.md) · [zh-TW](04-functions-and-collections.md)
+語言: [en-US](../../en-US/language/04-functions-and-collections.md) · [de-DE](../../de-DE/language/04-functions-and-collections.md) · [es-ES](../../es-ES/language/04-functions-and-collections.md) · [fr-FR](../../fr-FR/language/04-functions-and-collections.md) · [it-IT](../../it-IT/language/04-functions-and-collections.md) · [ja-JP](../../ja-JP/language/04-functions-and-collections.md) · [ko-KR](../../ko-KR/language/04-functions-and-collections.md) · [pt-BR](../../pt-BR/language/04-functions-and-collections.md) · [ru-RU](../../ru-RU/language/04-functions-and-collections.md) · [zh-CN](../../zh-CN/language/04-functions-and-collections.md) · [zh-TW](04-functions-and-collections.md)

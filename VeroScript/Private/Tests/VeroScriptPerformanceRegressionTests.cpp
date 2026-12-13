@@ -632,15 +632,15 @@ namespace
 		Compare("int64 work(int64 x,int one){int64 value=x;value=(value+one)*0;return value;}"
 		        "void main(){print(work(9223372036854775807i64,1));}",
 		    "", Factory, true);
-		Compare("int64 work(ref int64 x,int a){int64 local=0;x=(x+a)*2;return x;}"
-		        "void main(){int64 value=9007199254740993i64;print(work(ref value,3));print(value);}",
+		Compare("int64 work(int64& x,int a){int64 local=0;x=(x+a)*2;return x;}"
+		        "void main(){int64 value=9007199254740993i64;print(work(&value,3));print(value);}",
 		    "18014398509481992\n18014398509481992\n", Factory);
 		Compare("int work(int x,int y){int a=x;int b=y;a=(a*3+b*2-5)%97;b=(a+7)/(y+1);return a+b;}"
 		        "void main(){print(work(8,2));print(work(-8,2));}",
 		    "33\n-31\n", Factory);
 		Compare("int work(int a,int b){a=(a+1)*b;return a;}void main(){print(work(2147483647,0));}", "", Factory, true);
 		Compare("int work(int a,int b){a=(a+b)/(b-b);return a;}void main(){print(work(7,3));}", "", Factory, true);
-		Compare("int work(ref int a,int b){a=(a+b)*2;return a;}void main(){int a=4;print(work(ref a,3));print(a);}",
+		Compare("int work(int& a,int b){a=(a+b)*2;return a;}void main(){int a=4;print(work(&a,3));print(a);}",
 		    "14\n14\n", Factory);
 		Compare("int work(string text,int n){int total=0;for(int i=0;i<n;i++)total=to_int((total+len(text))%1009);return total;}"
 		        "void main(){print(work(\"abcd\",7));print(work(\"\",9));}",
@@ -795,8 +795,8 @@ namespace
 		    "7\n3\n9\n34\n", Factory);
 		Compare("int trace=0;int selected(int value){try{if(value<0)throw 31;return value+1;}"
 		        "finally{trace=trace*10+2;}}int caught(){try{return selected(-1);}catch(int error){return error+1;}}"
-		        "int& forward(int& value){return value;}void bump(ref int value){value+=3;}"
-		        "void main(){int value=5;ref int alias=forward(&value);bump(ref alias);print(value);"
+		        "int& forward(int& value){return value;}void bump(int& value){value+=3;}"
+		        "void main(){int value=5;int& alias=forward(&value);bump(&alias);print(value);"
 		        "print(selected(4));print(caught());print(trace);}",
 		    "8\n5\n32\n22\n", Factory);
 		Compare("int depth=0;int recurse(int count){if(count==0)return 1;return recurse(count-1)+1;}"
@@ -1036,22 +1036,22 @@ namespace
 		        "wstring self=L\"x\";for(int i=0;i<6;i++)self=self+self;print(len(self));}",
 		    "head\nheadabcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789\n"
 		    "abcdefghijklmnopqrstuvwxyz0123456789\n64\n", Factory);
-		Compare("void grow(ref string target,ref string suffix){target+=suffix;}"
-		        "struct Item{string text;};void main(){string s=\"a\";grow(ref s,ref s);print(s);"
-		        "string suffix=\"yz\";array<string> a={\"x\"};grow(ref a[0],ref suffix);print(a[0]);"
-		        "Item item=Item();item.text=\"q\";grow(ref item.text,ref suffix);print(item.text);print(suffix);}",
+		Compare("void grow(string& target,string& suffix){target+=suffix;}"
+		        "struct Item{string text;};void main(){string s=\"a\";grow(&s,&s);print(s);"
+		        "string suffix=\"yz\";array<string> a={\"x\"};grow(&a[0],&suffix);print(a[0]);"
+		        "Item item=Item();item.text=\"q\";grow(&item.text,&suffix);print(item.text);print(suffix);}",
 		    "aa\nxyz\nqyz\nyz\n", Factory);
 	}
 
 	void StringLocalAppendMutationObserver(const std::shared_ptr<const IJitBackendFactory>& Factory)
 	{
 		auto Compiled = VeroScriptCompile::CompileSource(
-		    "void grow(ref string target,ref string suffix){target+=suffix;}"
+		    "void grow(string& target,string& suffix){target+=suffix;}"
 		    "class AppendBox{public:string text=\"a\";array<string> items=array<string>();"
 		    "AppendBox(){items.push(\"x\");}};"
 		    "void main(){AppendBox box=AppendBox();string suffix=\"!\";string empty=\"\";"
-		    "grow(ref box.text,ref suffix);grow(ref box.text,ref empty);"
-		    "grow(ref box.items[0],ref suffix);print(box.text);print(box.items[0]);}",
+		    "grow(&box.text,&suffix);grow(&box.text,&empty);"
+		    "grow(&box.items[0],&suffix);print(box.text);print(box.items[0]);}",
 		    "string-local-append-observer.vs");
 		Require(Compiled.bSuccess, Compiled.Error.Message);
 		std::shared_ptr<const FBytecodeModule> Module = std::move(Compiled.Module);
@@ -1158,9 +1158,9 @@ namespace
 					"exact-string append preserves parameter/global/self snapshots and governed diagnostics/counts");
 			}
 		}
-		Compare("void grow(ref string text,ref string suffix){text+=to_string(suffix);}"
-			"void main(){string text=\"a\";grow(ref text,ref text);print(text);"
-			"string suffix=\"b\\0c\";grow(ref text,ref suffix);print(len(text));assert(suffix==\"b\\0c\");}",
+		Compare("void grow(string& text,string& suffix){text+=to_string(suffix);}"
+			"void main(){string text=\"a\";grow(&text,&text);print(text);"
+			"string suffix=\"b\\0c\";grow(&text,&suffix);print(len(text));assert(suffix==\"b\\0c\");}",
 			"aa\n5\n", Factory);
 		Compare("void main(){string text=\"a\";string suffix=\"b\";try{"
 			"for(int i=0;i<3;i++)text+=to_string(suffix);print(text);int zero=0;print(1/zero);"
@@ -1230,8 +1230,8 @@ namespace
 					"wide append retains canonical UTF-16 conversion, source snapshots and execution controls");
 			}
 		}
-		Compare("void grow(ref string text,ref wstring suffix){text+=to_string(suffix);}"
-			"void main(){string text=\"a\";wstring suffix=L\"b\\0c\";grow(ref text,ref suffix);print(len(text));"
+		Compare("void grow(string& text,wstring& suffix){text+=to_string(suffix);}"
+			"void main(){string text=\"a\";wstring suffix=L\"b\\0c\";grow(&text,&suffix);print(len(text));"
 			"assert(suffix==L\"b\\0c\");}", "4\n", Factory);
 		Compare(std::string("int work(wstring suffix){wstring saved=suffix;string text=\"\";"
 			"for(int i=0;i<4;i++)text+=to_string(suffix);assert(saved==suffix);return to_int(len(text));}"
@@ -1279,13 +1279,13 @@ namespace
 		// Later arguments that replace the string must observe a by-value snapshot.
 		const std::string Queries =
 		    "import \"string.vs\";string global=\"xyz\";"
-		    "int read(ref string text,int64 index){return std::strings::char_code(text,index);}"
-		    "int replace(ref string text){text=\"z\";return 0;}"
+		    "int read(string& text,int64 index){return std::strings::char_code(text,index);}"
+		    "int replace(string& text){text=\"z\";return 0;}"
 		    "string identity(string text){return text;}"
 		    "void main(){string text=\"a\\0\xC3\xA9\";int64 index=2;"
-		    "print(std::strings::char_code(text,0));print(read(ref text,1));print(read(ref text,index));"
+		    "print(std::strings::char_code(text,0));print(read(&text,1));print(read(&text,index));"
 		    "print(std::strings::char_code(text,3));string saved=identity(text);"
-		    "print(std::strings::char_code(text,replace(ref text)));print(text);"
+		    "print(std::strings::char_code(text,replace(&text)));print(text);"
 		    "print(std::strings::char_code(saved,1));print(std::strings::char_code(saved,2));"
 		    "print(std::strings::char_code(global,1));}";
 		Compare(Queries, "97\n0\n195\n169\n97\nz\n0\n195\n121\n", Factory);
@@ -1294,14 +1294,14 @@ namespace
 		        "text+=\"!\";assert(copy==\"a\\0b\");print(len(text));"
 		        "wstring wide=L\"x\\0y\";wstring saved=wide_identity(wide);wide=wide_identity(wide);"
 		        "wide+=L\"!\";assert(saved==L\"x\\0y\");print(len(wide));}", "4\n4\n", Factory);
-		Compare("int mutate(ref string text){text=\"changed\";return 7;}"
+		Compare("int mutate(string& text){text=\"changed\";return 7;}"
 		        "void main(){string text=\"\";for(int i=0;i<4;i++)text+=to_string(i-2);"
-		        "print(text);string old=\"old\";old+=to_string(mutate(ref old));print(old);"
+		        "print(text);string old=\"old\";old+=to_string(mutate(&old));print(old);"
 		        "int64 low=-9223372036854775807i64-1i64;int64 high=9223372036854775807i64;"
 		        "string wide=\"\";wide+=to_string(low);wide+=\";\";wide+=to_string(high);print(wide);}",
 		    "-2-101\nold7\n-9223372036854775808;9223372036854775807\n", Factory);
-		Compare("int calls=0;string mutate(ref string text){calls++;text=\"changed\";return \"tail\";}"
-		        "wstring mutate_wide(ref wstring text){calls++;text=L\"changed\";return L\"wide\";}"
+		Compare("int calls=0;string mutate(string& text){calls++;text=\"changed\";return \"tail\";}"
+		        "wstring mutate_wide(wstring& text){calls++;text=L\"changed\";return L\"wide\";}"
 		        "void main(){string chunk=\"ab\\0c\";wstring wide=L\"xy\\0z\";string text=\"\";"
 		        "text+=to_string(chunk);assert(text==chunk);print(len(text));"
 		        "text=\"\";text+=to_string(wide);assert(text==to_string(wide));print(len(text));"
@@ -1309,8 +1309,8 @@ namespace
 		        "array<string> parts={chunk};array<wstring> wide_parts={wide};"
 		        "text=\"\";text+=to_string(parts[0]);assert(text==chunk);print(len(text));"
 		        "text=\"\";text+=to_string(wide_parts[0]);assert(text==to_string(wide));print(len(text));"
-		        "text=\"old\";text+=to_string(mutate(ref text));print(text);"
-		        "text=\"start\";text+=to_string(mutate_wide(ref wide));print(text);"
+		        "text=\"old\";text+=to_string(mutate(&text));print(text);"
+		        "text=\"start\";text+=to_string(mutate_wide(&wide));print(text);"
 		        "assert(wide==L\"changed\");assert(chunk==\"ab\\0c\");print(calls);}",
 		    "4\n4\n5\n4\n4\noldtail\nstartwide\n2\n", Factory);
 		for (const auto& Index : {"-1", "3", "2147483648i64", "9223372036854775807i64"})
@@ -2275,11 +2275,11 @@ int main(int Argc, char** Argv)
 		ShortReadSelection(Factory);
 		NativeProviderOwnership(Factory);
 		ScalarArgumentPacking(Factory);
-		Compare("string update(ref string s){s=\"changed\";return \"tail\";}"
+		Compare("string update(string& s){s=\"changed\";return \"tail\";}"
 		        "void main(){array<string> chunks={\"ab\",\"cd\",\"e\"};string text=\"\";"
 		        "for(int i=0;i<7;i++)text+=chunks[(i+1)%3];string snapshot=text;"
 		        "text+=text;print(snapshot);print(text);string suffix=\"!\";text+=suffix;"
-		        "print(text);string old=\"old\";old+=update(ref old);print(old);}",
+		        "print(text);string old=\"old\";old+=update(&old);print(old);}",
 		    "cdeabcdeabcd\ncdeabcdeabcdcdeabcdeabcd\ncdeabcdeabcdcdeabcdeabcd!\noldtail\n", Factory);
 		Compare("void main(){array<string>a={\"x\"};string s=\"kept\";print(s);s+=a[1];}",
 		    "kept\n", Factory, true);
@@ -2381,16 +2381,16 @@ int main(int Argc, char** Argv)
 		    "a:abcbcbcbcbc\n", Factory);
 		Compare("void main(){wstring s=L\"a\";wstring copy=s;for(int i=0;i<5;i++)s+=L\"bc\";print(copy+L\":\"+s);}",
 		    "a:abcbcbcbcbc\n", Factory);
-		Compare("void edit(ref string s){s+=\"c\";}void main(){string s=\"a\";edit(ref s);string t=(s+=\"b\");print(s+\":\"+t);}",
+		Compare("void edit(string& s){s+=\"c\";}void main(){string s=\"a\";edit(&s);string t=(s+=\"b\");print(s+\":\"+t);}",
 		    "acb:acb\n", Factory);
 		Compare("string s=\"a\";string rhs(){s=\"b\";return \"c\";}void main(){s=s+rhs();print(s);}", "ac\n", Factory);
 		Compare("void main(){string s=\"a\\0b\";print(len(s));wstring w=L\"a\\0b\";print(len(w));}", "3\n3\n", Factory);
 		Compare("string global=\"a\\0bc\";wstring wide=L\"x\\0y\";"
 		        "class Text{public:string value=\"12345\";wstring wvalue=L\"123456\";}"
-		        "int64 measure(ref string s,ref wstring w){return len(s)+len(w);}"
+		        "int64 measure(string& s,wstring& w){return len(s)+len(w);}"
 		        "void main(){Text box=Text();print(len(global));print(len(wide));print(len(box.value));"
-		        "print(len(box.wvalue));print(measure(ref global,ref wide));"
-		        "print(measure(ref box.value,ref box.wvalue));global+=\"!\";box.value+=\"!\";"
+		        "print(len(box.wvalue));print(measure(&global,&wide));"
+		        "print(measure(&box.value,&box.wvalue));global+=\"!\";box.value+=\"!\";"
 		        "print(len(global));print(len(box.value));}",
 		    "4\n3\n5\n6\n7\n11\n5\n6\n", Factory);
 		Compare("int work(){array<int> a=array<int>();a.push(1);a.push(2);a.push(3);int total=0;"

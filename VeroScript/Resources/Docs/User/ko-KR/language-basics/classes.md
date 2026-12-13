@@ -166,6 +166,57 @@ int main()
 
 추상 클래스는 `virtual int value() const = 0;`과 같은 순수 가상 메서드를 선언할 수 있습니다. 구현되지 않은 순수 가상 슬롯이 있는 클래스는 인스턴스화할 수 없습니다. 가상 소멸자는 파생 개체가 기본 클래스 ID를 통해 소멸될 때 올바른 소멸 경로를 보장합니다.
 
+### 명시적 조상 메서드 호출
+
+단일 호출에서 동적 디스패치를 우회하고 특정 조상의 구현을 호출하려면 `::`를 사용하여 대상 조상 타입으로 메서드 이름을 한정합니다.
+
+```VeroScript
+class A
+{
+public:
+	virtual int value() const
+	{
+		return 1;
+	}
+};
+
+class B : public A
+{
+public:
+	int value() const override
+	{
+		return A::value() + 10;
+	}
+};
+
+class C : public B
+{
+public:
+	int fromA() const
+	{
+		return A::value(); // 1 (B를 건너뜀)
+	}
+
+	int fromSuper() const
+	{
+		return Super::value(); // 11 (직계 부모 B)
+	}
+};
+
+int main()
+{
+	C item = C();
+	print(item.A::value()); // 1
+	print(item.B::value()); // 11
+	return 0;
+}
+```
+
+- 인스턴스 메서드 내부에서 `A::f()`와 `this.A::f()`는 현재 객체에 대해 `A`의 구현을 호출합니다. 외부에서는 `obj.A::f()`(또는 `obj.N::Base<int>::f()` 같은 한정/제네릭 조상 이름)를 사용합니다.
+- 항상 직계 부모 클래스를 가리키는 `Super::f()`와 달리, 명시적 조상 한정은 도달 가능한 모든 직접·간접 기본 클래스를 대상으로 하거나 다중 상속의 중의성을 해소할 수 있습니다(`Left::f()` 대 `Right::f()`).
+- 정적으로 바인딩되는 것은 해당 한정 호출 자체뿐이며, 선택된 기본 메서드 내부에서 수행되는 일반 가상 호출은 실제 객체에 대해 계속 동적으로 디스패치됩니다.
+- 파생 타입이 조상 타입 `A`와 같은 이름의 필드도 선언한 경우 `obj.A.f()`는 필드에 접근하며 `obj.A::f()`는 충돌로 진단됩니다. 조상 구현을 선택하려면 타입 별칭(`using ParentA = A;`)을 도입해 `obj.ParentA::f()`로 작성하세요.
+
 인터페이스, 상속 액세스 및 다중 상속에 대한 전체 규칙은 [인터페이스](interfaces.md) 문서에서 다룹니다.
 
 ## 소멸자
@@ -226,4 +277,4 @@ public:
 
 [사용자 문서](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../../en-US/language-basics/classes.md) · [fr-FR](../../fr-FR/language-basics/classes.md) · [ja-JP](../../ja-JP/language-basics/classes.md) · [ko-KR](classes.md) · [zh-CN](../../zh-CN/language-basics/classes.md) · [zh-TW](../../zh-TW/language-basics/classes.md)
+언어: [en-US](../../en-US/language-basics/classes.md) · [de-DE](../../de-DE/language-basics/classes.md) · [es-ES](../../es-ES/language-basics/classes.md) · [fr-FR](../../fr-FR/language-basics/classes.md) · [it-IT](../../it-IT/language-basics/classes.md) · [ja-JP](../../ja-JP/language-basics/classes.md) · [ko-KR](classes.md) · [pt-BR](../../pt-BR/language-basics/classes.md) · [ru-RU](../../ru-RU/language-basics/classes.md) · [zh-CN](../../zh-CN/language-basics/classes.md) · [zh-TW](../../zh-TW/language-basics/classes.md)

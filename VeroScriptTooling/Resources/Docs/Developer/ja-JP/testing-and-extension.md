@@ -66,4 +66,4 @@ DAP アダプターでは、初期化、起動または接続、ブレークポ�
 
 [開発者文書](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/ja-JP/index.md)
 
-言語: [en-US](../en-US/testing-and-extension.md) · [fr-FR](../fr-FR/testing-and-extension.md) · [ja-JP](testing-and-extension.md) · [ko-KR](../ko-KR/testing-and-extension.md) · [zh-CN](../zh-CN/testing-and-extension.md) · [zh-TW](../zh-TW/testing-and-extension.md)
+言語: [en-US](../en-US/testing-and-extension.md) · [de-DE](../de-DE/testing-and-extension.md) · [es-ES](../es-ES/testing-and-extension.md) · [fr-FR](../fr-FR/testing-and-extension.md) · [it-IT](../it-IT/testing-and-extension.md) · [ja-JP](testing-and-extension.md) · [ko-KR](../ko-KR/testing-and-extension.md) · [pt-BR](../pt-BR/testing-and-extension.md) · [ru-RU](../ru-RU/testing-and-extension.md) · [zh-CN](../zh-CN/testing-and-extension.md) · [zh-TW](../zh-TW/testing-and-extension.md)

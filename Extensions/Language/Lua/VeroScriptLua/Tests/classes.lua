@@ -58,7 +58,7 @@ assert(session:load_source([[
 	LuaCounter echo(LuaCounter counter) { return counter; }
 	int calls() { LuaCounter item(3); return item.value + LuaCounter::twice(10); }
 	string overloaded(LuaCounter counter) { return counter.add("value="); }
-	int ref_write(LuaCounter input) { int x = 5; input.write_ref(ref x); return x; }
+	int ref_write(LuaCounter input) { int x = 5; input.write_ref(&x); return x; }
 	bool alias(LuaCounter input) { return input == input.identity(); }
 	void churn() { for (int i = 0; i < 256; i++) { LuaCounter item(i); } }
 	int failure() { LuaCounter bad(-1); return bad.value; }

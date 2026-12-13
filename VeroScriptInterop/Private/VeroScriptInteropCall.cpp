@@ -39,13 +39,14 @@ namespace VeroScript::Interop
 			}
 		}
 
-		template <class FInvoke>
+		template <class FResolveMask, class FInvoke>
 		vs_interop_status InvokeNestedCall(
 		    ::vs_interop_call_context* Context,
 		    ::vs_interop_value* const* Arguments,
 		    const std::uint64_t ArgumentCount,
 		    ::vs_interop_value* OutReturn,
 		    vs_interop_nested_result* OutResult,
+		    FResolveMask&& ResolveMask,
 		    FInvoke&& Invoke)
 		{
 			if (!Context || !Context->Native || !Context->Native->ScriptInvoker || !OutResult ||
@@ -85,6 +86,20 @@ namespace VeroScript::Interop
 				{
 					return Status;
 				}
+				std::vector<std::uint8_t> WritableRefMask;
+				if (const auto MaskStatus = ResolveMask(Invoker, Values, WritableRefMask);
+				    MaskStatus != VS_INTEROP_STATUS_OK)
+				{
+					return MaskStatus;
+				}
+				if (const auto AliasStatus = ValidateWritableOutputAliasing(
+				        Arguments, ArgumentCount, WritableRefMask, OutReturn);
+				    AliasStatus != VS_INTEROP_STATUS_OK)
+				{
+					return StoreCallContextError(*Context,
+					    "overlapping writable Interop output handles are not allowed",
+					    AliasStatus);
+				}
 				FValue Return = std::int32_t{0};
 				const FStagedValueResults Staging(*Context->Owner, Return, &Values);
 				std::string Error;
@@ -97,7 +112,7 @@ namespace VeroScript::Interop
 					return VS_INTEROP_STATUS_OK;
 				}
 
-				PublishNestedCallValues(Arguments, Values, OutReturn, Return);
+				PublishNestedCallValues(Arguments, Values, WritableRefMask, OutReturn, Return);
 				OutResult->outcome = VS_INTEROP_NESTED_RETURNED;
 				return VS_INTEROP_STATUS_OK;
 			}
@@ -129,6 +144,7 @@ namespace VeroScript::Interop
 		    ::vs_interop_value* const* Arguments,
 		    const std::uint64_t ArgumentCount,
 		    const std::vector<FValue>& Values,
+		    const std::vector<std::uint8_t>& WritableRefMask,
 		    const FValue& Return,
 		    ::vs_interop_value* OutReturn,
 		    vs_interop_run_result* OutResult)
@@ -145,7 +161,7 @@ namespace VeroScript::Interop
 			{
 				return VS_INTEROP_STATUS_OK;
 			}
-			if (const auto Status = CommitArguments(Arguments, ArgumentCount, Values);
+			if (const auto Status = CommitArguments(Arguments, ArgumentCount, Values, WritableRefMask);
 			    Status != VS_INTEROP_STATUS_OK)
 			{
 				SetError(State, "unable to write back an Interop ref/out argument");
@@ -305,14 +321,35 @@ extern "C"
 				VeroScript::Interop::SetError(State, "invalid Interop function arguments");
 				return Status;
 			}
+			const std::string Name = VeroScript::Interop::CopyString(function_name);
+			std::vector<std::uint8_t> WritableRefMask;
+			if (const auto* Module = State.Session.GetLoadedModule();
+			    Module && Values.size() <= std::numeric_limits<std::uint8_t>::max())
+			{
+				std::uint16_t FunctionIndex = static_cast<std::uint16_t>(-1);
+				if (VeroScript::ModuleMeta::TryResolveFreeFunction(
+				        *Module, Name, static_cast<std::uint8_t>(Values.size()),
+				        FunctionIndex, Values.empty() ? nullptr : Values.data()) == VeroScript::EMethodResolveStatus::Found &&
+				    FunctionIndex < Module->Functions.size())
+				{
+					WritableRefMask = VeroScript::Interop::BuildWritableRefMask(Module->Functions[FunctionIndex]);
+				}
+			}
+			if (const auto AliasStatus = VeroScript::Interop::ValidateWritableOutputAliasing(
+			        arguments, argument_count, WritableRefMask, out_return);
+			    AliasStatus != VS_INTEROP_STATUS_OK)
+			{
+				VeroScript::Interop::SetError(State, "overlapping writable Interop output handles are not allowed");
+				VeroScript::Interop::InitializeFailedRunResult(out_result);
+				return AliasStatus;
+			}
 			VeroScript::FValue Return = std::int32_t{0};
 			const VeroScript::Interop::FScopedSessionActivity Activity(State, out_result);
 			const VeroScript::Interop::FStagedValueResults Staging(State, Return, &Values);
 			const VeroScript::FRunResult Result = State.Session.CallFunction(
-			    VeroScript::Interop::CopyString(function_name), Values,
-			    out_return ? &Return : nullptr);
+			    Name, Values, out_return ? &Return : nullptr);
 			return VeroScript::Interop::FinishCall(State, Result, arguments,
-			    argument_count, Values, Return, out_return, out_result);
+			    argument_count, Values, WritableRefMask, Return, out_return, out_result);
 		}
 		catch (...)
 		{
@@ -355,14 +392,35 @@ extern "C"
 			{
 				return Status;
 			}
+			const std::string Name = VeroScript::Interop::CopyString(method_name);
+			std::vector<std::uint8_t> WritableRefMask;
+			if (const auto* Module = State.Session.GetLoadedModule();
+			    Module && Values.size() <= std::numeric_limits<std::uint8_t>::max())
+			{
+				std::uint16_t FunctionIndex = static_cast<std::uint16_t>(-1);
+				if (VeroScript::ModuleMeta::TryResolveInstanceMethodOnType(
+				        *Module, Object->GetTypeName(), Name, static_cast<std::uint8_t>(Values.size()),
+				        FunctionIndex, Values.empty() ? nullptr : Values.data()) == VeroScript::EMethodResolveStatus::Found &&
+				    FunctionIndex < Module->Functions.size())
+				{
+					WritableRefMask = VeroScript::Interop::BuildWritableRefMask(Module->Functions[FunctionIndex]);
+				}
+			}
+			if (const auto AliasStatus = VeroScript::Interop::ValidateWritableOutputAliasing(
+			        arguments, argument_count, WritableRefMask, out_return);
+			    AliasStatus != VS_INTEROP_STATUS_OK)
+			{
+				VeroScript::Interop::SetError(State, "overlapping writable Interop output handles are not allowed");
+				VeroScript::Interop::InitializeFailedRunResult(out_result);
+				return AliasStatus;
+			}
 			VeroScript::FValue Return = std::int32_t{0};
 			const VeroScript::Interop::FScopedSessionActivity Activity(State, out_result);
 			const VeroScript::Interop::FStagedValueResults Staging(State, Return, &Values);
 			const VeroScript::FRunResult Result = State.Session.CallMethod(
-			    Object, VeroScript::Interop::CopyString(method_name), Values,
-			    out_return ? &Return : nullptr);
+			    Object, Name, Values, out_return ? &Return : nullptr);
 			return VeroScript::Interop::FinishCall(State, Result, arguments,
-			    argument_count, Values, Return, out_return, out_result);
+			    argument_count, Values, WritableRefMask, Return, out_return, out_result);
 		}
 		catch (...)
 		{
@@ -405,15 +463,36 @@ extern "C"
 			{
 				return Status;
 			}
+			const std::string Name = VeroScript::Interop::CopyString(method_name);
+			std::vector<std::uint8_t> WritableRefMask;
+			if (const auto* Module = State.Session.GetLoadedModule();
+			    Module && Values.size() <= std::numeric_limits<std::uint8_t>::max())
+			{
+				std::uint16_t FunctionIndex = static_cast<std::uint16_t>(-1);
+				if (VeroScript::ModuleMeta::TryResolveInstanceMethodOnType(
+				        *Module, Object->GetTypeName(), Name, static_cast<std::uint8_t>(Values.size()),
+				        FunctionIndex, Values.empty() ? nullptr : Values.data()) == VeroScript::EMethodResolveStatus::Found &&
+				    FunctionIndex < Module->Functions.size())
+				{
+					WritableRefMask = VeroScript::Interop::BuildWritableRefMask(Module->Functions[FunctionIndex]);
+				}
+			}
+			if (const auto AliasStatus = VeroScript::Interop::ValidateWritableOutputAliasing(
+			        arguments, argument_count, WritableRefMask, out_return);
+			    AliasStatus != VS_INTEROP_STATUS_OK)
+			{
+				VeroScript::Interop::SetError(State, "overlapping writable Interop output handles are not allowed");
+				VeroScript::Interop::InitializeFailedRunResult(out_result);
+				return AliasStatus;
+			}
 			VeroScript::FValue Return = std::int32_t{0};
 			const VeroScript::Interop::FScopedSessionActivity Activity(State, out_result);
 			const VeroScript::Interop::FStagedValueResults Staging(State, Return, &Values);
 			const VeroScript::FRunResult Result =
 			    State.Session.CallMethodBypassingInterceptor(Object,
-			        VeroScript::Interop::CopyString(method_name), Values,
-			        out_return ? &Return : nullptr);
+			        Name, Values, out_return ? &Return : nullptr);
 			return VeroScript::Interop::FinishCall(State, Result, arguments,
-			    argument_count, Values, Return, out_return, out_result);
+			    argument_count, Values, WritableRefMask, Return, out_return, out_result);
 		}
 		catch (...)
 		{
@@ -814,6 +893,12 @@ extern "C"
 			}
 			Callable->State = session->State;
 			Callable->Handle = Handle;
+			if (const auto* Module = State.Session.GetLoadedModule();
+			    Module && (*Function)->FunctionIndex < Module->Functions.size())
+			{
+				Callable->WritableRefParams = VeroScript::Interop::BuildWritableRefMask(
+				    Module->Functions[(*Function)->FunctionIndex]);
+			}
 			Callable->OwnerThread = State.OwnerThread;
 			Callable->bOwnerThreadOnly = owner_thread_only != 0;
 			*out_callable = Callable.release();
@@ -915,6 +1000,7 @@ extern "C"
 		// A destructor callback may discard the wrapper while the active call keeps
 		// release of its Core callable deferred.
 		const auto Handle = callable->Handle;
+		const auto WritableRefMask = callable->WritableRefParams;
 		try
 		{
 			std::vector<VeroScript::FValue> Values;
@@ -924,13 +1010,21 @@ extern "C"
 			{
 				return Status;
 			}
+			if (const auto AliasStatus = VeroScript::Interop::ValidateWritableOutputAliasing(
+			        arguments, argument_count, WritableRefMask, out_return);
+			    AliasStatus != VS_INTEROP_STATUS_OK)
+			{
+				VeroScript::Interop::SetError(State, "overlapping writable Interop output handles are not allowed");
+				VeroScript::Interop::InitializeFailedRunResult(out_result);
+				return AliasStatus;
+			}
 			VeroScript::FValue Return = std::int32_t{0};
 			const VeroScript::Interop::FScopedSessionActivity Activity(State, out_result);
 			const VeroScript::Interop::FStagedValueResults Staging(State, Return, &Values);
 			const auto Result = State.Session.InvokeCallable(Handle, Values,
 			    out_return ? &Return : nullptr);
 			return VeroScript::Interop::FinishCall(State, Result, arguments,
-			    argument_count, Values, Return, out_return, out_result);
+			    argument_count, Values, WritableRefMask, Return, out_return, out_result);
 		}
 		catch (...)
 		{
@@ -1024,10 +1118,27 @@ extern "C"
 		{
 			return VS_INTEROP_STATUS_INVALID_ARGUMENT;
 		}
+		const std::string Name = CopyString(function_name);
 		return InvokeNestedCall(context, arguments, argument_count, out_return, out_result,
+		    [&](auto& Invoker, const auto& Values, auto& OutMask)
+		    {
+			    if (const auto* Module = Invoker.GetActiveModule();
+			        Module && Values.size() <= std::numeric_limits<std::uint8_t>::max())
+			    {
+				    std::uint16_t FunctionIndex = static_cast<std::uint16_t>(-1);
+				    if (VeroScript::ModuleMeta::TryResolveFreeFunction(
+				            *Module, Name, static_cast<std::uint8_t>(Values.size()),
+				            FunctionIndex, Values.empty() ? nullptr : Values.data()) == VeroScript::EMethodResolveStatus::Found &&
+				        FunctionIndex < Module->Functions.size())
+				    {
+					    OutMask = BuildWritableRefMask(Module->Functions[FunctionIndex]);
+				    }
+			    }
+			    return VS_INTEROP_STATUS_OK;
+		    },
 		    [&](auto& Invoker, auto& Values, auto& Return, auto& Error)
 		    {
-			    return Invoker.InvokeFunction(CopyString(function_name), Values, Return, Error)
+			    return Invoker.InvokeFunction(Name, Values, Return, Error)
 			        ? VS_INTEROP_STATUS_OK : VS_INTEROP_STATUS_ENGINE_ERROR;
 		    });
 	}
@@ -1045,8 +1156,9 @@ extern "C"
 		{
 			return VS_INTEROP_STATUS_INVALID_ARGUMENT;
 		}
+		VeroScript::FFunctionHandle KeepAlive;
 		return InvokeNestedCall(context, arguments, argument_count, out_return, out_result,
-		    [&](auto& Invoker, auto& Values, auto& Return, auto& Error)
+		    [&](auto& Invoker, const auto&, auto& OutMask)
 		    {
 			    const auto* Data = ReadValue(function_value, context->Owner);
 			    const auto* Function = Data ? std::get_if<VeroScript::FFunctionHandle>(Data) : nullptr;
@@ -1055,7 +1167,16 @@ extern "C"
 				    return VS_INTEROP_STATUS_TYPE_MISMATCH;
 			    }
 			    // Invocation can reenter host code that owns the callable wrapper.
-			    const auto KeepAlive = *Function;
+			    KeepAlive = *Function;
+			    if (const auto* Module = Invoker.GetActiveModule();
+			        Module && KeepAlive->FunctionIndex < Module->Functions.size())
+			    {
+				    OutMask = BuildWritableRefMask(Module->Functions[KeepAlive->FunctionIndex]);
+			    }
+			    return VS_INTEROP_STATUS_OK;
+		    },
+		    [&](auto& Invoker, auto& Values, auto& Return, auto& Error)
+		    {
 			    return Invoker.InvokeCallable(KeepAlive, Values, Return, Error)
 			        ? VS_INTEROP_STATUS_OK : VS_INTEROP_STATUS_ENGINE_ERROR;
 		    });

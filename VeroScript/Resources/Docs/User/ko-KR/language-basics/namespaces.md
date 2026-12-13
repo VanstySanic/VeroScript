@@ -22,7 +22,7 @@ int current = Util::Seed;
 int next = Util::next_seed();
 ```
 
-정규화된 이름은 소유하는 네임스페이스를 명시적으로 만듭니다. 유형 멤버, 열거형 멤버 및 정적 멤버에도 `::`을 선호합니다.
+정규화된 이름은 소유하는 네임스페이스를 명시적으로 만듭니다. 네임스페이스 멤버, 타입 멤버, 열거형 멤버 및 정적 멤버에도 `::`를 사용하세요(`.`은 값/인스턴스 접근 전용입니다).
 
 ```VeroScript
 enum class State
@@ -112,7 +112,7 @@ std::print(std::format("selected: {}", selected.get()));
 ```
 
 `array`, `optional`, `print` 및 `format`과 같은 기존 전역 표기는 호환성 별칭으로 유지됩니다. `std::`는 컴파일 타임에 확인되며 VM 또는 JIT 디스패치를 추가하지 않습니다. `std::sqrt`와 같은 소스 라이브러리 함수에는 여전히 일반적인 모듈 가져오기가 필요하며, 이름 한정은 `import`/`export`를 우회하지 않습니다.
-전역 `std` 네임스페이스는 예약되어 있으며 스크립트로 확장할 수 없습니다.
+전역 `std` 네임스페이스는 예약되어 있으며 스크립트로 확장할 수 없습니다. 명시적 `std::` 및 `::std::`는 표준 선언으로 직접 해석되며 같은 짧은 이름을 가진 사용자 타입이나 함수로부터 격리됩니다.
 
 네임스페이스는 이름을 구성하지만 내보내기 상태를 자동으로 변경하지는 않습니다. 선언이 모듈 외부에 표시되는지 여부는 여전히 모듈의 `export` 규칙에 의해 제어됩니다.
 
@@ -147,4 +147,4 @@ int value = MathTools::base + 3;
 
 [사용자 문서](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../../en-US/language-basics/namespaces.md) · [fr-FR](../../fr-FR/language-basics/namespaces.md) · [ja-JP](../../ja-JP/language-basics/namespaces.md) · [ko-KR](namespaces.md) · [zh-CN](../../zh-CN/language-basics/namespaces.md) · [zh-TW](../../zh-TW/language-basics/namespaces.md)
+언어: [en-US](../../en-US/language-basics/namespaces.md) · [de-DE](../../de-DE/language-basics/namespaces.md) · [es-ES](../../es-ES/language-basics/namespaces.md) · [fr-FR](../../fr-FR/language-basics/namespaces.md) · [it-IT](../../it-IT/language-basics/namespaces.md) · [ja-JP](../../ja-JP/language-basics/namespaces.md) · [ko-KR](namespaces.md) · [pt-BR](../../pt-BR/language-basics/namespaces.md) · [ru-RU](../../ru-RU/language-basics/namespaces.md) · [zh-CN](../../zh-CN/language-basics/namespaces.md) · [zh-TW](../../zh-TW/language-basics/namespaces.md)

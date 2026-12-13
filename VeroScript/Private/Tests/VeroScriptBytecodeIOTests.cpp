@@ -181,7 +181,7 @@ int main()
 		"    print(2147483648U);\n"
 		"    print(9223372036854775807i64);\n"
 		"    print(18446744073709551615u64);\n"
-		"    print(Color.Green);\n"
+		"    print(Color::Green);\n"
 		"    print(narrow8(7));\n"
 		"    print(narrowf(1.25));\n"
 		"    double explicit_cast = cast<double>(7);\n"
@@ -589,7 +589,7 @@ int main()
 			bVersionBytesMatch &= CurrentBytes[4 + Index * 2] == static_cast<std::uint8_t>(Parts[Index])
 				&& CurrentBytes[5 + Index * 2] == static_cast<std::uint8_t>(Parts[Index] >> 8);
 		}
-		if (!Expect(Version == VeroScript::FSemanticVersion{0, 5, 1}
+		if (!Expect(Version == VeroScript::FSemanticVersion{0, 7, 1}
 			&& CurrentBytes[0] == 'V' && CurrentBytes[1] == 'S' && CurrentBytes[2] == 'B'
 			&& CurrentBytes[3] == 'C' && bVersionBytesMatch,
 			"fixed VSBC identifier and independent bytecode version header"))
@@ -597,7 +597,7 @@ int main()
 			return EXIT_FAILURE;
 		}
 		for (const VeroScript::FSemanticVersion UnsupportedVersion : {
-				 VeroScript::FSemanticVersion{0, 4, 1}, VeroScript::FSemanticVersion{1, 0, 0}, VeroScript::FSemanticVersion{0, 1, 0}})
+				 VeroScript::FSemanticVersion{0, 5, 1}, VeroScript::FSemanticVersion{0, 4, 1}, VeroScript::FSemanticVersion{1, 0, 0}, VeroScript::FSemanticVersion{0, 1, 0}})
 		{
 			std::vector<std::uint8_t> UnsupportedBytes = CurrentBytes;
 			const std::uint16_t Parts[] = {

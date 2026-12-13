@@ -356,6 +356,11 @@ namespace VeroScript
 					QueueMapValues((*Map)->WStrEntries);
 					QueueMapValues((*Map)->EnumEntries);
 					QueueMapValues((*Map)->HostEntries);
+					if ((*Map)->StructEntries)
+					{
+						OutError = "script struct-keyed maps are not supported across native host boundaries";
+						return false;
+					}
 					if ((*Map)->ObjectEntries)
 					{
 						QueueMapValues(*(*Map)->ObjectEntries);
@@ -367,6 +372,11 @@ namespace VeroScript
 					if (!Visited.insert(Set->get()).second)
 					{
 						continue;
+					}
+					if ((*Set)->StructElements)
+					{
+						OutError = "script struct-keyed sets are not supported across native host boundaries";
+						return false;
 					}
 					if (HasConflictingScalarStorage(**Set))
 					{
@@ -390,6 +400,11 @@ namespace VeroScript
 					QueueMapValues((*Map)->WStrEntries);
 					QueueMapValues((*Map)->EnumEntries);
 					QueueMapValues((*Map)->HostEntries);
+					if ((*Map)->StructEntries)
+					{
+						OutError = "script struct-keyed maps are not supported across native host boundaries";
+						return false;
+					}
 					if ((*Map)->ObjectEntries)
 					{
 						QueueMapValues(*(*Map)->ObjectEntries);
@@ -765,6 +780,11 @@ namespace VeroScript
 			std::string& OutError,
 			FNativeBoundaryCloneContext& Context)
 		{
+			if (Source.StructEntries)
+			{
+				OutError = "script struct-keyed maps are not supported across native host boundaries";
+				return false;
+			}
 			// The container and its mapped values are copied. Class keys retain identity.
 			return !Source.ObjectEntries || CloneMapEntries(
 				*Source.ObjectEntries, Copy.ObjectEntries.emplace(), OutError, Context);

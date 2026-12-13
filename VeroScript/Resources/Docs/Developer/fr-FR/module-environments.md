@@ -80,4 +80,4 @@ Avec un environnement de modules, un processeur doté de `Origin.ProviderId` re�
 
 ---
 
-[Documentation développeur](index.md) · [en-US](../en-US/module-environments.md) · [fr-FR](module-environments.md) · [ja-JP](../ja-JP/module-environments.md) · [ko-KR](../ko-KR/module-environments.md) · [zh-CN](../zh-CN/module-environments.md) · [zh-TW](../zh-TW/module-environments.md)
+[Documentation développeur](index.md) · [en-US](../en-US/module-environments.md) · [de-DE](../de-DE/module-environments.md) · [es-ES](../es-ES/module-environments.md) · [fr-FR](module-environments.md) · [it-IT](../it-IT/module-environments.md) · [ja-JP](../ja-JP/module-environments.md) · [ko-KR](../ko-KR/module-environments.md) · [pt-BR](../pt-BR/module-environments.md) · [ru-RU](../ru-RU/module-environments.md) · [zh-CN](../zh-CN/module-environments.md) · [zh-TW](../zh-TW/module-environments.md)

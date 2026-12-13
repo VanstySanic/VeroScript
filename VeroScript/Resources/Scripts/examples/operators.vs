@@ -116,7 +116,7 @@ void main()
 	print("bool(a) = {}", ok);
 
 	// Operator reference parameters bind implicitly; ordinary calls retain
-	// their explicit & / ref argument markers.
+	// their explicit & argument markers.
 	int target = 1;
 	f(target, 3);
 	assert(target == 4);

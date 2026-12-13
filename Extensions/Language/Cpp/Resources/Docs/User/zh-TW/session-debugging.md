@@ -18,4 +18,4 @@
 
 [使用者文件](../../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-[en-US](../en-US/session-debugging.md) · [fr-FR](../fr-FR/session-debugging.md) · [ja-JP](../ja-JP/session-debugging.md) · [ko-KR](../ko-KR/session-debugging.md) · [zh-CN](../zh-CN/session-debugging.md) · [zh-TW](session-debugging.md)
+[en-US](../en-US/session-debugging.md) · [de-DE](../de-DE/session-debugging.md) · [es-ES](../es-ES/session-debugging.md) · [fr-FR](../fr-FR/session-debugging.md) · [it-IT](../it-IT/session-debugging.md) · [ja-JP](../ja-JP/session-debugging.md) · [ko-KR](../ko-KR/session-debugging.md) · [pt-BR](../pt-BR/session-debugging.md) · [ru-RU](../ru-RU/session-debugging.md) · [zh-CN](../zh-CN/session-debugging.md) · [zh-TW](session-debugging.md)

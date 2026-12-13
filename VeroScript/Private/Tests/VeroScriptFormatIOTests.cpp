@@ -167,7 +167,7 @@ int main()
 			!Run(
 				"void main() {\n"
 				"    int a = 1;\n"
-				"    print(\"{}\", ref a);\n"
+				"    print(\"{}\", &a);\n"
 				"}\n",
 				"",
 				Output,

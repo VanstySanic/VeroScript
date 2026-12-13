@@ -102,7 +102,7 @@ A native entry combining `cli` with bindings or another required role can publis
 JIT and script-enabled foundation releases provide installable `.vspkg` files alongside the existing portable ZIP/tar archives with a product directory. Only an archive with a root `veroscript-package.json` is installable. Installation defaults to the current project; `--path` accepts a relative or absolute project path and `--root` selects a Runtime/SDK environment.
 
 ```text
-veroscript install ./vs-asmjit-0.6.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.7.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 
@@ -118,4 +118,4 @@ Application hosts recognize `--<service>-backend` before the script arguments. P
 
 ---
 
-[VeroScript](../../../../../Resources/Docs/User/en-US/index.md) · [en-US](authoring.md) · [fr-FR](../fr-FR/authoring.md) · [ja-JP](../ja-JP/authoring.md) · [ko-KR](../ko-KR/authoring.md) · [zh-CN](../zh-CN/authoring.md) · [zh-TW](../zh-TW/authoring.md)
+[VeroScript](../../../../../Resources/Docs/User/en-US/index.md) · [en-US](authoring.md) · [de-DE](../de-DE/authoring.md) · [es-ES](../es-ES/authoring.md) · [fr-FR](../fr-FR/authoring.md) · [it-IT](../it-IT/authoring.md) · [ja-JP](../ja-JP/authoring.md) · [ko-KR](../ko-KR/authoring.md) · [pt-BR](../pt-BR/authoring.md) · [ru-RU](../ru-RU/authoring.md) · [zh-CN](../zh-CN/authoring.md) · [zh-TW](../zh-TW/authoring.md)

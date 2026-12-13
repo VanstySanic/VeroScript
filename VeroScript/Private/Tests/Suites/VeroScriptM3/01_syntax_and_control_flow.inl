@@ -81,6 +81,21 @@ void main() {
     array<double> opposed = {1e308, -1e308};
     assert(std::numeric::average(opposed) == 0.0);
     assert(std::filesystem::dirname("C:\\foo.txt") == "C:\\");
+    // STD-01: change_extension preserves directory prefix for POSIX colon filenames and all separator styles.
+    assert(std::filesystem::change_extension("logs/a:session.txt", "json") == "logs/a:session.json");
+    assert(std::filesystem::change_extension("logs/a:session.txt", ".json") == "logs/a:session.json");
+    assert(std::filesystem::change_extension("logs/ab:session.txt", "json") == "logs/ab:session.json");
+    assert(std::filesystem::change_extension("C:.profile", "json") == "C:.json");
+    assert(std::filesystem::change_extension("C:/.profile", "json") == "C:/.profile.json");
+    assert(std::filesystem::change_extension("workspace/a:file.vs", "") == "workspace/a:file");
+    assert(std::filesystem::change_extension("C:/workspace/mod.vs", "json") == "C:/workspace/mod.json");
+    assert(std::filesystem::change_extension("/a:session.txt", "json") == "/a:session.json");
+    assert(std::filesystem::change_extension("C:\\a:session.txt", "json") == "C:\\a:session.json");
+    assert(std::filesystem::change_extension("logs\\a:session.txt", "json") == "logs\\a:session.json");
+    assert(std::filesystem::change_extension(".hidden", "json") == ".hidden.json");
+    assert(std::filesystem::change_extension("dir/.hidden", "json") == "dir/.hidden.json");
+    assert(std::filesystem::change_extension("plain.txt", "") == "plain");
+    assert(std::filesystem::join_path("logs", "C:file.txt") == "C:file.txt");
     print("ok");
 }
 )Vero",
@@ -227,7 +242,7 @@ if (!ExpectOutput(
 			"  global_ref() = 7;\n"
 			"  int& alias = global_ref();\n"
 			"  alias++;\n"
-			"  forward_ref(ref alias) += 2;\n"
+			"  forward_ref(&alias) += 2;\n"
 			"  RefBox box = RefBox();\n"
 			"  box.get() = 11;\n"
 			"  print(GlobalValue);\n"
@@ -372,7 +387,7 @@ if (!ExpectOutput(
 			"class Derived : Base {}\n"
 			"class Other : Base {}\n"
 			"int cast(int value) { return value + 1; }\n"
-			"int read_const(const ref int value) { return value; }\n"
+			"int read_const(const int& value) { return value; }\n"
 			"void main() {\n"
 			"    double d = cast<double>(7);\n"
 			"    int n = cast<int>(2.9);\n"
@@ -395,7 +410,7 @@ if (!ExpectOutput(
 			"    optional<int> narrowed = try_cast<int>(2.9);\n"
 			"    assert(narrowed.has_value() && narrowed.get() == 2);\n"
 			"    const int immutable = cast<int>(narrowed.get());\n"
-			"    assert(read_const(ref immutable) == 2);\n"
+			"    assert(read_const(&immutable) == 2);\n"
 			"    auto inferred = try_cast<int>(2.9);\n"
 			"    assert(inferred.has_value() && inferred.get() == 2);\n"
 			"}\n",
@@ -665,9 +680,9 @@ if (!ExpectOutput(
 			"enum class Color { Red = 1, Green = 2 }\n"
 			"enum Legacy { One = 1, Two = 2 }\n"
 			"void main() {\n"
-			"  Color c = Color.Red;\n"
-			"  print(c == Color.Red);\n"
-			"  print(c != Color.Green);\n"
+			"  Color c = Color::Red;\n"
+			"  print(c == Color::Red);\n"
+			"  print(c != Color::Green);\n"
 			"  int legacy = One;\n"
 			"  print(legacy + Two);\n"
 			"}\n",
@@ -688,15 +703,15 @@ if (!ExpectOutput(
 			"  Zero = 0\n"
 			"}\n"
 			"void main() {\n"
-			"  Big value = Big.Huge;\n"
+			"  Big value = Big::Huge;\n"
 			"  print(value);\n"
-			"  print(Bounds.Min);\n"
+			"  print(Bounds::Min);\n"
 			"  map<Big,int> values = map<Big,int>();\n"
-			"  values[Big.Huge] = 9;\n"
-			"  print(values[Big.Huge]);\n"
+			"  values[Big::Huge] = 9;\n"
+			"  print(values[Big::Huge]);\n"
 			"  switch (value) {\n"
-			"    case Big.Small: print(1); break;\n"
-			"    case Big.Huge: print(2); break;\n"
+			"    case Big::Small: print(1); break;\n"
+			"    case Big::Huge: print(2); break;\n"
 			"  }\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
@@ -714,11 +729,11 @@ if (!ExpectOutput(
 			"}\n"
 			"enum class Small : int32 { Value = 7 }\n"
 			"void main() {\n"
-			"  Flags flags = Flags.All;\n"
+			"  Flags flags = Flags::All;\n"
 			"  print(flags);\n"
-			"  print(Small.Value);\n"
-			"  switch (flags) { case Flags.None: print(0); break; "
-				"case Flags.All: print(1); break; }\n"
+			"  print(Small::Value);\n"
+			"  switch (flags) { case Flags::None: print(0); break; "
+				"case Flags::All: print(1); break; }\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
 			"Flags(4294967295)\nSmall(7)\n1\n",
@@ -746,29 +761,29 @@ if (!ExpectOutput(
 
 if (!ExpectOutput(
 			"enum class Color { Red = 1, Green = 2, Blue = 3 }\n"
-			"void bump(ref int value) { value = value + 1; }\n"
+			"void bump(int& value) { value = value + 1; }\n"
 			"void main() {\n"
 			"  map<Color,int> scores = map<Color,int>();\n"
-			"  scores[Color.Red] = 10;\n"
-			"  scores[Color.Green] = 20;\n"
-			"  bump(ref scores[Color.Red]);\n"
-			"  print(scores[Color.Red]);\n"
-			"  print(scores.has(Color.Green));\n"
+			"  scores[Color::Red] = 10;\n"
+			"  scores[Color::Green] = 20;\n"
+			"  bump(&scores[Color::Red]);\n"
+			"  print(scores[Color::Red]);\n"
+			"  print(scores.has(Color::Green));\n"
 			"  print(len(scores));\n"
-			"  print(scores.remove(Color.Green));\n"
+			"  print(scores.remove(Color::Green));\n"
 			"  print(len(scores.entries()));\n"
 			"  set<Color> selected = set<Color>();\n"
-			"  selected.add(Color.Red);\n"
-			"  selected.add(Color.Green);\n"
-			"  selected.add(Color.Red);\n"
+			"  selected.add(Color::Red);\n"
+			"  selected.add(Color::Green);\n"
+			"  selected.add(Color::Red);\n"
 			"  print(len(selected));\n"
-			"  print(selected.has(Color.Green));\n"
-			"  print(selected.remove(Color.Green));\n"
+			"  print(selected.has(Color::Green));\n"
+			"  print(selected.remove(Color::Green));\n"
 			"  print(len(selected.values()));\n"
 			"  ordered_map<Color,int> ordered = ordered_map<Color,int>();\n"
-			"  ordered[Color.Green] = 20;\n"
-			"  ordered[Color.Red] = 10;\n"
-			"  ordered[Color.Green] = 21;\n"
+			"  ordered[Color::Green] = 20;\n"
+			"  ordered[Color::Red] = 10;\n"
+			"  ordered[Color::Green] = 21;\n"
 			"  print(len(ordered));\n"
 			"  print(ordered.keys()[0]);\n"
 			"  print(ordered.values()[0]);\n"
@@ -786,13 +801,13 @@ if (!ExpectOutput(
 for (const std::string_view InvalidStrongEnum : {
 		 std::string_view{
 			 "enum class Color { Red = 1 }\n"
-				"void main() { int value = Color.Red; }\n"},
+				"void main() { int value = Color::Red; }\n"},
 			std::string_view{
 			 "enum class Color { Red = 1 }\n"
 				"void main() { Color value = 1; }\n"},
 			std::string_view{
 			 "enum class Color { Red = 1 }\n"
-				"void main() { Color value = Color.Red; print(value + 1); }\n"},
+				"void main() { Color value = Color::Red; print(value + 1); }\n"},
 			std::string_view{
 			 "enum class A { Value = 1 }\n"
 				"enum class B { Value = 1 }\n"
@@ -1256,7 +1271,7 @@ if (!ExpectOutput(
 			"    switch (Green) {\n"
 			"        case Red:\n"
 			"            print(1);\n"
-			"        case Color.Green:\n"
+			"        case Color::Green:\n"
 			"            print(2);\n"
 			"        default:\n"
 			"            print(0);\n"

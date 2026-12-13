@@ -136,9 +136,9 @@ int main(int argc, char** argv)
 		std::cerr << Error << '\n';
 		return EXIT_FAILURE;
 	}
-	// L10N-01: diag.logical_not_requires_bool_operand must have positive polarity and mention `!` and `bool` across all 6 locales.
+	// L10N-01: diag.logical_not_requires_bool_operand must have positive polarity and mention `!` and `bool` across all 11 locales.
 	{
-		for (const char* Culture : {"en-US", "fr-FR", "ja-JP", "ko-KR", "zh-CN", "zh-TW"})
+		for (const char* Culture : {"en-US", "de-DE", "es-ES", "fr-FR", "it-IT", "ja-JP", "ko-KR", "pt-BR", "ru-RU", "zh-CN", "zh-TW"})
 		{
 			if (!Expect(TrySetLanguageFromTag(Culture), "select L10N-01 locale"))
 			{
@@ -177,7 +177,7 @@ int main(int argc, char** argv)
 		(void)TrySetLanguageFromTag("en-US");
 	}
 
-	// L10N-02: Verify Core & Application newly localized diagnostics across all 6 locales (catalog + real compilation presentation).
+	// L10N-02: Verify Core & Application newly localized diagnostics across all 11 locales (catalog + real compilation presentation).
 	{
 		struct FL10n02CompileCase
 		{
@@ -225,7 +225,7 @@ int main(int argc, char** argv)
 			}
 			const std::string EnFormatted = FormatDiagnosticMessage(
 				EnCompiled.Error.MessageId, EnCompiled.Error.MessageArgs, EnCompiled.Error.Message);
-			for (const char* Culture : {"fr-FR", "ja-JP", "ko-KR", "zh-CN", "zh-TW"})
+			for (const char* Culture : {"de-DE", "es-ES", "fr-FR", "it-IT", "ja-JP", "ko-KR", "pt-BR", "ru-RU", "zh-CN", "zh-TW"})
 			{
 				if (!Expect(TrySetLanguageFromTag(Culture), "select L10N-02 locale"))
 				{
@@ -243,7 +243,7 @@ int main(int argc, char** argv)
 			}
 		}
 
-		// Verify Application catalog keys translate across all 6 locales while preserving CLI flags and placeholders.
+		// Verify Application catalog keys translate across all 11 locales while preserving CLI flags and placeholders.
 		struct FL10n02AppKeyCase
 		{
 			const char* Key;
@@ -268,7 +268,7 @@ int main(int argc, char** argv)
 				std::cerr << AppCase.Key << ": " << EnMsg << '\n';
 				return EXIT_FAILURE;
 			}
-			for (const char* Culture : {"fr-FR", "ja-JP", "ko-KR", "zh-CN", "zh-TW"})
+			for (const char* Culture : {"de-DE", "es-ES", "fr-FR", "it-IT", "ja-JP", "ko-KR", "pt-BR", "ru-RU", "zh-CN", "zh-TW"})
 			{
 				if (!Expect(TrySetLanguageFromTag(Culture), "select L10N-02 app locale"))
 				{
@@ -288,7 +288,7 @@ int main(int argc, char** argv)
 		(void)TrySetLanguageFromTag("en-US");
 	}
 
-	for (const char* Culture : {"en-US", "zh-CN", "zh-TW", "fr-FR", "ja-JP", "ko-KR"})
+	for (const char* Culture : {"en-US", "de-DE", "es-ES", "fr-FR", "it-IT", "ja-JP", "ko-KR", "pt-BR", "ru-RU", "zh-CN", "zh-TW"})
 	{
 		if (!Expect(TrySetLanguageFromTag(Culture), "select size diagnostic locale"))
 		{
@@ -322,7 +322,7 @@ int main(int argc, char** argv)
 		}
 	}
 
-	for (const char* Culture : {"en-US", "zh-CN", "zh-TW", "fr-FR", "ja-JP", "ko-KR"})
+	for (const char* Culture : {"en-US", "de-DE", "es-ES", "fr-FR", "it-IT", "ja-JP", "ko-KR", "pt-BR", "ru-RU", "zh-CN", "zh-TW"})
 	{
 		if (!TrySetLanguageFromTag(Culture)) return EXIT_FAILURE;
 		for (const auto& Diagnostic : std::vector<std::pair<const char*, const char*>>{
@@ -347,7 +347,7 @@ int main(int argc, char** argv)
 	}
 
 	// Preserve core diagnostic identity and dynamic arguments in every locale.
-	for (const char* Culture : {"en-US", "zh-CN", "zh-TW", "fr-FR", "ja-JP", "ko-KR"})
+	for (const char* Culture : {"en-US", "de-DE", "es-ES", "fr-FR", "it-IT", "ja-JP", "ko-KR", "pt-BR", "ru-RU", "zh-CN", "zh-TW"})
 	{
 		if (!Expect(TrySetLanguageFromTag(Culture), "select core diagnostic locale"))
 		{
@@ -381,7 +381,7 @@ int main(int argc, char** argv)
 	}
 
 	// Resolve both stable IDs and raw English messages, including dynamic paths.
-	for (const char* Culture : {"en-US", "zh-CN", "zh-TW", "fr-FR", "ja-JP", "ko-KR"})
+	for (const char* Culture : {"en-US", "de-DE", "es-ES", "fr-FR", "it-IT", "ja-JP", "ko-KR", "pt-BR", "ru-RU", "zh-CN", "zh-TW"})
 	{
 		if (!Expect(TrySetLanguageFromTag(Culture), "select backend and reflection diagnostic locale"))
 		{
@@ -480,10 +480,11 @@ int main(int argc, char** argv)
 	(void)TrySetLanguageFromTag("en-US");
 	for (const auto& ScriptCase : std::vector<std::pair<const char*, const char*>>{
 	         {"zh-Hans-TW", "zh-CN"}, {"zh-Hant-CN", "zh-TW"},
-	         {"zh-SG-x-Hant", "zh-CN"}, {"zh-MO-x-Hans", "zh-TW"}})
+	         {"zh-SG-x-Hant", "zh-CN"}, {"zh-MO-x-Hans", "zh-TW"},
+	         {"de", "de-DE"}, {"es", "es-ES"}, {"it", "it-IT"}, {"pt", "pt-BR"}, {"ru", "ru-RU"}})
 	{
 		if (!Expect(TrySetLanguageFromTag(ScriptCase.first) && GetLanguageTag() == ScriptCase.second,
-		        "explicit Chinese script wins over region; private use does not select script"))
+		        "explicit Chinese script and short tags resolve to official locales"))
 		{
 			return EXIT_FAILURE;
 		}
@@ -1015,23 +1016,21 @@ int main(int argc, char** argv)
 		const fs::path Root = TemporaryRoot / "dynamic-cultures";
 		std::error_code Ec;
 		fs::remove_all(Root, Ec);
-		for (const char* Culture : {"en-US", "zh-CN", "zh-TW", "ja-JP", "ko-KR", "fr-FR"})
+		for (const char* Culture : {"en-US", "de-DE", "es-ES", "fr-FR", "it-IT", "ja-JP", "ko-KR", "pt-BR", "ru-RU", "zh-CN", "zh-TW"})
 		{
 			fs::create_directories(Root / Culture, Ec);
 		}
 		{
 			std::ofstream En(Root / "en-US" / "messages.json");
 			En << "{\n  \"dynamic.hello\": \"hello\",\n  \"dynamic.fallback\": \"fallback\"\n}\n";
-			std::ofstream ZhCn(Root / "zh-CN" / "messages.json");
-			ZhCn << "{\n  \"dynamic.hello\": \"zh-hans\"\n}\n";
-			std::ofstream ZhTw(Root / "zh-TW" / "messages.json");
-			ZhTw << "{\n  \"dynamic.hello\": \"zh-hant\"\n}\n";
-			std::ofstream Ja(Root / "ja-JP" / "messages.json");
-			Ja << "{\n  \"dynamic.hello\": \"ja\"\n}\n";
-			std::ofstream Ko(Root / "ko-KR" / "messages.json");
-			Ko << "{\n  \"dynamic.hello\": \"ko\"\n}\n";
-			std::ofstream Fr(Root / "fr-FR" / "messages.json");
-			Fr << "{\n  \"dynamic.hello\": \"fr\"\n}\n";
+			for (const auto& Pair : std::vector<std::pair<const char*, const char*>>{
+			         {"de-DE", "de"}, {"es-ES", "es"}, {"fr-FR", "fr"}, {"it-IT", "it"},
+			         {"ja-JP", "ja"}, {"ko-KR", "ko"}, {"pt-BR", "pt"}, {"ru-RU", "ru"},
+			         {"zh-CN", "zh-hans"}, {"zh-TW", "zh-hant"}})
+			{
+				std::ofstream Out(Root / Pair.first / "messages.json");
+				Out << "{\n  \"dynamic.hello\": \"" << Pair.second << "\"\n}\n";
+			}
 		}
 		std::vector<std::string> ExpectedCultures;
 		for (const auto& Entry : fs::directory_iterator(Root))
@@ -1042,7 +1041,7 @@ int main(int argc, char** argv)
 			}
 		}
 		std::sort(ExpectedCultures.begin(), ExpectedCultures.end());
-		if (!Expect(LoadCatalogDirectory(Root.string(), &Error), "load dynamically discovered cultures") || !Expect(GetAvailableLanguageTags() == ExpectedCultures, "enumerate dynamically discovered cultures") || !Expect(TrySetLanguageFromTag("ja") && GetLanguageTag() == "ja-JP" && TranslateId("dynamic.hello") == "ja", "resolve Japanese language-only tag") || !Expect(TrySetLanguageFromTag("ko_KR.UTF-8") && GetLanguageTag() == "ko-KR" && TranslateId("dynamic.hello") == "ko", "normalize Korean system locale tag") || !Expect(TrySetLanguageFromTag("zh-Hant-HK") && GetLanguageTag() == "zh-TW" && TranslateId("dynamic.hello") == "zh-hant", "resolve Traditional Chinese by script") || !Expect(TranslateId("dynamic.fallback") == "fallback", "fall back to en-US for a missing translated key") || !Expect(!TrySetLanguageFromTag("de-DE"), "reject a language without a catalog"))
+		if (!Expect(LoadCatalogDirectory(Root.string(), &Error), "load dynamically discovered cultures") || !Expect(GetAvailableLanguageTags() == ExpectedCultures, "enumerate dynamically discovered cultures") || !Expect(TrySetLanguageFromTag("ja") && GetLanguageTag() == "ja-JP" && TranslateId("dynamic.hello") == "ja", "resolve Japanese language-only tag") || !Expect(TrySetLanguageFromTag("de") && GetLanguageTag() == "de-DE" && TranslateId("dynamic.hello") == "de", "resolve German language-only tag") || !Expect(TrySetLanguageFromTag("es") && GetLanguageTag() == "es-ES" && TranslateId("dynamic.hello") == "es", "resolve Spanish language-only tag") || !Expect(TrySetLanguageFromTag("it") && GetLanguageTag() == "it-IT" && TranslateId("dynamic.hello") == "it", "resolve Italian language-only tag") || !Expect(TrySetLanguageFromTag("pt") && GetLanguageTag() == "pt-BR" && TranslateId("dynamic.hello") == "pt", "resolve Portuguese language-only tag") || !Expect(TrySetLanguageFromTag("ru") && GetLanguageTag() == "ru-RU" && TranslateId("dynamic.hello") == "ru", "resolve Russian language-only tag") || !Expect(TrySetLanguageFromTag("ko_KR.UTF-8") && GetLanguageTag() == "ko-KR" && TranslateId("dynamic.hello") == "ko", "normalize Korean system locale tag") || !Expect(TrySetLanguageFromTag("zh-Hant-HK") && GetLanguageTag() == "zh-TW" && TranslateId("dynamic.hello") == "zh-hant", "resolve Traditional Chinese by script") || !Expect(TranslateId("dynamic.fallback") == "fallback", "fall back to en-US for a missing translated key") || !Expect(!TrySetLanguageFromTag("sv-SE"), "reject a language without a catalog"))
 		{
 			std::cerr << Error << '\n';
 			return EXIT_FAILURE;

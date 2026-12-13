@@ -1,0 +1,7 @@
+{
+  "python_tools.source_write_failed": "не удалось записать сгенерированный вывод: {0}",
+  "python_tools.duplicate_declaration": "повторяющееся объявление: {0}",
+  "python_tools.unsupported_construct": "неподдерживаемая конструкция Python: {0}",
+  "python_tools.validator_not_found": "инструментам VeroScript требуется --veroscript, VEROSCRIPT_EXECUTABLE, VEROSCRIPT_SDK или veroscript в PATH",
+  "python_tools.timeout_invalid": "тайм-аут должен быть конечным положительным числом"
+}

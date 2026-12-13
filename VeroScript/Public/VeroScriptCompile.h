@@ -69,6 +69,56 @@ namespace VeroScript
 		std::size_t DiskCacheWrites = 0;
 		std::size_t DiskCacheInvalidations = 0;
 		std::size_t SkippedLazyFunctionBodies = 0;
+
+		// INC-06: non-overlapping top-level stage timings (microseconds) + EndToEndDurationUs
+		// and clearly non-additive nested sub-stage timings.
+		std::uint64_t LoadDurationUs = 0;
+		std::uint64_t DeclarationProcessingDurationUs = 0;
+		std::uint64_t EmitDurationUs = 0;
+		std::uint64_t ArchiveDurationUs = 0;
+		std::uint64_t EndToEndDurationUs = 0;
+		std::uint64_t ParseSubStageDurationUs = 0;
+		std::uint64_t TypePrepSubStageDurationUs = 0;
+		std::uint64_t MetadataSubStageDurationUs = 0;
+
+		// INC-06: per-run deferred fragment cache outcomes
+		std::size_t DeferredCacheMissNotWritten = 0;
+		std::size_t DeferredCacheMissEvicted = 0;
+		std::size_t DeferredCacheProofFailed = 0;
+		std::size_t DeferredCacheCloneFailed = 0;
+		std::size_t DeferredCacheNotWrittenTooLarge = 0;
+		std::size_t DeferredCacheNotWrittenIncompleteProof = 0;
+		std::size_t DeferredCacheEvictions = 0;
+
+		// INC-06: per-run emission cache outcomes & separate capture vs replay rejection reasons
+		std::size_t EmissionCacheMissNotWritten = 0;
+		std::size_t EmissionCacheMissEvicted = 0;
+		std::size_t EmissionCacheNotWrittenTooLarge = 0;
+		std::size_t EmissionCacheEvictions = 0;
+		std::size_t CaptureRejectSideEffect = 0;
+		std::size_t CaptureRejectPool = 0;
+		std::size_t ReplayRejectHost = 0;
+		std::size_t ReplayRejectFunctionIdentity = 0;
+		std::size_t ReplayRejectSymbol = 0;
+		std::size_t ReplayRejectLayout = 0;
+		std::size_t ReplayRejectPool = 0;
+		std::size_t ReplayRejectSideEffect = 0;
+		std::size_t ReplayRejectRollback = 0;
+	};
+
+	struct FCompileReuseSessionOptions
+	{
+		std::size_t MaxPreparedEntries = 32;
+		std::size_t MaxDeferredFragments = 512;
+		std::size_t MaxDeferredFragmentBytes = 8u * 1024u * 1024u;
+		// 0 uses MaxDeferredFragmentBytes as the single-entry ceiling.
+		std::size_t MaxDeferredSingleEntryBytes = 0;
+		std::size_t MaxEmissionEntries = 512;
+		std::size_t MaxEmissionBytes = 16u * 1024u * 1024u;
+		// 0 uses MaxEmissionBytes as the single-entry ceiling.
+		std::size_t MaxEmissionSingleEntryBytes = 0;
+		// Opt-in per-function reuse identity tracking for benchmark/audit verification.
+		bool bRecordFunctionReuseIdentities = false;
 	};
 
 	// Explicit, opt-in, bounded in-process reuse session shared across consecutive
@@ -77,6 +127,7 @@ namespace VeroScript
 	{
 	public:
 		explicit FCompileReuseSession(std::size_t MaxPreparedEntries = 32);
+		explicit FCompileReuseSession(const FCompileReuseSessionOptions& Options);
 		~FCompileReuseSession();
 		FCompileReuseSession(const FCompileReuseSession&) = delete;
 		FCompileReuseSession& operator=(const FCompileReuseSession&) = delete;
@@ -84,6 +135,8 @@ namespace VeroScript
 		FCompileReuseStatistics GetStatistics() const;
 		void ResetStatistics();
 		void Clear();
+		std::vector<std::string> GetLastReusedFunctionNames() const;
+		std::vector<std::string> GetLastEmittedFunctionNames() const;
 
 	private:
 		friend class VeroScriptCompile;

@@ -217,4 +217,4 @@ DAP 変数インスペクションは Core の正確な関数識別子、PC ス�
 
 [ユーザー文書](index.md) · [VeroScript](../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../en-US/debugging.md) · [fr-FR](../fr-FR/debugging.md) · [ja-JP](debugging.md) · [ko-KR](../ko-KR/debugging.md) · [zh-CN](../zh-CN/debugging.md) · [zh-TW](../zh-TW/debugging.md)
+言語: [en-US](../en-US/debugging.md) · [de-DE](../de-DE/debugging.md) · [es-ES](../es-ES/debugging.md) · [fr-FR](../fr-FR/debugging.md) · [it-IT](../it-IT/debugging.md) · [ja-JP](debugging.md) · [ko-KR](../ko-KR/debugging.md) · [pt-BR](../pt-BR/debugging.md) · [ru-RU](../ru-RU/debugging.md) · [zh-CN](../zh-CN/debugging.md) · [zh-TW](../zh-TW/debugging.md)

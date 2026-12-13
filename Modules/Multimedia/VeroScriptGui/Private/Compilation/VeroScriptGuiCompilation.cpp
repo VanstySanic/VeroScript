@@ -169,20 +169,20 @@ namespace VeroScript::Gui
 				    (bNativeScope ? "(" + NativeEvaluation + "::Widget==this&&" + Evaluation +
 				                "::NativeSourcesStable)||"
 				                  : "") +
-				    "this." + Name + ".has_same_configuration(ref " + Slot + "ConfigurationSnapshot))";
+				    "this." + Name + ".has_same_configuration(&" + Slot + "ConfigurationSnapshot))";
 			}
 			std::string Resolve() const
 			{
 				std::string Code;
 				if (Property.bBindable)
 				{
-					Code += "found=" + Slot + "Binding.try_get(ref value);";
+					Code += "found=" + Slot + "Binding.try_get(&value);";
 				}
 				Code += "if(!found){if(" + Local.Has() + "){value=" + Local.Get() + ";}else if(" +
 				    Style.Has() + "){value=" + Style.Get() + ";}else{";
 				Code += Property.bBindable
 				    ? "found=this." + Name +
-				        ".try_get(ref value);assert(found,\"std::attribute has no value\");"
+				        ".try_get(&value);assert(found,\"std::attribute has no value\");"
 				    : "value=this." + Name + ";";
 				Code += "}}";
 				return Code;

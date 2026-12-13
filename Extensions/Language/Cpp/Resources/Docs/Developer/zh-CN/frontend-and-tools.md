@@ -26,4 +26,4 @@ Transpiler 仅降级拥有直接 VeroScript 含义的构造。它发射 VeroScri
 
 [开发文档](index.md) · [VeroScript](../../../../../../../Resources/Docs/Developer/zh-CN/index.md)
 
-语言: [en-US](../en-US/frontend-and-tools.md) · [fr-FR](../fr-FR/frontend-and-tools.md) · [ja-JP](../ja-JP/frontend-and-tools.md) · [ko-KR](../ko-KR/frontend-and-tools.md) · [zh-CN](frontend-and-tools.md) · [zh-TW](../zh-TW/frontend-and-tools.md)
+语言: [en-US](../en-US/frontend-and-tools.md) · [de-DE](../de-DE/frontend-and-tools.md) · [es-ES](../es-ES/frontend-and-tools.md) · [fr-FR](../fr-FR/frontend-and-tools.md) · [it-IT](../it-IT/frontend-and-tools.md) · [ja-JP](../ja-JP/frontend-and-tools.md) · [ko-KR](../ko-KR/frontend-and-tools.md) · [pt-BR](../pt-BR/frontend-and-tools.md) · [ru-RU](../ru-RU/frontend-and-tools.md) · [zh-CN](frontend-and-tools.md) · [zh-TW](../zh-TW/frontend-and-tools.md)

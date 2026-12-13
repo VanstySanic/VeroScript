@@ -8,6 +8,11 @@
 				ReportError("method call requires object", SourceLocation);
 				return false;
 			}
+			if ((*MapHandle)->StructEntries && (*MapHandle)->StructEntries->ActiveKeyProtocolDepth > 0)
+			{
+				ReportError("reentrant method call on struct-keyed map during key hash/equality evaluation", SourceLocation);
+				return false;
+			}
 			if (MethodName == "reserve")
 			{
 				const std::optional<std::size_t> Count = ReadReserveCount();
@@ -227,6 +232,39 @@
 					VisitBucket((*MapHandle)->EnumEntries, *EnumKey);
 				}
 				else if (const auto* ObjectKey = std::get_if<FObjectHandle>(&Arguments[0]);
+				    ObjectKey && IsScriptStructKeyType((*MapHandle)->KeyTypeName))
+				{
+					bMatchedKey = true;
+					if (MethodName == "add")
+					{
+						bOperationSucceeded = StructMapAddMulti(**MapHandle, *ObjectKey, FValue{true}, true, SourceLocation);
+					}
+					else if (MethodName == "count")
+					{
+						std::shared_ptr<FScriptStructMapEntry> Match;
+						if (StructMapFind(**MapHandle, *ObjectKey, Match, SourceLocation))
+						{
+							std::int64_t Count = 0;
+							if (Match && Match->ValueCell)
+							{
+								const auto* Occ = std::get_if<FDynamicArrayHandle>(&Match->ValueCell->Value);
+								if (Occ && *Occ) Count = static_cast<std::int64_t>((*Occ)->ElementCount());
+							}
+							Push(Count);
+							bOperationSucceeded = true;
+						}
+					}
+					else
+					{
+						bool bRemoved = false;
+						if (StructMapRemoveMultiSetOne(**MapHandle, *ObjectKey, bRemoved, SourceLocation))
+						{
+							Push(bRemoved);
+							bOperationSucceeded = true;
+						}
+					}
+				}
+				else if (const auto* ObjectKey = std::get_if<FObjectHandle>(&Arguments[0]);
 				    ObjectKey && ScriptKeyMatchesType(*ObjectKey, (*MapHandle)->KeyTypeName))
 				{
 					VisitBucket((*MapHandle)->ObjectEntries.emplace(), *ObjectKey);
@@ -310,6 +348,29 @@
 					}
 					return true;
 				};
+				if ((*MapHandle)->StructEntries)
+				{
+					for (const auto& Bucket : (*MapHandle)->StructEntries->Buckets)
+					{
+						for (const auto& Entry : Bucket.second)
+						{
+							if (!Entry || !Entry->Key || !Entry->ValueCell) continue;
+							const auto* Occ = std::get_if<FDynamicArrayHandle>(&Entry->ValueCell->Value);
+							const std::size_t Count = Occ && *Occ ? (*Occ)->ElementCount() : 0u;
+							for (std::size_t Idx = 0; Idx < Count; ++Idx)
+							{
+								FValue ClonedKey;
+								if (!CloneValueOrReport(FValue{Entry->Key}, ClonedKey, SourceLocation) ||
+								    !AppendDynamicArrayValue(*Values, ClonedKey, SourceLocation))
+								{
+									return false;
+								}
+							}
+						}
+					}
+					Push(Values);
+					return true;
+				}
 				const bool bAppended = (*MapHandle)->ObjectEntries
 					? AppendEntries(*(*MapHandle)->ObjectEntries)
 					: VmDetail::IsSigned32KeyStorageType(
@@ -424,6 +485,11 @@
 					bAdded = AddValue((*MapHandle)->EnumEntries, *EnumKey);
 				}
 				else if (const auto* ObjectKey = std::get_if<FObjectHandle>(&Arguments[0]);
+				    ObjectKey && IsScriptStructKeyType((*MapHandle)->KeyTypeName))
+				{
+					bAdded = StructMapAddMulti(**MapHandle, *ObjectKey, Arguments[1], false, SourceLocation);
+				}
+				else if (const auto* ObjectKey = std::get_if<FObjectHandle>(&Arguments[0]);
 				    ObjectKey && ScriptKeyMatchesType(*ObjectKey, (*MapHandle)->KeyTypeName))
 				{
 					bAdded = AddValue((*MapHandle)->ObjectEntries.emplace(), *ObjectKey);
@@ -524,6 +590,17 @@
 				{
 					Push((*MapHandle)->EnumEntries.find(*Key)
 						!= (*MapHandle)->EnumEntries.end());
+					return true;
+				}
+				if (const auto* Key = std::get_if<FObjectHandle>(&Arguments[0]);
+				    Key && IsScriptStructKeyType((*MapHandle)->KeyTypeName))
+				{
+					std::shared_ptr<FScriptStructMapEntry> Match;
+					if (!StructMapFind(**MapHandle, *Key, Match, SourceLocation))
+					{
+						return false;
+					}
+					Push(Match != nullptr);
 					return true;
 				}
 				if (const auto* Key = std::get_if<FObjectHandle>(&Arguments[0]);
@@ -706,6 +783,17 @@
 					return true;
 				}
 				if (const auto* Key = std::get_if<FObjectHandle>(&Arguments[0]);
+				    Key && IsScriptStructKeyType((*MapHandle)->KeyTypeName))
+				{
+					bool bRemoved = false;
+					if (!StructMapRemove(**MapHandle, *Key, bRemoved, SourceLocation))
+					{
+						return false;
+					}
+					Push(bRemoved);
+					return true;
+				}
+				if (const auto* Key = std::get_if<FObjectHandle>(&Arguments[0]);
 				    Key && ScriptKeyMatchesType(*Key, (*MapHandle)->KeyTypeName))
 				{
 					auto Removed = (*MapHandle)->ObjectEntries.emplace().extract(*Key);
@@ -837,6 +925,23 @@
 						}
 					}
 				}
+				else if ((*MapHandle)->StructEntries)
+				{
+					ReserveDynamicArrayStorage(*KeysArray, (*MapHandle)->StructEntries->size());
+					for (const auto& Bucket : (*MapHandle)->StructEntries->Buckets)
+					{
+						for (const auto& Entry : Bucket.second)
+						{
+							if (!Entry || !Entry->Key) continue;
+							FValue ClonedKey;
+							if (!CloneValueOrReport(FValue{Entry->Key}, ClonedKey, SourceLocation) ||
+							    !AppendDynamicArrayValue(*KeysArray, ClonedKey, SourceLocation))
+							{
+								return false;
+							}
+						}
+					}
+				}
 				else if ((*MapHandle)->ObjectEntries)
 				{
 					ReserveDynamicArrayStorage(*KeysArray, (*MapHandle)->ObjectEntries->size());
@@ -963,6 +1068,18 @@
 								*ValuesArray, Entry.second, SourceLocation))
 						{
 							return false;
+						}
+					}
+				}
+				else if ((*MapHandle)->StructEntries)
+				{
+					ReserveDynamicArrayStorage(*ValuesArray, (*MapHandle)->StructEntries->size());
+					for (const auto& Bucket : (*MapHandle)->StructEntries->Buckets)
+					{
+						for (const auto& Entry : Bucket.second)
+						{
+							if (!Entry || !Entry->ValueCell) continue;
+							if (!AppendDynamicArrayValue(*ValuesArray, Entry->ValueCell->Value, SourceLocation)) return false;
 						}
 					}
 				}
@@ -1158,6 +1275,25 @@
 							|| !PushEntry(Entry.first, std::move(ClonedEntry)))
 						{
 							return false;
+						}
+					}
+				}
+				else if ((*MapHandle)->StructEntries)
+				{
+					EntriesArray->Elements.reserve((*MapHandle)->StructEntries->size());
+					for (const auto& Bucket : (*MapHandle)->StructEntries->Buckets)
+					{
+						for (const auto& Entry : Bucket.second)
+						{
+							if (!Entry || !Entry->Key || !Entry->ValueCell) continue;
+							FValue ClonedKey;
+							FValue ClonedVal;
+							if (!CloneValueOrReport(FValue{Entry->Key}, ClonedKey, SourceLocation) ||
+							    !CloneValueOrReport(Entry->ValueCell->Value, ClonedVal, SourceLocation) ||
+							    !PushEntry(std::move(ClonedKey), std::move(ClonedVal)))
+							{
+								return false;
+							}
 						}
 					}
 				}

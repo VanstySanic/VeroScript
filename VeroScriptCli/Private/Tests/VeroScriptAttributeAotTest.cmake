@@ -32,7 +32,7 @@ class Base{public:int read(){return 1;}};
 class Derived:public Base{public:int read(){return 4;}};
 int main(){
     auto generic=identity_attribute<int>(7);assert(generic()==7);
-    std::attribute<int> a=4;std::attribute<int> copy=a;assert(a.has_same_configuration(ref copy));copy.set(6);assert(!a.has_same_configuration(ref copy) && a()==4 && copy()==6);
+    std::attribute<int> a=4;std::attribute<int> copy=a;assert(a.has_same_configuration(&copy));copy.set(6);assert(!a.has_same_configuration(&copy) && a()==4 && copy()==6);
     a.bind(read);assert(reads==0);int converted=a;assert(converted==17 && reads==1);
     std::attribute<bool> flag=true;flag.bind(read_true);if(flag){assert(reads==2);}
     assert(true || flag);assert(reads==2);assert(flag && true);assert(reads==3);assert(!(!flag));assert(reads==4);
@@ -61,8 +61,8 @@ if(NOT KIND STREQUAL "python")
 	list(APPEND samples attribute_references)
 	file(WRITE "${WORK}/attribute_references.vs" [=[
 import "attribute.vs";
-class Model{public:int value=4;int modify(ref int n){n+=value;return n;}};
-int main(){Model model=Model();auto f=std::bind_method<fn(ref int)->int>(model,"modify");int n=3;assert(f(ref n)==7 && n==7);std::attribute<int> a=std::attribute<int>();assert(!a.try_get(ref n) && n==7);a.set(11);auto found=a.try_get(ref n);assert(found && n==11);a.bind_optional(fn()->optional<int>{return optional<int>();});assert(!a.try_get(ref n) && n==11);print("attribute references: ok");return 0;}
+class Model{public:int value=4;int modify(int& n){n+=value;return n;}};
+int main(){Model model=Model();auto f=std::bind_method<fn(int&)->int>(model,"modify");int n=3;assert(f(&n)==7 && n==7);std::attribute<int> a=std::attribute<int>();assert(!a.try_get(&n) && n==7);a.set(11);auto found=a.try_get(&n);assert(found && n==11);a.bind_optional(fn()->optional<int>{return optional<int>();});assert(!a.try_get(&n) && n==11);print("attribute references: ok");return 0;}
 ]=])
 	list(APPEND samples attribute_qualifiers)
 	file(WRITE "${WORK}/attribute_qualifiers.vs" [=[
@@ -80,7 +80,7 @@ if(KIND STREQUAL "csharp")
 	file(WRITE "${WORK}/attribute_qualifiers.vs" "${qualifiers}")
 	file(READ "${WORK}/attribute_references.vs" refs)
 	string(REPLACE "return n;}};" "return n;}int& reference(){return value;}};" refs "${refs}")
-	string(REPLACE "assert(f(ref n)==7 && n==7);" "assert(f(ref n)==7 && n==7);auto r=std::bind_method<fn()->int&>(model,\"reference\");r()=11;assert(model.value==11);" refs "${refs}")
+	string(REPLACE "assert(f(&n)==7 && n==7);" "assert(f(&n)==7 && n==7);auto r=std::bind_method<fn()->int&>(model,\"reference\");r()=11;assert(model.value==11);" refs "${refs}")
 	file(WRITE "${WORK}/attribute_references.vs" "${refs}")
 endif()
 foreach(sample IN LISTS samples)
@@ -140,7 +140,7 @@ endforeach()
 if(KIND STREQUAL "python")
 	file(WRITE "${WORK}/attribute_ref_output.vs" [=[
 import "attribute.vs";
-int main(){std::attribute<int> value=4;int output=0;return value.try_get(ref output)?output:0;}
+int main(){std::attribute<int> value=4;int output=0;return value.try_get(&output)?output:0;}
 ]=])
 	file(REMOVE "${WORK}/attribute_ref_output.py")
 	execute_process(COMMAND "${VERO_CLI}" aot --target=python "${WORK}/attribute_ref_output.vs" -o "${WORK}/attribute_ref_output.py"

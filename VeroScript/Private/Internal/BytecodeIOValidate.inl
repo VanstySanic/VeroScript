@@ -142,6 +142,41 @@
 					return false;
 				}
 			}
+			if ((TypeDesc.KeyHashFunctionIndex == ~0u) != (TypeDesc.KeyEqualsFunctionIndex == ~0u))
+			{
+				OutError = "incomplete struct key protocol metadata on type: " + TypeDesc.Name;
+				return false;
+			}
+			if (TypeDesc.KeyHashFunctionIndex != ~0u)
+			{
+				if (TypeDesc.Kind != EScriptObjectKind::Struct || TypeDesc.bIsStatic)
+				{
+					OutError = "struct key protocol metadata is only valid on non-static structs: " + TypeDesc.Name;
+					return false;
+				}
+				if (TypeDesc.KeyHashFunctionIndex >= Module.Functions.size() ||
+				    TypeDesc.KeyEqualsFunctionIndex >= Module.Functions.size())
+				{
+					OutError = "struct key protocol function index out of range on type: " + TypeDesc.Name;
+					return false;
+				}
+				const auto& HashFn = Module.Functions[TypeDesc.KeyHashFunctionIndex];
+				const auto& EqFn = Module.Functions[TypeDesc.KeyEqualsFunctionIndex];
+				if (!HashFn.bIsMethod || HashFn.bIsStaticMethod || HashFn.bDeleted || !HashFn.bIsConstMethod ||
+				    HashFn.Access != EMemberAccess::Public || HashFn.OwnerTypeIndex != TypeIndex ||
+				    HashFn.ParamCount != 0)
+				{
+					OutError = "invalid struct key hash function metadata on type: " + TypeDesc.Name;
+					return false;
+				}
+				if (!EqFn.bIsMethod || EqFn.bIsStaticMethod || EqFn.bDeleted || !EqFn.bIsConstMethod ||
+				    EqFn.Access != EMemberAccess::Public || EqFn.OwnerTypeIndex != TypeIndex ||
+				    EqFn.ParamCount != 1)
+				{
+					OutError = "invalid struct key equals function metadata on type: " + TypeDesc.Name;
+					return false;
+				}
+			}
 			if (TypeDesc.bDestructorPureVirtual && (!TypeDesc.bDestructorVirtual || !TypeDesc.bIsAbstract))
 			{
 				OutError = "pure virtual destructor requires virtual abstract type metadata: " + TypeDesc.Name + " (virtual=" + (TypeDesc.bDestructorVirtual ? "true" : "false") + ", abstract=" + (TypeDesc.bIsAbstract ? "true" : "false") + ')';

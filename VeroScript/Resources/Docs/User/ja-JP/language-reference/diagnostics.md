@@ -10,7 +10,7 @@ VeroScript の問題は通常、コンパイル診断と実行時エラーに分
 veroscript --check script.vs
 ```
 
-チェック モードでは `main` が呼び出されないため、保存時のエディター チェック、CI 検証、パッケージ前の検証に適しています。通常、診断にはファイル、行と列の情報、および説明が含まれます。 1 つの根本原因により、関連する複数の診断が生成される可能性があるため、最初に発生したエラーを最初に修正してください。
+チェック モードでは `main` が呼び出されないため、保存時のエディター チェック、CI 検証、パッケージ前の検証に適しています。診断にはファイル、行と列の情報が含まれ、クリーンなソース名（内部リンケージマーカーなしでオーバーロード署名、スコープ、ジェネリック引数、参照/`const` 層を保持）を表示し、不正な `.` / `::` アクセス区切り子を正確に指し示します。 1 つの根本原因により、関連する複数の診断が生成される可能性があるため、最初に発生したエラーを最初に修正してください。
 
 ## 実行時エラー
 
@@ -57,4 +57,4 @@ veroscript --lang en --check script.vs
 
 [ユーザー文書](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../../en-US/language-reference/diagnostics.md) · [fr-FR](../../fr-FR/language-reference/diagnostics.md) · [ja-JP](diagnostics.md) · [ko-KR](../../ko-KR/language-reference/diagnostics.md) · [zh-CN](../../zh-CN/language-reference/diagnostics.md) · [zh-TW](../../zh-TW/language-reference/diagnostics.md)
+言語: [en-US](../../en-US/language-reference/diagnostics.md) · [de-DE](../../de-DE/language-reference/diagnostics.md) · [es-ES](../../es-ES/language-reference/diagnostics.md) · [fr-FR](../../fr-FR/language-reference/diagnostics.md) · [it-IT](../../it-IT/language-reference/diagnostics.md) · [ja-JP](diagnostics.md) · [ko-KR](../../ko-KR/language-reference/diagnostics.md) · [pt-BR](../../pt-BR/language-reference/diagnostics.md) · [ru-RU](../../ru-RU/language-reference/diagnostics.md) · [zh-CN](../../zh-CN/language-reference/diagnostics.md) · [zh-TW](../../zh-TW/language-reference/diagnostics.md)

@@ -19,7 +19,11 @@ object's script base class. An interface key supplied with a value returns
 `TYPE_MISMATCH` and preserves the destination. An empty C-created container
 with script object keys acquires session ownership on first use in a session
 that resolves the key type to a script class. A worker cannot export such a
-container as an owned C value.
+container as an owned C value. For script struct-keyed containers, C Interop
+supports `count` and enumeration, while keyed lookup
+(`vs_interop_value_map_get`, `vs_interop_value_set_contains`) and C-side
+creation (`vs_interop_value_create_map*`, `vs_interop_value_create_set*`)
+explicitly return `VS_INTEROP_STATUS_UNSUPPORTED`.
 
 Channel capacity is configured before first use. Send, receive, try, timed, count,
 capacity, closed, and close operations have separate status behavior. Closing a
@@ -154,4 +158,4 @@ C function values and retained callables use Core closure semantics: clones shar
 
 [Developer documentation](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/en-US/index.md)
 
-Language: [en-US](values-and-callbacks.md) · [fr-FR](../fr-FR/values-and-callbacks.md) · [ja-JP](../ja-JP/values-and-callbacks.md) · [ko-KR](../ko-KR/values-and-callbacks.md) · [zh-CN](../zh-CN/values-and-callbacks.md) · [zh-TW](../zh-TW/values-and-callbacks.md)
+Language: [en-US](values-and-callbacks.md) · [de-DE](../de-DE/values-and-callbacks.md) · [es-ES](../es-ES/values-and-callbacks.md) · [fr-FR](../fr-FR/values-and-callbacks.md) · [it-IT](../it-IT/values-and-callbacks.md) · [ja-JP](../ja-JP/values-and-callbacks.md) · [ko-KR](../ko-KR/values-and-callbacks.md) · [pt-BR](../pt-BR/values-and-callbacks.md) · [ru-RU](../ru-RU/values-and-callbacks.md) · [zh-CN](../zh-CN/values-and-callbacks.md) · [zh-TW](../zh-TW/values-and-callbacks.md)

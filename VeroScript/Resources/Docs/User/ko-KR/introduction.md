@@ -35,7 +35,7 @@ VeroScript는 C++의 하위 집합이 아니며 임의의 C++ 소스를 실행�
 | 데이터 구조 | 배열, 맵, 세트, 큐, 스택, 데크, 우선순위 큐 및 채널 |
 | 유형 시스템 | `struct`, `class`, `interface`, 네임스페이스, 유형 별칭 및 액세스 제어 |
 | 객체지향 | 상속, 인터페이스, 가상 메서드, 재정의, 정적 멤버, 생성자 및 소멸자 |
-| 제네릭 및 오버로드 | 일반 유형 및 함수, `where` 제약 조건, 기본 유형 매개변수 및 함수/메서드/연산자 오버로드 |
+| 제네릭 및 오버로드 | 제네릭 타입 및 함수, `where`, `requires`, `concept` 제약 조건, 기본 타입/값 매개변수 및 함수/메서드/연산자 오버로드 |
 | 기능 | 기본 인수, 가변 인수, 참조 매개변수, 참조 반환, 참조 별칭, 함수 값, 람다 및 참조 캡처 |
 | 제어 흐름 | 조건, 루프, `foreach`, `switch`, 점프, 레이블 및 반환 문 |
 | 표준 라이브러리 | 문자열, 경로, 수학, 형식 지정, 파일, 입력/출력 및 동시성 |
@@ -72,7 +72,7 @@ veroscript --emit-package app.vsapp hello.vs
 ```VeroScript
 int main()
 {
-	print("Hello, VeroScript!");
+	print("Hello, World!");
 	return 0;
 }
 ```
@@ -109,7 +109,7 @@ C++ 이외의 호스트는 `VeroScriptInterop` C11/C++17 ABI를 사용할 수 �
 
 이 문서에서는 VeroScript의 현재 공개 기능에 대해 설명합니다. 스크립트, 바이트코드 캐시, 패키지 및 호스트 바인딩은 호환되는 버전을 사용해야 합니다.
 
-VeroScript는 의도적으로 자체 런타임 경계를 유지합니다. 현재 릴리스에서는 스크립트 포인터 의미 체계나 독립형 C++ 개념 구문을 제공하지 않습니다. 가변 매크로, 참조 캡처, 참조 반환 및 런타임 반영을 위한 `__VA_OPT__`은 VeroScript의 자체 유형 및 수명 규칙이 적용되는 공개 기능입니다. 그래픽 사용자 인터페이스는 핵심 런타임 외부에 있습니다.
+VeroScript는 의도적으로 자체 런타임 경계를 유지합니다. 현재 릴리스에서는 스크립트 포인터 의미 체계를 제공하지 않습니다. 후행 `requires (...)` 절, `concept` 선언, `template<Concept T>` 단축 구문(문서화된 v1 범위 내), 가변 매크로용 `__VA_OPT__`, 참조 캡처, 참조 반환 및 런타임 리플렉션은 VeroScript의 자체 타입 및 수명 규칙이 적용되는 공개 기능입니다. 그래픽 사용자 인터페이스는 핵심 런타임 외부에 있습니다.
 
 [문서 홈](../../../../../Resources/Docs/User/ko-KR/index.md)으로 시작합니다. 구문 및 의미 체계는 [언어 기본 사항](language-basics/index.md), 라이브러리 API는 [표준 라이브러리 참조](standard-library/index.md), 명령줄, 디버깅, AOT, 호스트 통합, 웹/WASM 및 Interop SDK는 [도구 체인](../../../../../Resources/Docs/User/ko-KR/toolchain/index.md)을 참조하세요.
 
@@ -129,4 +129,4 @@ VeroScript는 의도적으로 자체 런타임 경계를 유지합니다. 현재
 
 [사용자 문서](index.md) · [VeroScript](../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../en-US/introduction.md) · [fr-FR](../fr-FR/introduction.md) · [ja-JP](../ja-JP/introduction.md) · [ko-KR](introduction.md) · [zh-CN](../zh-CN/introduction.md) · [zh-TW](../zh-TW/introduction.md)
+언어: [en-US](../en-US/introduction.md) · [de-DE](../de-DE/introduction.md) · [es-ES](../es-ES/introduction.md) · [fr-FR](../fr-FR/introduction.md) · [it-IT](../it-IT/introduction.md) · [ja-JP](../ja-JP/introduction.md) · [ko-KR](introduction.md) · [pt-BR](../pt-BR/introduction.md) · [ru-RU](../ru-RU/introduction.md) · [zh-CN](../zh-CN/introduction.md) · [zh-TW](../zh-TW/introduction.md)

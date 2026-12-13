@@ -25,7 +25,7 @@ Save the caller as `app.vs`:
 ```VeroScript
 int main()
 {
-	print(HostApi.Add(20, 22));
+	print(HostApi::Add(20, 22));
 	return 0;
 }
 ```
@@ -122,4 +122,4 @@ Compare the catalog function names and signatures with the host source and inspe
 
 [Tutorials](../index.md)
 
-Language: [en-US](01-csharp-source-tools.md) · [fr-FR](../../fr-FR/csharp/01-csharp-source-tools.md) · [ja-JP](../../ja-JP/csharp/01-csharp-source-tools.md) · [ko-KR](../../ko-KR/csharp/01-csharp-source-tools.md) · [zh-CN](../../zh-CN/csharp/01-csharp-source-tools.md) · [zh-TW](../../zh-TW/csharp/01-csharp-source-tools.md)
+Language: [en-US](01-csharp-source-tools.md) · [de-DE](../../de-DE/csharp/01-csharp-source-tools.md) · [es-ES](../../es-ES/csharp/01-csharp-source-tools.md) · [fr-FR](../../fr-FR/csharp/01-csharp-source-tools.md) · [it-IT](../../it-IT/csharp/01-csharp-source-tools.md) · [ja-JP](../../ja-JP/csharp/01-csharp-source-tools.md) · [ko-KR](../../ko-KR/csharp/01-csharp-source-tools.md) · [pt-BR](../../pt-BR/csharp/01-csharp-source-tools.md) · [ru-RU](../../ru-RU/csharp/01-csharp-source-tools.md) · [zh-CN](../../zh-CN/csharp/01-csharp-source-tools.md) · [zh-TW](../../zh-TW/csharp/01-csharp-source-tools.md)

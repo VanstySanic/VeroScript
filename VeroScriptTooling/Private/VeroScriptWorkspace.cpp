@@ -283,6 +283,16 @@ namespace VeroScript::Tooling
 				Head = Head.substr(LastAnnotation + 1);
 			}
 			std::string_view Qualifiers = Detail.substr(Close + 1);
+			if (const std::size_t WherePos = Qualifiers.find(" where ");
+			    WherePos != std::string_view::npos)
+			{
+				Qualifiers = Qualifiers.substr(0, WherePos);
+			}
+			if (const std::size_t RequiresPos = Qualifiers.find(" requires ");
+			    RequiresPos != std::string_view::npos)
+			{
+				Qualifiers = Qualifiers.substr(0, RequiresPos);
+			}
 			if (const std::size_t Annotation = Qualifiers.find('[');
 			    Annotation != std::string_view::npos)
 			{

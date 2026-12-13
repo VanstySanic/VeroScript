@@ -42,7 +42,7 @@ enum class RunState : uint8
 RunState state = RunState::Running;
 ```
 
-スコープ付き列挙型のメンバーは、それを囲んでいるスコープ内に裸の名前として導入されません。このため、メンバー名が衝突する可能性がある場合、または異なる列挙型を明確に区別しておく必要がある場合には、`enum class` が適切な選択肢となります。ドキュメントと新しいコードでは、メンバー アクセス用に `Type::Member` フォームを優先する必要があります。
+スコープ付き列挙型のメンバーは、それを囲んでいるスコープ内に裸の名前として導入されません。このため、メンバー名が衝突する可能性がある場合、または異なる列挙型を明確に区別しておく必要がある場合には、`enum class` が適切な選択肢となります。修飾された列挙メンバーへのアクセスには `Type::Member` が必要です（`Type.Member` は拒否されます）。
 
 通常の列挙型のメンバーは直接使用できます。
 
@@ -117,4 +117,4 @@ Operation operation = Operation::Add;
 
 [ユーザー文書](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../../en-US/language-basics/enums.md) · [fr-FR](../../fr-FR/language-basics/enums.md) · [ja-JP](enums.md) · [ko-KR](../../ko-KR/language-basics/enums.md) · [zh-CN](../../zh-CN/language-basics/enums.md) · [zh-TW](../../zh-TW/language-basics/enums.md)
+言語: [en-US](../../en-US/language-basics/enums.md) · [de-DE](../../de-DE/language-basics/enums.md) · [es-ES](../../es-ES/language-basics/enums.md) · [fr-FR](../../fr-FR/language-basics/enums.md) · [it-IT](../../it-IT/language-basics/enums.md) · [ja-JP](enums.md) · [ko-KR](../../ko-KR/language-basics/enums.md) · [pt-BR](../../pt-BR/language-basics/enums.md) · [ru-RU](../../ru-RU/language-basics/enums.md) · [zh-CN](../../zh-CN/language-basics/enums.md) · [zh-TW](../../zh-TW/language-basics/enums.md)

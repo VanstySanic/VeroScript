@@ -8,19 +8,33 @@ namespace VeroScript
 	thread_local FCompileEmissionScope* FCompileEmissionScope::Current = nullptr;
 	thread_local std::size_t FCompileEmissionFaultScope::ActiveFailAtReplayOrdinal = 0;
 
-	FCompileEmissionCache::FCompileEmissionCache(const std::size_t InMaxEntries, const std::size_t InMaxBytes)
+	FCompileEmissionCache::FCompileEmissionCache(
+	    const std::size_t InMaxEntries,
+	    const std::size_t InMaxBytes,
+	    const std::size_t InMaxSingleEntryBytes)
 	    : MaxEntries(InMaxEntries ? InMaxEntries : 1),
-	      MaxBytes(InMaxBytes ? InMaxBytes : 1024u * 1024u)
+	      MaxBytes(InMaxBytes ? InMaxBytes : 1024u),
+	      MaxSingleEntryBytes(InMaxSingleEntryBytes)
 	{
 	}
 
-	std::shared_ptr<const FRelocatableFunctionRecord> FCompileEmissionCache::Find(const std::string& LinkageName)
+	std::shared_ptr<const FRelocatableFunctionRecord> FCompileEmissionCache::Find(
+	    const std::string& LinkageName,
+	    bool* OutWasEvicted)
 	{
 		const std::lock_guard<std::mutex> Lock(Mutex);
 		const auto It = Index.find(LinkageName);
 		if (It == Index.end())
 		{
+			if (OutWasEvicted)
+			{
+				*OutWasEvicted = (EvictedKeys.find(LinkageName) != EvictedKeys.end());
+			}
 			return nullptr;
+		}
+		if (OutWasEvicted)
+		{
+			*OutWasEvicted = false;
 		}
 		Lru.splice(Lru.begin(), Lru, It->second);
 		return *It->second;
@@ -41,17 +55,26 @@ namespace VeroScript
 		return Out;
 	}
 
-	void FCompileEmissionCache::CommitBatch(std::vector<std::shared_ptr<const FRelocatableFunctionRecord>> Records)
+	FEmissionCommitStats FCompileEmissionCache::CommitBatch(std::vector<std::shared_ptr<const FRelocatableFunctionRecord>> Records)
 	{
+		FEmissionCommitStats CommitStats;
 		if (Records.empty())
 		{
-			return;
+			return CommitStats;
 		}
+		const std::size_t EffectiveSingleCap =
+		    (MaxSingleEntryBytes > 0 && MaxSingleEntryBytes < MaxBytes) ? MaxSingleEntryBytes : MaxBytes;
 		const std::lock_guard<std::mutex> Lock(Mutex);
 		for (auto& Record : Records)
 		{
-			if (!Record || Record->Weight > MaxBytes)
+			if (!Record)
 			{
+				continue;
+			}
+			if (Record->Weight > EffectiveSingleCap || Record->Weight > MaxBytes)
+			{
+				++NotWrittenTooLarge;
+				++CommitStats.NotWrittenTooLarge;
 				continue;
 			}
 			if (const auto Existing = Index.find(Record->LinkageName); Existing != Index.end())
@@ -63,9 +86,14 @@ namespace VeroScript
 			while (!Lru.empty() && (Lru.size() >= MaxEntries || CurrentBytes + Record->Weight > MaxBytes))
 			{
 				CurrentBytes -= Lru.back()->Weight;
+				if (EvictedKeys.size() < 65536u)
+				{
+					EvictedKeys.emplace(Lru.back()->LinkageName, static_cast<std::uint8_t>(1u));
+				}
 				Index.erase(Lru.back()->LinkageName);
 				Lru.pop_back();
 				++Evictions;
+				++CommitStats.Evictions;
 			}
 			CurrentBytes += Record->Weight;
 			if (CurrentBytes > PeakBytes)
@@ -73,9 +101,11 @@ namespace VeroScript
 				PeakBytes = CurrentBytes;
 			}
 			const std::string Key = Record->LinkageName;
+			EvictedKeys.erase(Key);
 			Lru.push_front(std::move(Record));
 			Index.emplace(Key, Lru.begin());
 		}
+		return CommitStats;
 	}
 
 	void FCompileEmissionCache::Clear()
@@ -83,6 +113,7 @@ namespace VeroScript
 		const std::lock_guard<std::mutex> Lock(Mutex);
 		Lru.clear();
 		Index.clear();
+		EvictedKeys.clear();
 		CurrentBytes = 0;
 	}
 
@@ -104,8 +135,18 @@ namespace VeroScript
 		return Evictions;
 	}
 
-	FCompileEmissionScope::FCompileEmissionScope(std::shared_ptr<FCompileEmissionCache> InCache)
-	    : Cache(std::move(InCache)), Previous(Current)
+	std::size_t FCompileEmissionCache::GetNotWrittenTooLarge() const
+	{
+		const std::lock_guard<std::mutex> Lock(Mutex);
+		return NotWrittenTooLarge;
+	}
+
+	FCompileEmissionScope::FCompileEmissionScope(
+	    std::shared_ptr<FCompileEmissionCache> InCache,
+	    const bool bInRecordIdentities)
+	    : Cache(std::move(InCache)),
+	      bRecordIdentities(bInRecordIdentities),
+	      Previous(Current)
 	{
 		Current = this;
 	}

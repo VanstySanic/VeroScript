@@ -5,8 +5,10 @@
 
 #include "VeroScriptLocale.h"
 #include "VeroScriptLexer.h"
+#include "VeroScriptRuntime.h"
 
 #include <array>
+#include <cctype>
 
 namespace VeroScript::Tooling::Detail
 {
@@ -213,10 +215,193 @@ namespace VeroScript::Tooling::Detail
 			}
 			ScopedText += Character;
 		}
+		const auto RewriteInternalRefTypeSpellings = [](const auto& SelfRewrite, const std::string_view Text) -> std::string
+		{
+			if (Text.find("ref ") == std::string_view::npos)
+			{
+				return std::string(Text);
+			}
+			const auto IsIdentChar = [](const char Ch)
+			{
+				const unsigned char U = static_cast<unsigned char>(Ch);
+				return std::isalnum(U) != 0 || Ch == '_';
+			};
+			const auto ParseTypeEnd = [&](const auto& Self, std::size_t Pos) -> std::size_t
+			{
+				while (Pos < Text.size() && (Text[Pos] == ' ' || Text[Pos] == '\t'))
+				{
+					++Pos;
+				}
+				if (Pos >= Text.size())
+				{
+					return Pos;
+				}
+				if (Text.substr(Pos, 6) == "const " && Pos + 6 < Text.size() && IsIdentChar(Text[Pos + 6]))
+				{
+					Pos += 6;
+				}
+				if (Text.substr(Pos, 9) == "unsigned " && Pos + 9 < Text.size() && IsIdentChar(Text[Pos + 9]))
+				{
+					Pos += 9;
+				}
+				if ((Text.substr(Pos, 3) == "fn(" || Text.substr(Pos, 9) == "function("))
+				{
+					std::size_t Index = Text.find('(', Pos);
+					int Depth = 0;
+					while (Index < Text.size())
+					{
+						if (Text[Index] == '(') ++Depth;
+						else if (Text[Index] == ')' && --Depth == 0)
+						{
+							++Index;
+							break;
+						}
+						++Index;
+					}
+					while (Index < Text.size() && (Text[Index] == ' ' || Text[Index] == '\t'))
+					{
+						++Index;
+					}
+					if (Text.substr(Index, 2) == "->")
+					{
+						Index += 2;
+						while (Index < Text.size() && (Text[Index] == ' ' || Text[Index] == '\t'))
+						{
+							++Index;
+						}
+						if (Text.substr(Index, 10) == "const ref ")
+						{
+							Index += 10;
+						}
+						else if (Text.substr(Index, 4) == "ref ")
+						{
+							Index += 4;
+						}
+						return Self(Self, Index);
+					}
+					return Index;
+				}
+				if (!IsIdentChar(Text[Pos]) && Text.substr(Pos, 2) != "::")
+				{
+					return Pos;
+				}
+				std::size_t Index = Pos;
+				while (Index < Text.size())
+				{
+					if (Text.substr(Index, 2) == "::")
+					{
+						Index += 2;
+						continue;
+					}
+					if (IsIdentChar(Text[Index]))
+					{
+						++Index;
+						continue;
+					}
+					if (Text[Index] == '<')
+					{
+						int Depth = 0;
+						while (Index < Text.size())
+						{
+							if (Text[Index] == '<') ++Depth;
+							else if (Text[Index] == '>' && (Index == 0 || Text[Index - 1] != '-') && --Depth == 0)
+							{
+								++Index;
+								break;
+							}
+							++Index;
+						}
+						continue;
+					}
+					if (Text[Index] == '[')
+					{
+						int Depth = 0;
+						while (Index < Text.size())
+						{
+							if (Text[Index] == '[') ++Depth;
+							else if (Text[Index] == ']' && --Depth == 0)
+							{
+								++Index;
+								break;
+							}
+							++Index;
+						}
+						continue;
+					}
+					break;
+				}
+				return Index;
+			};
+
+			std::string Out;
+			Out.reserve(Text.size());
+			char Quote = 0;
+			for (std::size_t Index = 0; Index < Text.size();)
+			{
+				const char Ch = Text[Index];
+				if (Quote != 0)
+				{
+					Out.push_back(Ch);
+					if (Ch == '\\' && Index + 1 < Text.size())
+					{
+						Out.push_back(Text[++Index]);
+					}
+					else if (Ch == Quote)
+					{
+						Quote = 0;
+					}
+					++Index;
+					continue;
+				}
+				if (Ch == '\'' || Ch == '"')
+				{
+					Quote = Ch;
+					Out.push_back(Ch);
+					++Index;
+					continue;
+				}
+				const bool bBoundary = Index == 0 || !IsIdentChar(Text[Index - 1]);
+				bool bConstRef = false;
+				std::size_t PrefixLen = 0;
+				if (bBoundary && Text.substr(Index, 10) == "const ref ")
+				{
+					bConstRef = true;
+					PrefixLen = 10;
+				}
+				else if (bBoundary && Text.substr(Index, 4) == "ref ")
+				{
+					PrefixLen = 4;
+				}
+				if (PrefixLen > 0)
+				{
+					const std::size_t TypeStart = Index + PrefixLen;
+					const std::size_t TypeEnd = ParseTypeEnd(ParseTypeEnd, TypeStart);
+					if (TypeEnd > TypeStart)
+					{
+						const std::string Inner = SelfRewrite(SelfRewrite, Text.substr(TypeStart, TypeEnd - TypeStart));
+						const bool bSimpleValue = Runtime::IsPrimitiveValueTypeName(Inner) || Inner == "string" || Inner == "wstring";
+						if (bConstRef)
+						{
+							Out += bSimpleValue ? ("const " + Inner + "&") : (Inner + " const&");
+						}
+						else
+						{
+							Out += Inner + "&";
+						}
+						Index = TypeEnd;
+						continue;
+					}
+				}
+				Out.push_back(Ch);
+				++Index;
+			}
+			return Out;
+		};
+
 		const std::string_view Text = ScopedText;
 		if (Text.find("std") == std::string_view::npos || Text.find('.') == std::string_view::npos)
 		{
-			return std::string(Text);
+			return RewriteInternalRefTypeSpellings(RewriteInternalRefTypeSpellings, Text);
 		}
 		VeroScriptLexer Lexer(Text);
 		const auto& Tokens = Lexer.Tokenize();
@@ -245,7 +430,7 @@ namespace VeroScript::Tooling::Detail
 			}
 		}
 		Result.append(Text.substr(Start));
-		return Result;
+		return RewriteInternalRefTypeSpellings(RewriteInternalRefTypeSpellings, Result);
 	}
 
 	std::string FormatStandardNamespaceDocumentation(const FStandardNamespaceMetadata& Metadata)

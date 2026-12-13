@@ -83,5 +83,7 @@
   "diag.hostbinding_function_metadata_requires_a_public_function": "호스트 함수 메타데이터에는 public 함수가 필요합니다",
   "diag.hostbinding_generic_cast_has_invalid_signature": "일반 호스트 개체 캐스트의 시그니처가 잘못되었습니다",
   "diag.hostbinding_param_metadata_count_mismatch": "호스트 바인딩 매개 변수 메타데이터 수는 매개 변수 유형 수와 일치해야 합니다",
-  "diag.hostbinding_function_metadata_registration_failed": "호스트 함수 메타데이터 등록에 실패했습니다"
+  "diag.hostbinding_function_metadata_registration_failed": "호스트 함수 메타데이터 등록에 실패했습니다",
+  "diag.hostbinding_struct_key_maps_unsupported": "스크립트 구조체 키 map은 네이티브 호스트 경계를 넘어 지원되지 않습니다",
+  "diag.hostbinding_struct_key_sets_unsupported": "스크립트 구조체 키 set은 네이티브 호스트 경계를 넘어 지원되지 않습니다"
 }

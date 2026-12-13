@@ -102,7 +102,7 @@ class VersionContractsTests(unittest.TestCase):
 		v_hdr = (REPO / 'VeroScript/Public/VeroScriptVersion.h').read_text(encoding='utf-8')
 		m_bc = re.search(r'VEROSCRIPT_BC_VERSION\s*=\s*\{(\d+),\s*(\d+),\s*(\d+)\}', v_hdr)
 		self.assertIsNotNone(m_bc)
-		self.assertGreaterEqual(tuple(int(x) for x in m_bc.groups()), (0, 5, 1))
+		self.assertGreaterEqual(tuple(int(x) for x in m_bc.groups()), (0, 7, 1))
 
 		io_hdr = (REPO / 'VeroScript/Public/VeroScriptBytecodeIO.h').read_text(encoding='utf-8')
 		self.assertRegex(io_hdr, r'VEROSCRIPT_BYTECODE_LAYOUT\s*=\s*0x[0-9A-Fa-f]+ull')
@@ -174,7 +174,7 @@ class VersionContractsTests(unittest.TestCase):
 		cpp_cache = (REPO / 'Extensions/Language/Cpp/VeroScriptCpp/Private/VeroScriptEngineInternal.cpp').read_text(encoding='utf-8')
 		self.assertIn('vs-env-proof-v1', cpp_cache)
 
-		for locale in ('en-US', 'fr-FR', 'ja-JP', 'ko-KR', 'zh-CN', 'zh-TW'):
+		for locale in ('en-US', 'de-DE', 'es-ES', 'fr-FR', 'it-IT', 'ja-JP', 'ko-KR', 'pt-BR', 'ru-RU', 'zh-CN', 'zh-TW'):
 			doc = REPO / f'Resources/Docs/Developer/{locale}/version-contracts.md'
 			self.assertTrue(doc.is_file(), f'Missing centralized contract doc for {locale}')
 			text = doc.read_text(encoding='utf-8')

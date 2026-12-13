@@ -119,11 +119,25 @@ namespace VeroScript
 			{
 				continue;
 			}
-			const bool bBoundsSatisfied = SatisfiesTypeParamBounds(
-			    TemplateParameterNames(*Function),
+			const auto ConstraintCheck = CheckDeclarationConstraints(
+			    Function->TemplateParameters,
+			    Function->TypeParams,
 			    Function->Bounds,
+			    Function->RequiresClause,
 			    ConcreteTypes,
-			    Function->ModulePath);
+			    Function->ModulePath,
+			    Function->Name.rfind('.') == std::string::npos ? std::string{} : Function->Name.substr(0, Function->Name.rfind('.')),
+			    Function->Name,
+			    Function->Location,
+			    CurrentEmitLocation);
+			if (ConstraintCheck.Status == EConstraintCheckStatus::HardError)
+			{
+				const_cast<VeroScriptCompiler*>(this)->ReportError(
+				    ConstraintCheck.Reason,
+				    ConstraintCheck.Location.Line > 0 ? ConstraintCheck.Location : CurrentEmitLocation);
+				return nullptr;
+			}
+			const bool bBoundsSatisfied = ConstraintCheck.Status == EConstraintCheckStatus::Satisfied;
 			const int Score = ScoreSpecializedGenericCall(
 			    *Function, ArgTypeNames, ConcreteTypes);
 			if (Score >= 0)
@@ -454,7 +468,29 @@ namespace VeroScript
 				continue;
 			}
 			std::vector<std::string> Arguments;
-			if (!TryInferGenericFunctionTypeParams(Function, ArgTypeNames, Arguments) || !SatisfiesTypeParamBounds(TemplateParameterNames(Function), Function.Bounds, Arguments, Function.ModulePath))
+			if (!TryInferGenericFunctionTypeParams(Function, ArgTypeNames, Arguments))
+			{
+				continue;
+			}
+			const auto ConstraintCheck = CheckDeclarationConstraints(
+			    Function.TemplateParameters,
+			    Function.TypeParams,
+			    Function.Bounds,
+			    Function.RequiresClause,
+			    Arguments,
+			    Function.ModulePath,
+			    Function.Name.rfind('.') == std::string::npos ? std::string{} : Function.Name.substr(0, Function.Name.rfind('.')),
+			    Function.Name,
+			    Function.Location,
+			    CurrentEmitLocation);
+			if (ConstraintCheck.Status == EConstraintCheckStatus::HardError)
+			{
+				const_cast<VeroScriptCompiler*>(this)->ReportError(
+				    ConstraintCheck.Reason,
+				    ConstraintCheck.Location.Line > 0 ? ConstraintCheck.Location : CurrentEmitLocation);
+				return nullptr;
+			}
+			if (ConstraintCheck.Status != EConstraintCheckStatus::Satisfied)
 			{
 				continue;
 			}
@@ -528,14 +564,10 @@ namespace VeroScript
 		}
 		if (Best >= 0)
 		{
-			const bool bCompareOperatorConversions = Name.rfind("operator", 0) == 0 && std::none_of(Scored.begin(), Scored.end(), [](const auto& Entry)
-			{
-				return Entry.first >= 0 && IsVariadicParamList(Entry.second->Parameters);
-			});
 			std::vector<const FFunctionDecl*> Ties;
 			for (const auto& Entry : Scored)
 			{
-				if (Entry.first >= 0 && (bCompareOperatorConversions || Entry.first == Best))
+				if (Entry.first >= 0)
 				{
 					Ties.push_back(Entry.second);
 				}
@@ -939,9 +971,30 @@ namespace VeroScript
 		OutConcreteTypes.clear();
 		const auto* Function = FindGenericFreeFunctionDecl(Name, CurrentModulePath, {}, ArgTypeNames, OutAmbiguous);
 		if (!Function || !TryInferGenericFunctionTypeParams(*Function, ArgTypeNames, OutConcreteTypes)) return nullptr;
-		if (!bIncludeBoundRejected && !SatisfiesTypeParamBounds(TemplateParameterNames(*Function), Function->Bounds, OutConcreteTypes, Function->ModulePath))
+		if (!bIncludeBoundRejected)
 		{
-			return nullptr;
+			const auto ConstraintCheck = CheckDeclarationConstraints(
+			    Function->TemplateParameters,
+			    Function->TypeParams,
+			    Function->Bounds,
+			    Function->RequiresClause,
+			    OutConcreteTypes,
+			    Function->ModulePath,
+			    Function->Name.rfind('.') == std::string::npos ? std::string{} : Function->Name.substr(0, Function->Name.rfind('.')),
+			    Function->Name,
+			    Function->Location,
+			    CurrentEmitLocation);
+			if (ConstraintCheck.Status == EConstraintCheckStatus::HardError)
+			{
+				const_cast<VeroScriptCompiler*>(this)->ReportError(
+				    ConstraintCheck.Reason,
+				    ConstraintCheck.Location.Line > 0 ? ConstraintCheck.Location : CurrentEmitLocation);
+				return nullptr;
+			}
+			if (ConstraintCheck.Status != EConstraintCheckStatus::Satisfied)
+			{
+				return nullptr;
+			}
 		}
 		return Function;
 	}

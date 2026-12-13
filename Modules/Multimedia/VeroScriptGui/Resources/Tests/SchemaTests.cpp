@@ -87,7 +87,7 @@ namespace
 		            "map<int,array<" + ScopedSourceBox + ">>",
 		    "GUI containers retained encoded element types");
 		Require(GuiSourceType("fn(const ref " + ScopedBox + ")->array<" + ScopedBox + '>') ==
-		        "fn(const ref " + ScopedSourceBox + ")->array<" + ScopedSourceBox + '>',
+		        "fn(" + ScopedSourceBox + " const&)->array<" + ScopedSourceBox + '>',
 		    "GUI callable retained encoded parameter or return types");
 		Require(GuiSourceType(ScopedBox + "[2][3]") == ScopedSourceBox + "[2][3]",
 		    "GUI native array changed its element type or dimension order");

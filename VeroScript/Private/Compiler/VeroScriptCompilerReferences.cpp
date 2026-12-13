@@ -151,6 +151,7 @@ namespace VeroScript
 		Receiver->Location = Call.Location;
 		auto Result = std::make_unique<FMethodCallExpr>(std::move(Receiver), Call.Callee,
 														std::vector<std::unique_ptr<FExpr>>{});
+		Result->Separator = EMemberAccessSeparator::Scope;
 		Result->Location = Call.Location;
 		Result->TypeArgs = Call.TypeArgs;
 		Result->bExplicitTemplateArguments = Call.bExplicitTemplateArguments;
@@ -798,7 +799,7 @@ namespace VeroScript
 		}
 		if (bMutableRef && IsConstAssignTarget(Argument))
 		{
-			ReportError("cannot pass const value to mutable ref parameter", Location);
+			ReportErrorId("diag.cannot_pass_const_value_to_mutable_ref_parameter", Location);
 			return false;
 		}
 		if (Argument.Kind == EExprKind::This)

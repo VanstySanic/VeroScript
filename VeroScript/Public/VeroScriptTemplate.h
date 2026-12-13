@@ -40,6 +40,14 @@ namespace VeroScript
 		std::shared_ptr<const FExpr> DefaultValue;
 		std::string DefaultSource;
 		FSourceLocation Location;
+		// Shorthand concept constraint on a type parameter (`template<Addable T>`).
+		std::string ConceptConstraintName;
+		std::string CanonicalConceptId;
+		FSourceRange ConceptConstraintRange;
+		bool bPendingShorthandDisambiguation = false;
+		std::string PendingLeadingName;
+		std::string PendingDefaultSource;
+		FSourceLocation PendingDefaultLocation;
 	};
 
 	/** Canonical parameter records with read-only, precomputed transport views. */
@@ -237,6 +245,8 @@ namespace VeroScript
 		std::function<void(std::string_view, const FTemplateConstant &)> RecordConstant;
 		std::function<FConstantFunction(const FExpr &, const std::vector<FTemplateEvaluationResult> &)> ResolveCall;
 		std::shared_ptr<FConstantEvaluationState> State;
+		std::function<FTemplateEvaluationResult(std::string_view, const std::vector<std::string> &, const FSourceLocation &)> ResolveConcept;
+		std::function<FTemplateEvaluationResult(const struct FRequiresExpr &, const FSourceLocation &)> EvaluateRequires;
 
 	};
 

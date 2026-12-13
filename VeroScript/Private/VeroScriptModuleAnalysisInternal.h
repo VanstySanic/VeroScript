@@ -20,6 +20,13 @@ namespace VeroScript::ModuleAnalysisInternal
 	{
 		std::size_t ParsedFragments = 0;
 		std::size_t ReusedFragments = 0;
+		std::size_t MissNotWritten = 0;
+		std::size_t MissEvicted = 0;
+		std::size_t ProofFailed = 0;
+		std::size_t CloneFailed = 0;
+		std::size_t NotWrittenTooLarge = 0;
+		std::size_t NotWrittenIncompleteProof = 0;
+		std::size_t Evictions = 0;
 	};
 
 	struct FDeferredFragmentRequest

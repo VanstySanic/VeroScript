@@ -20,7 +20,7 @@ int main()
 	VS::Json::schema host = VS::Json::compile_schema_with_options(VS::Json::parse("{\"format\":\"idn-hostname\"}"), options, VS::Json::object());
 	if (!host.is_valid(VS::Json::from_string("例え.テスト"))) return 6;
 	VS::Json::error error = VS::Json::error();
-	if (VS::Json::try_compile_schema_with_options(VS::Json::parse("{\"format\":\"unknown\"}"), options, VS::Json::object(), ref checked, ref error)) return 7;
+	if (VS::Json::try_compile_schema_with_options(VS::Json::parse("{\"format\":\"unknown\"}"), options, VS::Json::object(), &checked, &error)) return 7;
 	if (!checked.is_valid(VS::Json::from_string("x@example.test"))) return 8;
 	return 0;
 }

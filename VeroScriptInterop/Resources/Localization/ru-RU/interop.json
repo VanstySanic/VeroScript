@@ -1,0 +1,12 @@
+{
+  "diag.external_deserializer_callback_failed": "обратный вызов внешнего десериализатора завершился ошибкой",
+  "diag.failed_to_build_package": "не удалось собрать пакет: {0}",
+  "diag.foreign_callback_raised_an_unknown_exception": "внешний обратный вызов вызвал неизвестное исключение",
+  "diag.foreign_external_deserializer_raised_an_exception": "внешний десериализатор вызвал исключение",
+  "diag.foreign_external_serializer_raised_an_exception": "внешний сериализатор вызвал исключение",
+  "diag.foreign_generic_host_type_factory_raised_an_exception": "внешняя фабрика обобщённых типов хоста вызвала исключение",
+  "diag.generic_host_type_factory_is_unavailable": "фабрика обобщённых типов хоста недоступна",
+  "diag.invalid_host_function_metadata": "недопустимые метаданные функции хоста",
+  "diag.invalid_host_member_parameter_metadata": "недопустимые метаданные параметра члена хоста",
+  "diag.veroscriptinterop_native_callback_is_unavailable": "нативный обратный вызов VeroScriptInterop недоступен"
+}

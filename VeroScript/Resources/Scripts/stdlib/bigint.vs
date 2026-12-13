@@ -7,7 +7,7 @@ export pair<std::bigint, std::bigint> numeric_divmod(std::bigint dividend, std::
 {
 	std::bigint quotient = std::bigint();
 	std::bigint remainder = std::bigint();
-	__std_numeric_bigint_divmod(dividend, divisor, ref quotient, ref remainder);
+	__std_numeric_bigint_divmod(dividend, divisor, &quotient, &remainder);
 	pair<std::bigint, std::bigint> result = pair<std::bigint, std::bigint>();
 	result.first = quotient;
 	result.second = remainder;

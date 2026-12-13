@@ -4,7 +4,7 @@ VeroScript 提供一个由语言保留的 `std` 命名空间，用于统一书�
 
 ## 解析规则
 
-`std::name` 和 `std.name` 都可以被识别；公共代码推荐使用 `std::name`。这些名称在编译阶段解析为现有的语言或标准库声明，不会创建第二套容器 ABI，也不会增加运行时分派。格式化函数是编译器提供的公开入口，其他源码标准库函数仍遵循普通导入规则。
+请使用 `std::name` 或根限定 `::std::name`（`std.name` 属于编译错误）。显式 `std::` 与 `::std::` 直接解析到标准语言或标准库声明，并与同名用户类型或函数保持隔离：例如声明用户 `class pair<K, V>` 或 `class handle<T>` 不会劫持 `std::pair<K, V>`、`std::handle<T>` 或 `std::shared<T>`。当没有用户声明遮蔽短名称时，未限定的 `pair<K, V>` 与 `std::pair<K, V>` 指向同一标准类型。这些别名不会创建第二套容器 ABI，也不会增加运行时分派。格式化函数是编译器提供的公开入口，其他源码标准库函数仍遵循普通导入规则。
 
 ```VeroScript
 import "math.vs";
@@ -42,6 +42,7 @@ int main()
 | `type`、`field_info`、`method_info` | 反射信息类型 |
 | `module_info`、`function_info`、`global_info` | 模块、函数和全局量信息类型 |
 | `enum_member_info` | 枚举成员信息类型 |
+| `Equatable<T>`、`Hashable<K>` | 用于 `==` 可比性与容器键准入的标准 concept |
 
 类型别名只改变源码拼写。泛型参数仍按原类型的规则检查，例如 `std::map<string, int>` 仍是一个二元映射。
 
@@ -66,6 +67,7 @@ optional<int> narrowed = try_cast<int>(precise);
 | 输出和格式化 | `print`、`eprint`、`printf`、`format`、`formatf`、`assert`、`std::console::{write, error, flush, clear, is_interactive}` |
 | 长度和转换 | `len`、`to_string`、`to_wstring`、`to_int`、`to_unsigned`、`to_int64`、`to_uint64`、`to_double`、`to_float` |
 | 数值 | `abs`、`min`、`max` |
+| 容器键协议 | `std::hash(k)`、`std::key_equal(a, b)` |
 | 运行时工具 | `range`、`exit` |
 
 时间、控制台、线程与环境功能只提供按职责分组的名称：`std::chrono::now`、
@@ -105,15 +107,15 @@ int main()
 可见自由函数可以把第一个参数写成接收者：
 
 ```VeroScript
-int grow(ref Counter self, int amount)
+int grow(Counter& self, int amount)
 {
 	/* ... */
 }
 
-counter.grow(2); // grow(ref counter, 2)
+counter.grow(2); // grow(counter, 2)
 ```
 
-真实脚本成员、虚调用、宿主成员和内建成员始终优先。只有它们都不匹配时，编译器才尝试等价的自由函数调用。泛型推导、重载决议、导入、包可见性、默认参数、转换和 `ref`/`const ref` 均复用普通函数规则。引用接收者会隐式绑定；若复制与引用形式同时可用，优先选择兼容的引用接收者重载。该转换只发生在编译期。
+真实脚本成员、虚调用、宿主成员和内建成员始终优先。只有它们都不匹配时，编译器才尝试等价的自由函数调用。泛型推导、重载决议、导入、包可见性、默认参数、转换和 `T&`/`const T&` 均复用普通函数规则。引用接收者会隐式绑定；若复制与引用形式同时可用，优先选择兼容的引用接收者重载。该转换只发生在编译期。
 
 `concurrent.vs` 使用这一机制提供通道方法：
 
@@ -140,4 +142,4 @@ messages.close();
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/language-basics/standard-namespace.md) · [fr-FR](../../fr-FR/language-basics/standard-namespace.md) · [ja-JP](../../ja-JP/language-basics/standard-namespace.md) · [ko-KR](../../ko-KR/language-basics/standard-namespace.md) · [zh-CN](standard-namespace.md) · [zh-TW](../../zh-TW/language-basics/standard-namespace.md)
+语言: [en-US](../../en-US/language-basics/standard-namespace.md) · [de-DE](../../de-DE/language-basics/standard-namespace.md) · [es-ES](../../es-ES/language-basics/standard-namespace.md) · [fr-FR](../../fr-FR/language-basics/standard-namespace.md) · [it-IT](../../it-IT/language-basics/standard-namespace.md) · [ja-JP](../../ja-JP/language-basics/standard-namespace.md) · [ko-KR](../../ko-KR/language-basics/standard-namespace.md) · [pt-BR](../../pt-BR/language-basics/standard-namespace.md) · [ru-RU](../../ru-RU/language-basics/standard-namespace.md) · [zh-CN](standard-namespace.md) · [zh-TW](../../zh-TW/language-basics/standard-namespace.md)

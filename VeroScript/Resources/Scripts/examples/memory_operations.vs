@@ -7,7 +7,7 @@ import "memory.vs";
 int main()
 {
 	int value = 42;
-	ref int alias = value;
+	int& alias = value;
 	if (std::memory::native_addresses_available())
 	{
 		assert(std::memory::address_of(&value) == std::memory::address_of(&alias));

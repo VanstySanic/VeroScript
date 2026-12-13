@@ -95,7 +95,7 @@ test('persistent session, object fields and call write-back', () => fixture({ ho
 			int number = 7;
 			int read(int extra) { return number + extra; }
 		};
-		void increment(ref int output) { output += 2; }
+		void increment(int& output) { output += 2; }
 		int main() { print("hello {}", Counter); return 5; }
 	`));
 	assert.equal(session.isLoaded, true);
@@ -142,7 +142,7 @@ test('host callbacks can call script, update refs and report exceptions', () => 
 	session.registerFunction('Host::Reenter', 'void', [], () => session.clear());
 	succeeds(session.loadSource(`
 		int doubleValue(int a) { return a * 2; }
-		int main() { int x = 5; int result = Host::Evaluate(ref x); return result + x; }
+		int main() { int x = 5; int result = Host::Evaluate(&x); return result + x; }
 		void fail() { Host::Fail(); }
 		void reenter() { Host::Reenter(); }
 	`));
@@ -171,8 +171,8 @@ test('retained script callables survive release of the value wrapper', () => fix
 
 test('value-returning invocations report script exit without committing reference arguments', () => fixture({}, session => {
 	succeeds(session.loadSource(`
-		int stop(ref int value) { value = 101; exit(0); return 99; }
-		class Item { public: int stop(ref int value) { value = 102; exit(23); return 99; } };
+		int stop(int& value) { value = 101; exit(0); return 99; }
+		class Item { public: int stop(int& value) { value = 102; exit(23); return 99; } };
 		class Stopped { public: Stopped() { exit(24); } };
 		int stopCallable() { exit(25); return 99; }
 		function()->int makeCallable() { return stopCallable; }
@@ -238,19 +238,19 @@ test('nested named and callable invocations report exits and only commit refs on
 		}
 	});
 	succeeds(session.loadSource(`
-		int returnZero(ref int value) { value = 91; return 0; }
-		int exitZero(ref int value) { value = 91; exit(0); return 99; }
-		int exitThirteen(ref int value) { value = 91; exit(13); return 99; }
-		int failNested(ref int value) { value = 91; assert(value == 0); return 99; }
-		function(ref int)->int getCallable(int index) {
+		int returnZero(int& value) { value = 91; return 0; }
+		int exitZero(int& value) { value = 91; exit(0); return 99; }
+		int exitThirteen(int& value) { value = 91; exit(13); return 99; }
+		int failNested(int& value) { value = 91; assert(value == 0); return 99; }
+		function(int&)->int getCallable(int index) {
 			if (index == 0) return returnZero;
 			if (index == 1) return exitZero;
 			if (index == 2) return exitThirteen;
 			return failNested;
 		}
 		int mustNotRun() { exit(99); return 99; }
-		int entry(ref int value) { return Host::Probe(ref value); }
-		int main() { int value = 7; return entry(ref value); }
+		int entry(int& value) { return Host::Probe(&value); }
+		int main() { int value = 7; return entry(&value); }
 		int reuse() { return 42; }
 	`));
 

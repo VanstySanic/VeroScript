@@ -18,7 +18,7 @@ namespace VeroScript
 	inline constexpr std::uint64_t VEROSCRIPT_BYTECODE_MAX_BYTES =
 		512ull * 1024ull * 1024ull;
 	// Development layouts must be identified independently of the product version.
-	inline constexpr std::uint64_t VEROSCRIPT_BYTECODE_LAYOUT = 0xD5F91E6A8B704C32ull;
+	inline constexpr std::uint64_t VEROSCRIPT_BYTECODE_LAYOUT = 0x71C4B8E29A530F61ull;
 
 	/**
 	 * C++17-compatible, non-owning byte view used at package / bytecode boundaries.

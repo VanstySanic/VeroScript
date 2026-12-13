@@ -149,4 +149,4 @@ La langue est commune au processus, et non propre à chaque moteur. Un échec de
 
 [Documentation utilisateur](index.md) · [VeroScript](../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../en-US/localization.md) · [fr-FR](localization.md) · [ja-JP](../ja-JP/localization.md) · [ko-KR](../ko-KR/localization.md) · [zh-CN](../zh-CN/localization.md) · [zh-TW](../zh-TW/localization.md)
+Langue: [en-US](../en-US/localization.md) · [de-DE](../de-DE/localization.md) · [es-ES](../es-ES/localization.md) · [fr-FR](localization.md) · [it-IT](../it-IT/localization.md) · [ja-JP](../ja-JP/localization.md) · [ko-KR](../ko-KR/localization.md) · [pt-BR](../pt-BR/localization.md) · [ru-RU](../ru-RU/localization.md) · [zh-CN](../zh-CN/localization.md) · [zh-TW](../zh-TW/localization.md)

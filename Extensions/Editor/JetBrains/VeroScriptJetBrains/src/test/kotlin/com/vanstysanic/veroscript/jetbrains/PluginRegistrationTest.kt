@@ -205,7 +205,7 @@ class PluginRegistrationTest {
 		assertTrue(descriptors.all { it.key.externalName.startsWith("VEROSCRIPT_") })
 	}
 
-	@Test fun allSixBundlesProvideTheSameKeys() {
+	@Test fun allOfficialBundlesProvideTheSameKeys() {
 		val settings = com.vanstysanic.veroscript.jetbrains.settings.VeroScriptProjectSettings()
 		assertEquals(com.intellij.DynamicBundle.getLocale().toLanguageTag(), settings.locale())
 		settings.state.locale = "ja-JP"
@@ -213,7 +213,7 @@ class PluginRegistrationTest {
 		val name = "Localization.messages.VeroScriptBundle"
 		val loader = javaClass.classLoader
 		val keys = ResourceBundle.getBundle(name, Locale.ROOT, loader).keySet()
-		for (tag in listOf("en-US", "zh-CN", "zh-TW", "ja-JP", "ko-KR", "fr-FR")) {
+		for (tag in listOf("en-US", "de-DE", "es-ES", "fr-FR", "it-IT", "ja-JP", "ko-KR", "pt-BR", "ru-RU", "zh-CN", "zh-TW")) {
 			val bundle = ResourceBundle.getBundle(name, Locale.forLanguageTag(tag), loader)
 			assertEquals(keys, bundle.keySet())
 			keys.forEach { assertFalse(bundle.getString(it).isBlank()) }

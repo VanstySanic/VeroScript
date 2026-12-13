@@ -35,7 +35,7 @@ VeroScript 适合把一部分逻辑从宿主程序中分离出来，让这部分
 | 数据结构 | 数组、映射、集合、队列、栈、双端队列、优先队列和通道 |
 | 类型系统 | `struct`、`class`、`interface`、命名空间、类型别名和访问控制 |
 | 面向对象 | 继承、接口、虚函数、重写、静态成员、构造函数和析构函数 |
-| 泛型与重载 | 泛型类型和函数、`where` 约束、默认类型参数、函数/方法/运算符重载 |
+| 泛型与重载 | 泛型类型和函数、`where`、`requires` 和 `concept` 约束、默认类型/值参数、函数/方法/运算符重载 |
 | 函数能力 | 默认参数、可变参数、引用参数、引用返回、引用别名、函数值、Lambda 和引用捕获 |
 | 控制流 | 条件、循环、`foreach`、`switch`、跳转、标签和返回 |
 | 标准库 | 字符串、路径、数学、格式化、文件、输入输出和并发 |
@@ -72,7 +72,7 @@ veroscript --emit-package app.vsapp hello.vs
 ```VeroScript
 int main()
 {
-	print("Hello, VeroScript!");
+	print("Hello, World!");
 	return 0;
 }
 ```
@@ -109,7 +109,7 @@ VeroScript 的一个主要用途是嵌入 C++ 应用。宿主程序可以加载�
 
 本文档描述当前公开的语言能力。脚本、字节码缓存、包和宿主绑定应使用相互兼容的版本。
 
-VeroScript 有意保持独立的运行时边界。当前版本不提供脚本指针语义和独立的 C++ 概念语法；可变参数宏的 `__VA_OPT__`、引用捕获、引用返回和运行时反射属于当前公开语言能力，但仍遵循 VeroScript 自己的生命周期与类型规则。图形界面也不属于核心运行时。
+VeroScript 有意保持独立的运行时边界。当前版本不提供脚本指针语义；尾置 `requires (...)` 子句、`concept` 声明、`template<Concept T>` 简写（在文档规定的 v1 范围内）、可变参数宏的 `__VA_OPT__`、引用捕获、引用返回和运行时反射属于当前公开语言能力，但仍遵循 VeroScript 自己的生命周期与类型规则。图形界面也不属于核心运行时。
 
 完整文档从[文档首页](../../../../../Resources/Docs/User/zh-CN/index.md)开始。语言基本语法和语义见[语言基本特性](language-basics/index.md)，标准库 API 见[标准库参考](standard-library/index.md)，命令行、调试、AOT、宿主集成、WebAssembly/WASM 和 Interop SDK 见[工具链](../../../../../Resources/Docs/User/zh-CN/toolchain/index.md)。
 
@@ -129,4 +129,4 @@ VeroScript 有意保持独立的运行时边界。当前版本不提供脚本指
 
 [用户文档](index.md) · [VeroScript](../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../en-US/introduction.md) · [fr-FR](../fr-FR/introduction.md) · [ja-JP](../ja-JP/introduction.md) · [ko-KR](../ko-KR/introduction.md) · [zh-CN](introduction.md) · [zh-TW](../zh-TW/introduction.md)
+语言: [en-US](../en-US/introduction.md) · [de-DE](../de-DE/introduction.md) · [es-ES](../es-ES/introduction.md) · [fr-FR](../fr-FR/introduction.md) · [it-IT](../it-IT/introduction.md) · [ja-JP](../ja-JP/introduction.md) · [ko-KR](../ko-KR/introduction.md) · [pt-BR](../pt-BR/introduction.md) · [ru-RU](../ru-RU/introduction.md) · [zh-CN](introduction.md) · [zh-TW](../zh-TW/introduction.md)

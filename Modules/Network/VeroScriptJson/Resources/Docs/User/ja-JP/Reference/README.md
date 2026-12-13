@@ -20,7 +20,7 @@ Schema は Draft 2020-12、厳密数値、動的参照、unevaluated と Unicode
 
 コンパイル／検証は work、取消、node、text、深度を検査します。URI は 64 KiB、正規表現は 4096 バイト、正規表現一回の保持割り当ては 16 MiB、stack／step 保護も Limit を返します。エラーは子を含め 1–16384 件で、truncated は成功を意味しません。schema_report は valid/truncated/size/issue と JSON details を返します。
 
-try_compile_schema、try_validate_schema、try_compile_schema_with_options(value,options,resources,ref schema,ref error)、try_validate_schema_with_limits(schema,value,max_issues,limits,ref report,ref error)、try_compile_pointer_with_limits、pointer.try_resolve[_with_limits]、document.try_get も提供します。根がなければ出力を保持して false。コンパイル済み Pointer も利用時の token／depth／work 制限を再検査します。
+try_compile_schema、try_validate_schema、try_compile_schema_with_options(value,options,resources,schema,error)、try_validate_schema_with_limits(schema,value,max_issues,limits,report,error)、try_compile_pointer_with_limits、pointer.try_resolve[_with_limits]、document.try_get も提供します。根がなければ出力を保持して false。コンパイル済み Pointer も利用時の token／depth／work 制限を再検査します。
 
 - [C++ 型マッピング](native-mapping.md)
 - [スクリプトオブジェクトの変換](script-mapping.md)
@@ -37,7 +37,7 @@ print(report.issue(0).get("keyword").as_string());
 ```
 
 ```cmake
-find_package(VeroScriptJson 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptJson 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Json)
 ```
 
@@ -49,4 +49,4 @@ target_link_libraries(app PRIVATE VeroScript::Json)
 
 [JSON](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-[en-US](../../en-US/Reference/README.md) · [fr-FR](../../fr-FR/Reference/README.md) · [ja-JP](README.md) · [ko-KR](../../ko-KR/Reference/README.md) · [zh-CN](../../zh-CN/Reference/README.md) · [zh-TW](../../zh-TW/Reference/README.md)
+[en-US](../../en-US/Reference/README.md) · [de-DE](../../de-DE/Reference/README.md) · [es-ES](../../es-ES/Reference/README.md) · [fr-FR](../../fr-FR/Reference/README.md) · [it-IT](../../it-IT/Reference/README.md) · [ja-JP](README.md) · [ko-KR](../../ko-KR/Reference/README.md) · [pt-BR](../../pt-BR/Reference/README.md) · [ru-RU](../../ru-RU/Reference/README.md) · [zh-CN](../../zh-CN/Reference/README.md) · [zh-TW](../../zh-TW/Reference/README.md)

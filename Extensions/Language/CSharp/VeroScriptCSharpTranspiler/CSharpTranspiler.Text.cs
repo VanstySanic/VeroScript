@@ -63,9 +63,9 @@ public static partial class CSharpTranspiler
 		{
 			string right = StringOperand(assignment.Right);
 			string helper = NumericHelper("assign_add_string",
-				"string assign_add_string(ref string value, fn()->string rhs) { string previous = value; "
+				"string assign_add_string(string& value, fn()->string rhs) { string previous = value; "
 				+ "string right = rhs(); value = previous + right; return value; }");
-			return helper + "(ref " + left + ", [&]() -> string => " + right + ")";
+			return helper + "(&" + left + ", [&]() -> string => " + right + ")";
 		}
 	}
 }

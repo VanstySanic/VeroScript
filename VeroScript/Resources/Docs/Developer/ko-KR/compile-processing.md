@@ -72,4 +72,4 @@ PreparedProgram은 선언, 작업, 출처와 의존성 지문을 보존합니다
 
 [개발자 문서](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/ko-KR/index.md)
 
-언어: [en-US](../en-US/compile-processing.md) · [fr-FR](../fr-FR/compile-processing.md) · [ja-JP](../ja-JP/compile-processing.md) · [ko-KR](compile-processing.md) · [zh-CN](../zh-CN/compile-processing.md) · [zh-TW](../zh-TW/compile-processing.md)
+언어: [en-US](../en-US/compile-processing.md) · [de-DE](../de-DE/compile-processing.md) · [es-ES](../es-ES/compile-processing.md) · [fr-FR](../fr-FR/compile-processing.md) · [it-IT](../it-IT/compile-processing.md) · [ja-JP](../ja-JP/compile-processing.md) · [ko-KR](compile-processing.md) · [pt-BR](../pt-BR/compile-processing.md) · [ru-RU](../ru-RU/compile-processing.md) · [zh-CN](../zh-CN/compile-processing.md) · [zh-TW](../zh-TW/compile-processing.md)

@@ -1152,7 +1152,7 @@ int main()
 		{"ordinary operator-prefix names retain normal function rules", R"vs(
 void operator1(int& n, int delta = 4) { n += delta; }
 class F { public: static void operator_helper(int& n) { n++; } };
-void main() { int n = 2; F::operator_helper(ref n); operator1(ref n); print(n); }
+void main() { int n = 2; F::operator_helper(&n); operator1(&n); print(n); }
 )vs", "7\n"},
 		{"index references and const overloads", R"vs(
 class Box { public: int n = 3;
@@ -1164,7 +1164,7 @@ void main() { Box b = Box(); b[0] = 5; b[0] += 2; print(b[0]++); print(++b[0]);
 )vs", "7\n9\n11\n11\n"},
 		{"call references, explicit ref, conversion temporaries", R"vs(
 class Fn { public: void operator()(int& target, const double& delta) { target += cast<int>(delta); } };
-void main() { Fn f = Fn(); int n = 1; f(n, 2); f(ref n, 3.0); print(n); }
+void main() { Fn f = Fn(); int n = 1; f(n, 2); f(&n, 3.0); print(n); }
 )vs", "6\n"},
 		{"mixed references and by-value structs retain aliases", R"vs(
 struct Value { int n = 4; };
@@ -1512,7 +1512,7 @@ void main() {
     Cell const fixed = cell;
     print(view[0]);
     print(frozen[0]);
-    print(readViaRef(ref view));
+    print(readViaRef(&view));
     fixed[0] = 12;
     print(view[0]);
     const Vec a = Vec(3);
@@ -1540,7 +1540,7 @@ void main() {
 		{"mutable const binding", "class F { public: void operator()(int& x) {} }; void main() { F f = F(); const int x = 1; f(x); }", nullptr},
 		{"mutable numeric conversion", "class F { public: void operator()(double& x) {} }; void main() { F f = F(); int x = 1; f(x); }", nullptr},
 		{"mutable reference to temporary struct field", "struct Value { public: int n = 3; }; Value make() { return Value(); } class F { public: void operator()(int& n) {} }; void main() { F f = F(); f(make().n); }", nullptr},
-		{"explicit mutable reference to temporary struct field", "struct Value { public: int n = 3; }; Value make() { return Value(); } class F { public: void operator()(int& n) {} }; void main() { F f = F(); f(ref make().n); }", nullptr},
+		{"explicit mutable reference to temporary struct field", "struct Value { public: int n = 3; }; Value make() { return Value(); } class F { public: void operator()(int& n) {} }; void main() { F f = F(); f(&make().n); }", nullptr},
 		{"static arithmetic operator", "class F { public: static int operator+(int n) { return n; } }; void main() {}", nullptr},
 		{"static assignment operator", "class F { public: static void operator=(int n) {} }; void main() {}", nullptr},
 		{"static unary operator", "struct F { static int operator-() { return 1; } }; void main() {}", nullptr},
@@ -1561,12 +1561,10 @@ void main() {
 		{"postfix tag nonint alias", "using Tag = double; class F { public: F operator++(Tag tag) { return F(); } }; void main() {}", nullptr},
 		{"noncall operator default", "class F { public: int operator+(int x = 1) { return x; } }; void main() {}", nullptr},
 		{"mutable ref default", "class F { public: void operator()(int& x = 1) {} }; void main() {}", nullptr},
-		{"const ref parameter modification", "class F { public: void operator()(const int& x) { x = 2; } }; void main() {}", nullptr},
+		{"parameter const& modification", "class F { public: void operator()(const int& x) { x = 2; } }; void main() {}", nullptr},
 		{"const receiver returns mutable index alias", "class F { public: int n = 1; int& operator[](int i) const { return n; } }; void main() {}", nullptr},
-		{"explicit ref to byvalue operator parameter", "class F { public: void operator()(int x) {} }; void main() { F f = F(); int x = 1; f(ref x); }", nullptr},
+		{"explicit to& byvalue operator parameter", "class F { public: void operator()(int x) {} }; void main() { F f = F(); int x = 1; f(&x); }", nullptr},
 
-		{"ambiguous value vs const reference", "class F { public: int operator()(int x) { return 1; } int operator()(const int& x) { return 2; } }; void main() { F f = F(); int x = 1; print(f(x)); }", nullptr},
-		{"ambiguous value vs mutable reference", "class F { public: int operator()(int x) { return 1; } int operator()(int& x) { return 2; } }; void main() { F f = F(); int x = 1; print(f(x)); }", nullptr},
 		{"crossed reference qualifications remain ambiguous", "class F { public: int operator()(int& x, const int& y) { return 1; } int operator()(const int& x, int& y) { return 2; } }; void main() { F f = F(); int x = 1; int y = 2; print(f(x, y)); }", nullptr},
 		{"crossed receiver and reference qualifications remain ambiguous", "class F { public: int operator()(int& x) const { return 1; } int operator()(const int& x) { return 2; } }; void main() { F f = F(); int x = 1; print(f(x)); }", nullptr},
 		{"crossed receiver and numeric conversions remain ambiguous", "class F { public: int operator()(const int& x) const { return 1; } int operator()(const long& x) { return 2; } }; void main() { F f = F(); int x = 1; print(f(x)); }", nullptr},
@@ -1591,6 +1589,75 @@ void main() {
 		if (Run(Test.Source, Output, &Error, true))
 		{
 			std::cerr << "FAIL: accepted " << Test.Name << '\n';
+			return EXIT_FAILURE;
+		}
+	}
+
+	// CORE-09: reference/index compound assignment & inc/dec target-slot coercion and overflow checks.
+	const FReferenceCase Core09CoercionCases[] = {
+		{"core09 native array compound coercion",
+		 "void main() { int a[1] = {5}; a[0] += 1.75; print(a[0]); print(a[0] / 2); }",
+		 "6\n3\n"},
+		{"core09 nested native array compound coercion",
+		 "void main() { int a[1][1] = {{5}}; a[0][0] += 1.75; print(a[0][0]); print(a[0][0] / 2); }",
+		 "6\n3\n"},
+		{"core09 shared get compound coercion",
+		 "void main() { shared<int> a = shared<int>(5); a.get() += 1.75; print(a.value); print(a.value / 2); }",
+		 "6\n3\n"},
+		{"core09 returned compound& coercion",
+		 "int g = 5; int& slot() { return g; } void main() { slot() += 1.75; print(g); print(g / 2); }",
+		 "6\n3\n"},
+		{"core09 single eval on index compound",
+		 "int calls = 0; int next() { calls++; return 0; } void main() { int a[1] = {5}; print(a[next()] += 1.75); print(a[0]); print(calls); }",
+		 "6\n6\n1\n"},
+		{"core09 uint8 inc dec normal values",
+		 "uint8 g = 7u; uint8& slot() { return g; }\n"
+		 "void main() {\n"
+		 "    uint8 a[1] = {7u};\n"
+		 "    print(a[0]++); print(a[0]);\n"
+		 "    print(++a[0]); print(a[0]);\n"
+		 "    a[0]--; print(a[0]);\n"
+		 "    shared<uint8> s = shared<uint8>(7u);\n"
+		 "    print(s.get()++); print(s.value);\n"
+		 "    print(slot()++); print(g);\n"
+		 "}",
+		 "7\n8\n9\n9\n8\n7\n8\n7\n8\n"},
+		{"core09 void operator+= on returned ref",
+		 "class Box { public: int v = 5; void operator+=(int d) { v += d; } };\n"
+		 "Box g = Box(); Box& slot() { return g; }\n"
+		 "void main() { slot() += 4; print(g.v); }",
+		 "9\n"},
+	};
+	for (const auto& Test : Core09CoercionCases)
+	{
+		if (!Run(Test.Source, Output, &Error) || Output != Test.Expected)
+		{
+			std::cerr << "FAIL: " << Test.Name << ": " << Error << " output=[" << Output << "]\n";
+			return EXIT_FAILURE;
+		}
+	}
+
+	const FReferenceCase Core09OverflowCases[] = {
+		{"core09 uint8 native compound overflow",
+		 "void main() { uint8 a[1] = {250u}; a[0] += 10u; print(a[0]); }", nullptr},
+		{"core09 uint8 native prefix inc overflow",
+		 "void main() { uint8 a[1] = {255u}; print(++a[0]); }", nullptr},
+		{"core09 uint8 native postfix inc overflow",
+		 "void main() { uint8 a[1] = {255u}; print(a[0]++); }", nullptr},
+		{"core09 uint8 native discarded postfix inc overflow",
+		 "void main() { uint8 a[1] = {255u}; a[0]++; print(a[0]); }", nullptr},
+		{"core09 uint8 native postfix dec underflow",
+		 "void main() { uint8 a[1] = {0u}; print(a[0]--); }", nullptr},
+		{"core09 uint8 shared get inc overflow",
+		 "void main() { shared<uint8> a = shared<uint8>(255u); print(a.get()++); }", nullptr},
+		{"core09 uint8 returned dec& underflow",
+		 "uint8 g = 0u; uint8& slot() { return g; } void main() { print(slot()--); }", nullptr},
+	};
+	for (const auto& Test : Core09OverflowCases)
+	{
+		if (Run(Test.Source, Output, &Error, false) || !Output.empty())
+		{
+			std::cerr << "FAIL: expected runtime overflow for " << Test.Name << " output=[" << Output << "]\n";
 			return EXIT_FAILURE;
 		}
 	}

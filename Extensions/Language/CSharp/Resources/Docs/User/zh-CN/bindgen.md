@@ -78,4 +78,4 @@ BindGen 的 API 参考文件名在所有宿主上都会忽略大小写。同名�
 
 [用户文档](index.md) · [VeroScript](../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../en-US/bindgen.md) · [fr-FR](../fr-FR/bindgen.md) · [ja-JP](../ja-JP/bindgen.md) · [ko-KR](../ko-KR/bindgen.md) · [zh-CN](bindgen.md) · [zh-TW](../zh-TW/bindgen.md)
+语言: [en-US](../en-US/bindgen.md) · [de-DE](../de-DE/bindgen.md) · [es-ES](../es-ES/bindgen.md) · [fr-FR](../fr-FR/bindgen.md) · [it-IT](../it-IT/bindgen.md) · [ja-JP](../ja-JP/bindgen.md) · [ko-KR](../ko-KR/bindgen.md) · [pt-BR](../pt-BR/bindgen.md) · [ru-RU](../ru-RU/bindgen.md) · [zh-CN](bindgen.md) · [zh-TW](../zh-TW/bindgen.md)

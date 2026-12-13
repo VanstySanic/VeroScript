@@ -1609,6 +1609,8 @@ namespace VeroScript
 					}
 					auto Cloned = std::make_unique<FMethodCallExpr>(Call.Object ? CloneExpr(*Call.Object) : nullptr,
 					    Call.Method, std::move(Arguments));
+					Cloned->Separator = Call.Separator;
+					Cloned->SeparatorLocation = Call.SeparatorLocation;
 					Cloned->TypeArgs = Call.TypeArgs;
 					Cloned->bExplicitTemplateArguments = Call.bExplicitTemplateArguments;
 					Cloned->Location = Expression.Location;
@@ -1623,6 +1625,8 @@ namespace VeroScript
 					auto Cloned = std::make_unique<FMemberAccessExpr>(
 					    CloneExpr(*MemberAccess.Object),
 					    MemberAccess.Member);
+					Cloned->Separator = MemberAccess.Separator;
+					Cloned->SeparatorLocation = MemberAccess.SeparatorLocation;
 					Cloned->bExplicitTemplateArguments = MemberAccess.bExplicitTemplateArguments;
 					Cloned->TypeArgs = MemberAccess.TypeArgs;
 					Cloned->Location = Expression.Location;
@@ -1882,12 +1886,16 @@ namespace VeroScript
 		bTypeNameDepthExceeded = false;
 		ForwardTypeNames.clear();
 		ForwardInterfaceNames.clear();
+		ForwardConceptNames.clear();
 		ForwardTypeNames.insert(
 		    AdditionalForwardTypeNames.begin(),
 		    AdditionalForwardTypeNames.end());
 		ForwardInterfaceNames.insert(
 		    AdditionalForwardInterfaceNames.begin(),
 		    AdditionalForwardInterfaceNames.end());
+		ForwardConceptNames.insert(
+		    AdditionalForwardConceptNames.begin(),
+		    AdditionalForwardConceptNames.end());
 		std::vector<std::string> NamespaceStack;
 		std::vector<int> NamespaceBraceDepths;
 		std::string PendingNamespaceName;
@@ -1944,6 +1952,58 @@ namespace VeroScript
 			{
 				// A template parameter introducer does not declare a forward type.
 				continue;
+			}
+			if (Tokens[Index].Kind == ETokenKind::Identifier && Tokens[Index].Lexeme == "concept" &&
+			    Index + 2 < Tokens.size() && Tokens[Index + 1].Kind == ETokenKind::Identifier)
+			{
+				// Prescan `concept Name = ...;` and `concept Name<...> = ...;`
+				bool bIsConceptDecl = false;
+				if (Tokens[Index + 2].Kind == ETokenKind::Symbol && Tokens[Index + 2].Lexeme == "=")
+				{
+					bIsConceptDecl = true;
+				}
+				else if (Tokens[Index + 2].Kind == ETokenKind::Symbol && Tokens[Index + 2].Lexeme == "<")
+				{
+					std::size_t Scan = Index + 3;
+					std::size_t Angles = 1;
+					std::size_t Parens = 0;
+					while (Scan < Tokens.size() && Angles > 0)
+					{
+						const auto Lex = Tokens[Scan].Lexeme;
+						if (Lex == "(") ++Parens;
+						else if (Lex == ")" && Parens > 0) --Parens;
+						else if (Parens == 0)
+						{
+							if (Lex == "<") ++Angles;
+							else if (Lex == ">") --Angles;
+							else if (Lex == ">>") Angles = Angles >= 2 ? Angles - 2 : 0;
+							else if (Lex == ";" || Lex == "{" || Lex == "}") break;
+						}
+						++Scan;
+					}
+					if (Angles == 0 && Scan < Tokens.size() && Tokens[Scan].Kind == ETokenKind::Symbol && Tokens[Scan].Lexeme == "=")
+					{
+						bIsConceptDecl = true;
+					}
+				}
+				if (bIsConceptDecl)
+				{
+					std::string ConceptName(Tokens[Index + 1].Lexeme);
+					if (!NamespaceStack.empty())
+					{
+						std::string Qualified;
+						for (const std::string& Ns : NamespaceStack)
+						{
+							if (!Qualified.empty()) Qualified += '.';
+							Qualified += Ns;
+						}
+						Qualified += '.';
+						Qualified += ConceptName;
+						ConceptName = std::move(Qualified);
+					}
+					ForwardConceptNames.insert(std::move(ConceptName));
+					continue;
+				}
 			}
 			std::size_t TypeTokenIndex = Index;
 			if (Tokens[TypeTokenIndex].Kind == ETokenKind::Keyword && Tokens[TypeTokenIndex].Lexeme == "export")
@@ -2087,6 +2147,13 @@ namespace VeroScript
 					{
 						ForwardTypeNames.insert(AliasDecl.Scope.DisplayName);
 					}
+				}
+			}
+			for (const FConceptDecl& ConceptDecl : ExternalTypeProgram->Concepts)
+			{
+				if (ConceptDecl.bExported && ParserDetail::IsDeclVisible(ConceptDecl.ModulePath, ConceptDecl.bExported, FileLabel, &VisibleModulePaths))
+				{
+					ForwardConceptNames.insert(ConceptDecl.Name);
 				}
 			}
 		}
@@ -2382,6 +2449,23 @@ namespace VeroScript
 				        std::move(PrefixTypeParams),
 				        std::move(PrefixTypeParamDefaults),
 				        bHasTypeDefaultAccess ? TypeDefaultAccess : EMemberAccess::Public, std::move(PrefixTemplateParameters)))
+				{
+					if (!RecoverAfterDeclarationError())
+					{
+						return nullptr;
+					}
+				}
+				continue;
+			}
+
+			if (LooksLikeConceptDecl(!PrefixTypeParams.empty() || !PrefixTemplateParameters.IsEmpty()))
+			{
+				if (!ParseConceptDecl(
+				        bExported,
+				        std::move(PendingDeclMeta),
+				        std::move(PrefixTypeParams),
+				        std::move(PrefixTypeParamDefaults),
+				        std::move(PrefixTemplateParameters)))
 				{
 					if (!RecoverAfterDeclarationError())
 					{
@@ -2710,7 +2794,7 @@ namespace VeroScript
 		{
 			++Index;
 		}
-		if (Index < Tokens.size() && Tokens[Index].Kind == ETokenKind::Keyword && Tokens[Index].Lexeme == "ref")
+		if (bCanonicalTypeFragment && Index < Tokens.size() && Tokens[Index].Kind == ETokenKind::Identifier && Tokens[Index].Lexeme == "ref")
 		{
 			++Index;
 		}
@@ -2746,7 +2830,7 @@ namespace VeroScript
 		if (Token.Kind == ETokenKind::Identifier && Token.Lexeme == "std" &&
 		    Index + 3 < Tokens.size() &&
 		    Tokens[Index + 1].Kind == ETokenKind::Symbol &&
-		    (Tokens[Index + 1].Lexeme == "." || Tokens[Index + 1].Lexeme == "::") &&
+		    (Tokens[Index + 1].Lexeme == "::" || (bCanonicalTypeFragment && Tokens[Index + 1].Lexeme == ".")) &&
 		    Tokens[Index + 2].Kind == ETokenKind::Identifier && Tokens[Index + 2].Lexeme == "readonly" &&
 		    Tokens[Index + 3].Kind == ETokenKind::Symbol && Tokens[Index + 3].Lexeme == "<")
 		{
@@ -2857,24 +2941,14 @@ namespace VeroScript
 
 	bool VeroScriptParser::MatchOptionalRef()
 	{
-		bool bMatched = false;
-		if (Check(ETokenKind::Keyword) && Peek().Lexeme == "ref")
+		// LANG-01: `ref` keyword and prefix `&` are removed from user source;
+		// only internal canonical type fragments (`bCanonicalTypeFragment`) retain `ref T`.
+		if (bCanonicalTypeFragment && Check(ETokenKind::Identifier) && Peek().Lexeme == "ref")
 		{
 			Advance();
-			bMatched = true;
+			return true;
 		}
-		else if (CheckSymbol("&"))
-		{
-			// Prefix `& int x` / call `&x`; `&&` and `&=` remain distinct longer symbols.
-
-			Advance();
-			bMatched = true;
-		}
-		if (bMatched && ((Check(ETokenKind::Keyword) && Peek().Lexeme == "ref") || CheckSymbol("&")))
-		{
-			ReportErrorAt(Peek(), "duplicate ref marker");
-		}
-		return bMatched;
+		return false;
 	}
 
 	bool VeroScriptParser::MatchOptionalTrailingRefAmpersand(bool& bInOutIsRef)
@@ -2914,9 +2988,8 @@ namespace VeroScript
 			return nullptr;
 		}
 
-		const bool bRefKeyword = Check(ETokenKind::Keyword) && Peek().Lexeme == "ref";
 		const bool bRefAmp = CheckSymbol("&");
-		if (bRefKeyword || bRefAmp)
+		if (bRefAmp)
 		{
 			const FSourceLocation Location = Peek().Location;
 			Advance();
@@ -3091,10 +3164,6 @@ namespace VeroScript
 		{
 			++TypeStart;
 		}
-		if (TypeStart < Tokens.size() && Tokens[TypeStart].Kind == ETokenKind::Keyword && Tokens[TypeStart].Lexeme == "ref")
-		{
-			++TypeStart;
-		}
 		if (TypeStart + 2 >= Tokens.size())
 		{
 			return false;
@@ -3114,10 +3183,6 @@ namespace VeroScript
 	{
 		std::size_t Index = Current;
 		while (Index < Tokens.size() && Tokens[Index].Kind == ETokenKind::Keyword && (Tokens[Index].Lexeme == "const" || Tokens[Index].Lexeme == "constexpr"))
-		{
-			++Index;
-		}
-		if (Index < Tokens.size() && Tokens[Index].Kind == ETokenKind::Keyword && Tokens[Index].Lexeme == "ref")
 		{
 			++Index;
 		}
@@ -3217,11 +3282,6 @@ namespace VeroScript
 			return I + 1 < Tokens.size() && Tokens[I + 1].Lexeme == ";";
 		}
 		if (I < Tokens.size() && Tokens[I].Lexeme == "const")
-		{
-			++I;
-		}
-
-		if (I < Tokens.size() && Tokens[I].Lexeme == "ref")
 		{
 			++I;
 		}
@@ -3892,10 +3952,10 @@ namespace VeroScript
 			const std::string SourceRoot = TypeName;
 			Advance();
 			std::string HostQualifiedTypeName = TypeName;
-			// Script namespaces use '.', while a host may intentionally expose a
-			// C++ namespace-enum type such as EEndPlayReason::Type. Preserve the
-			// exact host spelling when the catalog declares it.
-			while (MatchMemberAccessOp())
+			// Script namespaces use '::' in source (internal canonical fragments may use '.'),
+			// while a host may intentionally expose a C++ namespace-enum type such as
+			// EEndPlayReason::Type. Preserve the exact host spelling when the catalog declares it.
+			while (MatchSymbol("::") || (bCanonicalTypeFragment && MatchSymbol(".")))
 			{
 				const std::string Separator(Previous().Lexeme);
 				if (!(Check(ETokenKind::Identifier) || (Check(ETokenKind::Keyword) && (ParserDetail::IsTypeKeyword(Peek().Lexeme) || ParserDetail::IsContainerTypeKeyword(Peek().Lexeme)))))
@@ -4474,7 +4534,18 @@ namespace VeroScript
 					return nullptr;
 				}
 				std::string KeyType = ParseTypeName();
-				if (bHasError || !MatchName())
+				if (bHasError)
+				{
+					return nullptr;
+				}
+				if (MatchSymbol("&"))
+				{
+					ReportErrorAt(
+					    Previous(),
+					    "map destructure key cannot be ref (keys are by-value copies)");
+					return nullptr;
+				}
+				if (!MatchName())
 				{
 					if (!bHasError)
 					{
@@ -4540,10 +4611,6 @@ namespace VeroScript
 			{
 				std::size_t Probe = Current;
 				if (Probe < Tokens.size() && Tokens[Probe].Kind == ETokenKind::Keyword && Tokens[Probe].Lexeme == "const")
-				{
-					++Probe;
-				}
-				if (Probe < Tokens.size() && ((Tokens[Probe].Kind == ETokenKind::Keyword && Tokens[Probe].Lexeme == "ref") || (Tokens[Probe].Kind == ETokenKind::Symbol && Tokens[Probe].Lexeme == "&")))
 				{
 					++Probe;
 				}
@@ -4633,16 +4700,12 @@ namespace VeroScript
 				Advance();
 				bLocalStatic = true;
 			}
-			if (CheckTypeName() || (Check(ETokenKind::Keyword) && Peek().Lexeme == "const") || (Check(ETokenKind::Keyword) && Peek().Lexeme == "ref") || CheckSymbol("&"))
+			if (CheckTypeName() || (Check(ETokenKind::Keyword) && Peek().Lexeme == "const"))
 			{
 				const bool bLeadingConst =
 				    Check(ETokenKind::Keyword) && Peek().Lexeme == "const";
 				std::size_t SoftTypeStart = Current;
 				if (bLeadingConst)
-				{
-					++SoftTypeStart;
-				}
-				if (SoftTypeStart < Tokens.size() && ((Tokens[SoftTypeStart].Kind == ETokenKind::Keyword && Tokens[SoftTypeStart].Lexeme == "ref") || (Tokens[SoftTypeStart].Kind == ETokenKind::Symbol && Tokens[SoftTypeStart].Lexeme == "&")))
 				{
 					++SoftTypeStart;
 				}
@@ -5648,7 +5711,7 @@ namespace VeroScript
 
 	std::string VeroScriptParser::CompleteTypeName(std::string TypeName, const std::size_t TypeBegin)
 	{
-		while ((CheckSymbol("::") || CheckSymbol(".")) && Current + 1 < Tokens.size() &&
+		while ((CheckSymbol("::") || (bCanonicalTypeFragment && CheckSymbol("."))) && Current + 1 < Tokens.size() &&
 		    Tokens[Current + 1].Kind == ETokenKind::Identifier)
 		{
 			std::vector<FTypePathSegment> Segments;

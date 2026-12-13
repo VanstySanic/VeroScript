@@ -10,7 +10,7 @@ Compilation checks lexical and syntactic structure, name lookup, conversions, ov
 veroscript --check script.vs
 ```
 
-Check mode does not call `main`, making it suitable for save-time editor checks, CI validation, and pre-package verification. Diagnostics normally include a file, line and column information, and an explanation. One root cause can produce several related diagnostics, so fix the earliest error first.
+Check mode does not call `main`, making it suitable for save-time editor checks, CI validation, and pre-package verification. Diagnostics include file, line, and column information, render clean source names (preserving overload signatures, scopes, generic arguments, and reference/`const` layers without internal linkage markers), and pinpoint invalid `.` / `::` access separators. One root cause can produce several related diagnostics, so fix the earliest error first.
 
 ## Runtime errors
 
@@ -60,4 +60,4 @@ Reference pages should establish declarations, scopes, types, and module visibil
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](diagnostics.md) · [fr-FR](../../fr-FR/language-reference/diagnostics.md) · [ja-JP](../../ja-JP/language-reference/diagnostics.md) · [ko-KR](../../ko-KR/language-reference/diagnostics.md) · [zh-CN](../../zh-CN/language-reference/diagnostics.md) · [zh-TW](../../zh-TW/language-reference/diagnostics.md)
+Language: [en-US](diagnostics.md) · [de-DE](../../de-DE/language-reference/diagnostics.md) · [es-ES](../../es-ES/language-reference/diagnostics.md) · [fr-FR](../../fr-FR/language-reference/diagnostics.md) · [it-IT](../../it-IT/language-reference/diagnostics.md) · [ja-JP](../../ja-JP/language-reference/diagnostics.md) · [ko-KR](../../ko-KR/language-reference/diagnostics.md) · [pt-BR](../../pt-BR/language-reference/diagnostics.md) · [ru-RU](../../ru-RU/language-reference/diagnostics.md) · [zh-CN](../../zh-CN/language-reference/diagnostics.md) · [zh-TW](../../zh-TW/language-reference/diagnostics.md)

@@ -1,0 +1,12 @@
+{
+  "diag.external_deserializer_callback_failed": "callback del deserializzatore esterno non riuscita",
+  "diag.failed_to_build_package": "compilazione del pacchetto non riuscita: {0}",
+  "diag.foreign_callback_raised_an_unknown_exception": "la callback esterna ha sollevato un'eccezione sconosciuta",
+  "diag.foreign_external_deserializer_raised_an_exception": "il deserializzatore esterno ha sollevato un'eccezione",
+  "diag.foreign_external_serializer_raised_an_exception": "il serializzatore esterno ha sollevato un'eccezione",
+  "diag.foreign_generic_host_type_factory_raised_an_exception": "la factory esterna di tipi host generici ha sollevato un'eccezione",
+  "diag.generic_host_type_factory_is_unavailable": "la factory di tipi host generici non è disponibile",
+  "diag.invalid_host_function_metadata": "metadati della funzione host non validi",
+  "diag.invalid_host_member_parameter_metadata": "metadati del parametro del membro host non validi",
+  "diag.veroscriptinterop_native_callback_is_unavailable": "la callback nativa VeroScriptInterop non è disponibile"
+}

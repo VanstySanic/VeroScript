@@ -289,8 +289,8 @@
 		"int lengths(int n){string text=\"a\\0b\";wstring wide=L\"\\u4e2d\\u6587\";"
 		"for(int i=0;i<n;i++)text+=\"0123456789abcdef0123456789abcdef\";"
 		"return 7+to_int(len(text))+to_int(len(wide))+to_int(len(text));}"
-		"int indirect(ref string text){return to_int(len(text));}"
-		"void main(){print(lengths(0));print(lengths(1));print(lengths(128));string s=\"a\\0bc\";print(indirect(ref s));print(s);}");
+		"int indirect(string& text){return to_int(len(text));}"
+		"void main(){print(lengths(0));print(lengths(1));print(lengths(128));string s=\"a\\0bc\";print(indirect(&s));print(s);}");
 	if (!Expect(static_cast<bool>(Module), "compile borrowed local length reads around native text growth")) return EXIT_FAILURE;
 	const auto Reference = RunCapture(*Module, VeroScript::EExecutionBackend::Vm);
 	for (const auto Backend : {VeroScript::EExecutionBackend::Mixed, VeroScript::EExecutionBackend::Jit})

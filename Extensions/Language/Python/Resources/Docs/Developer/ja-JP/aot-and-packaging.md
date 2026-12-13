@@ -26,4 +26,4 @@ Python スタンドアロンランタイムは `ValueError`／`OverflowError` �
 
 [開発者文書](index.md) · [VeroScript](../../../../../../../Resources/Docs/Developer/ja-JP/index.md)
 
-言語: [en-US](../en-US/aot-and-packaging.md) · [fr-FR](../fr-FR/aot-and-packaging.md) · [ja-JP](aot-and-packaging.md) · [ko-KR](../ko-KR/aot-and-packaging.md) · [zh-CN](../zh-CN/aot-and-packaging.md) · [zh-TW](../zh-TW/aot-and-packaging.md)
+言語: [en-US](../en-US/aot-and-packaging.md) · [de-DE](../de-DE/aot-and-packaging.md) · [es-ES](../es-ES/aot-and-packaging.md) · [fr-FR](../fr-FR/aot-and-packaging.md) · [it-IT](../it-IT/aot-and-packaging.md) · [ja-JP](aot-and-packaging.md) · [ko-KR](../ko-KR/aot-and-packaging.md) · [pt-BR](../pt-BR/aot-and-packaging.md) · [ru-RU](../ru-RU/aot-and-packaging.md) · [zh-CN](../zh-CN/aot-and-packaging.md) · [zh-TW](../zh-TW/aot-and-packaging.md)

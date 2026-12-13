@@ -30,4 +30,4 @@ VeroScript 도구 체인은 검사와 실행, 패키지, 디버깅, AOT, 호스�
 
 [사용자 문서](../index.md) · [VeroScript](../index.md)
 
-언어: [en-US](../../en-US/toolchain/index.md) · [fr-FR](../../fr-FR/toolchain/index.md) · [ja-JP](../../ja-JP/toolchain/index.md) · [ko-KR](index.md) · [zh-CN](../../zh-CN/toolchain/index.md) · [zh-TW](../../zh-TW/toolchain/index.md)
+언어: [en-US](../../en-US/toolchain/index.md) · [de-DE](../../de-DE/toolchain/index.md) · [es-ES](../../es-ES/toolchain/index.md) · [fr-FR](../../fr-FR/toolchain/index.md) · [it-IT](../../it-IT/toolchain/index.md) · [ja-JP](../../ja-JP/toolchain/index.md) · [ko-KR](index.md) · [pt-BR](../../pt-BR/toolchain/index.md) · [ru-RU](../../ru-RU/toolchain/index.md) · [zh-CN](../../zh-CN/toolchain/index.md) · [zh-TW](../../zh-TW/toolchain/index.md)

@@ -1425,6 +1425,14 @@ namespace VeroScript
 			return Enum ? GetSymbolLinkageName(Enum->ModulePath, Enum->bExported, Enum->Name) : std::string{};
 		}
 
+		if (SimpleName == "std.delegate" || SimpleName == "std.multicast_delegate")
+		{
+			if (const auto* Class = FindGenericClassDecl(SimpleName, ReferenceModulePath, 0))
+			{
+				return GetSymbolLinkageName(Class->ModulePath, Class->bExported, Class->Name);
+			}
+			return {};
+		}
 		const FStructDecl* SelectedStruct = nullptr;
 		const FClassDecl* SelectedClass = nullptr;
 		const FInterfaceDecl* SelectedInterface = nullptr;
@@ -1595,7 +1603,7 @@ namespace VeroScript
 		const std::string HeadName = SimpleName.substr(0, SimpleName.find('<'));
 		// Builtin wrappers (`handle`/`shared`, `weak`, `optional`, `pair`, reflection infos)
 		// use value-wrapper outer const rules.
-		if (HeadName == "handle" || HeadName == "shared" || HeadName == "weak" || HeadName == "optional" || HeadName == "pair" || HeadName == "task" || HeadName == "channel")
+		if (HeadName == "handle" || HeadName == "std.handle" || HeadName == "shared" || HeadName == "weak" || HeadName == "optional" || HeadName == "pair" || HeadName == "std.pair" || HeadName == "task" || HeadName == "channel")
 		{
 			return false;
 		}
@@ -1649,14 +1657,17 @@ namespace VeroScript
 			return false;
 		}
 		const std::string SimpleBase = Base.substr(FindLinkageIdentityStart(Base));
-		if ((SimpleBase != "handle" && SimpleBase != "shared") || Args.size() != 1)
+		if ((SimpleBase != "handle" && SimpleBase != "std.handle" && SimpleBase != "shared") || Args.size() != 1)
 		{
 			return false;
 		}
+		const bool bExplicitStd = SimpleBase == "std.handle";
 		bool bBuiltinExists = false;
 		for (const FClassDecl& Decl : BuiltinClassTemplates)
 		{
-			if (Decl.Name == "handle")
+			if (bExplicitStd
+			        ? (Decl.Name == "handle" || Decl.Name == "std.handle")
+			        : (Decl.Name == "handle"))
 			{
 				bBuiltinExists = true;
 				break;

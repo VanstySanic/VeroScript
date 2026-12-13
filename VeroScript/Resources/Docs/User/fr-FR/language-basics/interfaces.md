@@ -83,7 +83,7 @@ interface IDescribable
 };
 ```
 
-Une méthode par défaut reste partie intégrante du contrat d'interface ; seule une méthode virtuelle pure non implémentée empêche l'instanciation concrète.
+Une méthode par défaut reste partie intégrante du contrat d'interface ; seule une méthode virtuelle pure non implémentée empêche l'instanciation concrète. Un type qui redéfinit la méthode ou un appelant externe peut invoquer explicitement l'implémentation par défaut d'une interface donnée via `IDescribable::describe()` (dans une méthode d'instance) ou `obj.IDescribable::describe()`, à condition que le type statique du récepteur implémente ou hérite de cette interface et qu'un unique corps par défaut exécutable existe.
 
 ## Héritage de l'interface
 
@@ -143,4 +143,4 @@ Les types imbriqués, les déclarations locales, les règles d’accès et les a
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/language-basics/interfaces.md) · [fr-FR](interfaces.md) · [ja-JP](../../ja-JP/language-basics/interfaces.md) · [ko-KR](../../ko-KR/language-basics/interfaces.md) · [zh-CN](../../zh-CN/language-basics/interfaces.md) · [zh-TW](../../zh-TW/language-basics/interfaces.md)
+Langue: [en-US](../../en-US/language-basics/interfaces.md) · [de-DE](../../de-DE/language-basics/interfaces.md) · [es-ES](../../es-ES/language-basics/interfaces.md) · [fr-FR](interfaces.md) · [it-IT](../../it-IT/language-basics/interfaces.md) · [ja-JP](../../ja-JP/language-basics/interfaces.md) · [ko-KR](../../ko-KR/language-basics/interfaces.md) · [pt-BR](../../pt-BR/language-basics/interfaces.md) · [ru-RU](../../ru-RU/language-basics/interfaces.md) · [zh-CN](../../zh-CN/language-basics/interfaces.md) · [zh-TW](../../zh-TW/language-basics/interfaces.md)

@@ -634,6 +634,26 @@ namespace VeroScript
 		{
 			return Invoke([&]() { return Vm.ScriptKeyMatchesType(Key, Type); });
 		}
+		bool IsScriptStructKeyType(const std::string& Type) override
+		{
+			return Invoke([&]() { return Vm.IsScriptStructKeyType(Type); });
+		}
+		bool StructMapFind(FMap& Map, const FObjectHandle& Key, std::shared_ptr<FScriptStructMapEntry>& OutEntry, const FSourceLocation& Location) override
+		{
+			return Invoke([&]() { return Vm.StructMapFind(Map, Key, OutEntry, Location); });
+		}
+		bool StructMapSet(FMap& Map, const FObjectHandle& Key, const FValue& Value, const bool bCloneValue, const FSourceLocation& Location) override
+		{
+			return Invoke([&]() { return Vm.StructMapSet(Map, Key, Value, bCloneValue, Location); });
+		}
+		bool StructOrderedMapFind(FOrderedMap& Map, const FObjectHandle& Key, std::shared_ptr<FScriptStructMapEntry>& OutEntry, const FSourceLocation& Location) override
+		{
+			return Invoke([&]() { return Vm.StructOrderedMapFind(Map, Key, OutEntry, Location); });
+		}
+		bool StructOrderedMapSet(FOrderedMap& Map, const FObjectHandle& Key, const FValue& Value, const bool bCloneValue, const FSourceLocation& Location) override
+		{
+			return Invoke([&]() { return Vm.StructOrderedMapSet(Map, Key, Value, bCloneValue, Location); });
+		}
 		bool CloneValueOrReport(const FValue& Value, FValue& Out, const FSourceLocation& Location) override
 		{
 			return Invoke([&]() -> decltype(auto)

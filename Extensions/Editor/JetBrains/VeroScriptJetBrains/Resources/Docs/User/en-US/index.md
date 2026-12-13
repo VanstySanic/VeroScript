@@ -11,7 +11,7 @@ when updating or moving it. The tools supply the default VM without additional I
 
 ## Settings
 
-Project semantic options accept a validated JSON object. Supported fields are `importPaths`, `implicitImportPaths`, `stdlibPath` or `stdlibSearchPaths`, `bindingCatalogPaths`, `defines`, `predefinedMacros`, `allowCircularImports`, `allowProjectWideAccess`, `lspTraceAnalysis`, `lspRequestTimeoutMs`, `lspAnalysisTimeoutMs`, `maxCompletionItems`, `maxWorkspaceSymbolResults`, `maxReferenceResults`, `maxWorkspaceFiles` and `maxWorkspaceFileBytes`. Binding catalogs describe symbols; the host must register executable callbacks. Shared semantics are stored in `.idea/veroscript.xml`; Runtime paths are personal. Tool language uses a BCP 47 tag; empty follows the IDE locale. Interface resources cover all six documentation languages.
+Project semantic options accept a validated JSON object. Supported fields are `importPaths`, `implicitImportPaths`, `stdlibPath` or `stdlibSearchPaths`, `bindingCatalogPaths`, `defines`, `predefinedMacros`, `allowCircularImports`, `allowProjectWideAccess`, `lspTraceAnalysis`, `lspRequestTimeoutMs`, `lspAnalysisTimeoutMs`, `maxCompletionItems`, `maxWorkspaceSymbolResults`, `maxReferenceResults`, `maxWorkspaceFiles` and `maxWorkspaceFileBytes`. Binding catalogs describe symbols; the host must register executable callbacks. Shared semantics are stored in `.idea/veroscript.xml`; Runtime paths are personal. Tool language uses a BCP 47 tag; empty follows the IDE locale. Interface resources cover all documentation languages.
 
 ## Editing
 
@@ -91,4 +91,4 @@ The endpoint must explicitly advertise the matching boolean capability: `veroscr
 
 [User documentation](../../../../../../../../Resources/Docs/User/en-US/index.md)
 
-[en-US](index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

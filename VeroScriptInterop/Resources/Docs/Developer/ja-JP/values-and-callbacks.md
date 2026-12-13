@@ -13,6 +13,7 @@ map/set のキー型宣言は、空のコンテナや multimap/multiset でも�
 `TYPE_MISMATCH` を返し、代入先の値を保持します。C で作成した空のオブジェクトキー
 コンテナは、キー型をスクリプトクラスに解決できるセッションで初めて使うと、そのセッションに
 結び付きます。ワーカースレッドからこのコンテナを所有 C 値としてエクスポートすることはできません。
+スクリプト構造体をキーとするコンテナでは、C Interop は `count` と列挙をサポートし、キー検索（`vs_interop_value_map_get`、`vs_interop_value_set_contains`）および C 側からの作成（`vs_interop_value_create_map*`、`vs_interop_value_create_set*`）は明示的に `VS_INTEROP_STATUS_UNSUPPORTED` を返します。
 
 channel capacity は first use 前に configure します。send、receive、try、timed、count、capacity、closed、close は別 status behavior です。closing は blocked operation を wake し、API が提供する場合 error text は owned UTF-8 buffer で返ります。
 
@@ -95,4 +96,4 @@ C の関数値と保持した callable は Core のクロージャ規則に従�
 
 [開発者文書](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/ja-JP/index.md)
 
-言語: [en-US](../en-US/values-and-callbacks.md) · [fr-FR](../fr-FR/values-and-callbacks.md) · [ja-JP](values-and-callbacks.md) · [ko-KR](../ko-KR/values-and-callbacks.md) · [zh-CN](../zh-CN/values-and-callbacks.md) · [zh-TW](../zh-TW/values-and-callbacks.md)
+言語: [en-US](../en-US/values-and-callbacks.md) · [de-DE](../de-DE/values-and-callbacks.md) · [es-ES](../es-ES/values-and-callbacks.md) · [fr-FR](../fr-FR/values-and-callbacks.md) · [it-IT](../it-IT/values-and-callbacks.md) · [ja-JP](values-and-callbacks.md) · [ko-KR](../ko-KR/values-and-callbacks.md) · [pt-BR](../pt-BR/values-and-callbacks.md) · [ru-RU](../ru-RU/values-and-callbacks.md) · [zh-CN](../zh-CN/values-and-callbacks.md) · [zh-TW](../zh-TW/values-and-callbacks.md)

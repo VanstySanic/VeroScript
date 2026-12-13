@@ -2,7 +2,7 @@
 
 <!-- locale-navigation -->
 
-[English](../../../README.md) · [Français](README.fr-FR.md) · **日本語** · [한국어](README.ko-KR.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
+[English](../../../README.md) · [Deutsch](README.de-DE.md) · [Español](README.es-ES.md) · [Français](README.fr-FR.md) · [Italiano](README.it-IT.md) · **日本語** · [한국어](README.ko-KR.md) · [Português](README.pt-BR.md) · [Русский](README.ru-RU.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
 VeroScript は、アプリケーションに組み込めるクロスプラットフォームのスクリプト言語です。コンパイラー、標準ライブラリ、独立したバイトコード VM、オプションのネイティブ JIT、コマンドラインツールを備えています。C++ 組み込み API、C11 プロセス ABI、Python・C#・デスクトップ Java SDK、デスクトップおよびモバイル向けの多言語連携、WebAssembly SDK を利用できます。
 
@@ -16,7 +16,7 @@ VeroScript は開発の初期段階にあり、新しいバージョンには後
 
 1. [Runtime のダウンロード](https://github.com/VanstySanic/VeroScript/releases)で、OS と CPU アーキテクチャに合うパッケージを探します。該当するパッケージがない場合は、[ソースからのビルド手順](../../../VeroScriptInstaller/Resources/Docs/Developer/ja-JP/build-and-bundle.md)を参照してください。
 2. [Runtime をインストールまたは展開](../../../VeroScriptInstaller/Resources/Docs/User/ja-JP/index.md)し、`PATH` から `veroscript` を実行できるようにします。
-3. [最初のスクリプトを実行](../Tutorials/ja-JP/getting-started/01-first-script.md)し、端末に `hello, VeroScript` と表示されることを確認します。
+3. [最初のスクリプトを実行](../Tutorials/ja-JP/getting-started/01-first-script.md)し、端末に `Hello, World!` と表示されることを確認します。
 
 ## プラットフォーム
 
@@ -31,7 +31,7 @@ VeroScript は開発の初期段階にあり、新しいバージョンには後
 
 ## 文書
 
-[総合概要](../Overview/ja-JP/index.md) · [ユーザーガイド](../User/ja-JP/index.md) · [チュートリアル](../Tutorials/ja-JP/index.md) · [サンプル](../../../VeroScript/Resources/Scripts/examples/README.md) · [開発者ガイド](../Developer/ja-JP/index.md) · [文書一覧](../README.md) · [リリースノート](../Releases/ja-JP/index.md) · [VeroScript 0.6.1](../Releases/ja-JP/0.6.1.md)
+[総合概要](../Overview/ja-JP/index.md) · [ユーザーガイド](../User/ja-JP/index.md) · [チュートリアル](../Tutorials/ja-JP/index.md) · [サンプル](../../../VeroScript/Resources/Scripts/examples/README.md) · [開発者ガイド](../Developer/ja-JP/index.md) · [文書一覧](../README.md) · [リリースノート](../Releases/ja-JP/index.md) · [VeroScript 0.7.1](../Releases/ja-JP/0.7.1.md)
 
 ## リポジトリ
 

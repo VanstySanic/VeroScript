@@ -518,9 +518,67 @@ namespace VeroScript
 						return Boolean(static_cast<const FBooleanLiteralExpr &>(Expr).Value, Expr.Location);
 					}
 				case EExprKind::Identifier:
+					{
+						const auto &Ident = static_cast<const FIdentifierExpr &>(Expr);
+						if (Ident.bExplicitTemplateArguments && Context->ResolveConcept)
+						{
+							if (Shape)
+							{
+								return Boolean(false, Expr.Location);
+							}
+							return Context->ResolveConcept(Ident.Name, Ident.TypeArgs, Expr.Location);
+						}
+						return Symbol(Expr, Shape, Depth);
+					}
 				case EExprKind::MemberAccess:
 					{
+						const auto &Member = static_cast<const FMemberAccessExpr &>(Expr);
+						if (Member.bExplicitTemplateArguments && Context->ResolveConcept)
+						{
+							if (Shape)
+							{
+								return Boolean(false, Expr.Location);
+							}
+							std::string Qualified = Member.Member;
+							const FExpr *CurrentObj = Member.Object.get();
+							bool bValidPath = true;
+							while (CurrentObj)
+							{
+								if (CurrentObj->Kind == EExprKind::Identifier)
+								{
+									Qualified = static_cast<const FIdentifierExpr *>(CurrentObj)->Name + "." + Qualified;
+									break;
+								}
+								if (CurrentObj->Kind == EExprKind::MemberAccess)
+								{
+									const auto *Parent = static_cast<const FMemberAccessExpr *>(CurrentObj);
+									Qualified = Parent->Member + "." + Qualified;
+									CurrentObj = Parent->Object.get();
+									continue;
+								}
+								bValidPath = false;
+								break;
+							}
+							if (bValidPath)
+							{
+								return Context->ResolveConcept(Qualified, Member.TypeArgs, Expr.Location);
+							}
+						}
 						return Symbol(Expr, Shape, Depth);
+					}
+				case EExprKind::Requires:
+					{
+						if (!Context->EvaluateRequires)
+						{
+							return Failure(EStatus::Invalid,
+							    "requires-expression is only allowed inside a concept definition",
+							    Expr.Location);
+						}
+						if (Shape)
+						{
+							return Boolean(false, Expr.Location);
+						}
+						return Context->EvaluateRequires(static_cast<const FRequiresExpr &>(Expr), Expr.Location);
 					}
 				case EExprKind::Call:
 					{

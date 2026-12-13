@@ -2641,14 +2641,78 @@ namespace VeroScript
 		};
 		if (auto* MapHandle = std::get_if<FMapHandle>(MapStorage))
 		{
-			if (!*MapHandle || !BindKey((*MapHandle)->KeyTypeName))
+			if (!*MapHandle)
+			{
+				ReportError("index access requires map");
+				return false;
+			}
+			if (const auto* StructKey = std::get_if<FObjectHandle>(&Key);
+			    StructKey && IsScriptStructKeyType((*MapHandle)->KeyTypeName))
+			{
+				const FMapHandle MapCopy = *MapHandle;
+				std::shared_ptr<FScriptStructMapEntry> Match;
+				const bool bOk = StructMapFind(*MapCopy, *StructKey, Match, {});
+				const bool bReleased = ReleaseValue(Key, {});
+				if (!bOk || !bReleased)
+				{
+					return false;
+				}
+				if (!Match || !Match->ValueCell)
+				{
+					ReportError("map key not found");
+					return false;
+				}
+				FMapEntryRef Ref;
+				Ref.FrameIndex = static_cast<std::uint32_t>(Frames.size() - 1);
+				Ref.MapSlot = MapLocalSlot;
+				Ref.Target = std::make_shared<FContainerElementReference>();
+				Ref.Target->Container = std::weak_ptr<FMap>(MapCopy);
+				Ref.Target->StructValueCell = Match->ValueCell;
+				Ref.Target->bStructValueCellBound = true;
+				Ref.Target->Origin = MapCopy->MutationOrigin;
+				OutRef = std::move(Ref);
+				return true;
+			}
+			if (!BindKey((*MapHandle)->KeyTypeName))
 			{
 				return false;
 			}
 		}
 		else if (auto* Ordered = std::get_if<FOrderedMapHandle>(MapStorage))
 		{
-			if (!*Ordered || !BindKey((*Ordered)->KeyTypeName))
+			if (!*Ordered)
+			{
+				ReportError("index access requires ordered_map");
+				return false;
+			}
+			if (const auto* StructKey = std::get_if<FObjectHandle>(&Key);
+			    StructKey && IsScriptStructKeyType((*Ordered)->KeyTypeName))
+			{
+				const FOrderedMapHandle MapCopy = *Ordered;
+				std::shared_ptr<FScriptStructMapEntry> Match;
+				const bool bOk = StructOrderedMapFind(*MapCopy, *StructKey, Match, {});
+				const bool bReleased = ReleaseValue(Key, {});
+				if (!bOk || !bReleased)
+				{
+					return false;
+				}
+				if (!Match || !Match->ValueCell)
+				{
+					ReportError("ordered_map key not found");
+					return false;
+				}
+				FMapEntryRef Ref;
+				Ref.FrameIndex = static_cast<std::uint32_t>(Frames.size() - 1);
+				Ref.MapSlot = MapLocalSlot;
+				Ref.Target = std::make_shared<FContainerElementReference>();
+				Ref.Target->Container = std::weak_ptr<FOrderedMap>(MapCopy);
+				Ref.Target->StructValueCell = Match->ValueCell;
+				Ref.Target->bStructValueCellBound = true;
+				Ref.Target->Origin = MapCopy->MutationOrigin;
+				OutRef = std::move(Ref);
+				return true;
+			}
+			if (!BindKey((*Ordered)->KeyTypeName))
 			{
 				return false;
 			}

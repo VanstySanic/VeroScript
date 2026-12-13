@@ -4,7 +4,7 @@ Une référence donne un alias à un emplacement de stockage ou à un emplacemen
 
 ## Paramètres de référence
 
-L'orthographe recommandée utilise un `&` final :
+Déclarez les paramètres de référence avec un `&` final. Les appelants passent normalement les arguments directement sans préfixe ; le compilateur lie la référence automatiquement lorsque le paramètre sélectionné est une référence :
 
 ```VeroScript
 void increment(int& value)
@@ -15,33 +15,25 @@ void increment(int& value)
 int main()
 {
 	int value = 1;
-	increment(&value);
+	increment(value);
 	print(value);
 	return 0;
 }
 ```
 
-`ref T` et `const ref T` sont des orthographes de style mot-clé équivalentes :
+### Désambiguïsation explicite `&x`
 
-```VeroScript
-void reset(ref int value)
-{
-	value = 0;
-}
+Vous pouvez écrire `&expression` sur un site d'appel pour indiquer explicitement que l'argument doit se lier à un paramètre par référence :
 
-int main()
-{
-	int value = 1;
-	reset(ref value);
-	return 0;
-}
-```
+- `&x` rejette les paramètres par valeur et les temporaires sans stockage sous-jacent.
+- Lorsqu'une surcharge par valeur `f(T)` et une surcharge par référence `f(T&)` existent toutes deux, `f(&x)` sélectionne la surcharge par référence sans ambiguïté.
+- `f(x)` et `f(&x)` se lient au même emplacement sous-jacent et sélectionnent la même instanciation de modèle lorsqu'ils se résolvent vers la même déclaration.
 
-Les marqueurs de déclaration et d'appel doivent correspondre : `T&` utilise `&expression`, tandis que `ref T` utilise `ref expression`. Un argument de référence doit identifier le stockage, tel qu'une variable, un élément de tableau, un élément de carte ou un champ d'objet.
+Comme les appels ordinaires tels que `increment(value)` lient `int&` automatiquement, les appelants doivent garder à l'esprit qu'une fonction prenant `T&` peut modifier la variable de l'appelant. Lorsqu'un ensemble de surcharges contient à la fois `f(int&)` et `f(double)`, passer une variable `int` via `f(a)` préfère la correspondance exacte `f(int&)` à une conversion numérique vers `double` ; écrivez `f(cast<double>(a))` pour forcer la surcharge par valeur sans modifier `a`.
 
-## Références en lecture seule
+## Références en lecture seule et `const` à deux niveaux
 
-Utilisez `const T&` ou `const ref T` pour une référence en lecture seule. Il peut lire la cible mais ne peut pas la modifier via l'alias :
+Pour les types valeur tels que les scalaires et les structures, `const T&` (et `T const&`) est une référence en lecture seule. Elle peut se lier à une variable `const`, à une variable mutable ou à une valeur temporaire/convertie (en créant un emplacement temporaire à portée d'appel) :
 
 ```VeroScript
 int read_value(const int& value)
@@ -52,12 +44,36 @@ int read_value(const int& value)
 int main()
 {
 	const int value = 42;
-	print(read_value(&value));
+	print(read_value(value));
+	print(read_value(10 + 5));
 	return 0;
 }
 ```
 
-Une référence mutable ne peut pas se lier à un objet const ou à un retour de référence const. Préférez une référence en lecture seule lorsqu’une fonction n’a besoin que d’inspecter un objet.
+Pour les handles de classe (`class C`), `const` s'applique indépendamment à l'objet cible et à l'emplacement du handle :
+
+| Type de paramètre | Peut muter les champs de l'objet ? | Peut réaffecter l'emplacement de handle de l'appelant ? |
+| --- | --- | --- |
+| `C&` | Oui | Oui |
+| `C const&` | Oui | Non |
+| `const C&` | Non | Oui |
+| `const C const&` | Non | Non |
+
+Lorsqu'un handle mutable `C` est passé à `const C const&`, le compilateur convertit le handle une fois vers un emplacement temporaire en lecture seule à portée d'appel plutôt que d'emprunter directement l'emplacement de handle mutable de l'appelant (de manière cohérente avec l'initialisation locale `const C const&`). Les mutations de l'objet d'origine via un autre handle mutable restent visibles, tandis que la réaffectation de la variable `C` d'origine de l'appelant ne redirige pas le paramètre pendant l'appel. Passer une variable `const C` emprunte directement l'emplacement d'origine.
+
+Une référence mutable ne peut pas se lier à un objet const ou à un retour de référence const. Préférez `const T&` (ou `const C const&`) lorsqu’une fonction n’a besoin que d’inspecter un objet.
+
+### Migration depuis la syntaxe `ref` 0.6.1
+
+Le mot-clé `ref` et le marqueur d'appel `ref x` ont été supprimés en 0.7.1. Mettez à jour les déclarations et les appels comme suit :
+
+| Syntaxe 0.6.1 | Remplacement 0.7.1 | Remarques |
+| --- | --- | --- |
+| `ref T` (type valeur ou classe) | `T&` | Référence d'emplacement mutable. |
+| `const ref T` (scalaire / structure) | `const T&` | Référence de valeur en lecture seule. |
+| `const ref C` (handle de classe) | `C const&` | **Attention :** en 0.6.1, `const ref C` fixait l'emplacement du handle tout en gardant l'objet `C` mutable. N'utilisez `const C const&` que si vous souhaitez rendre à la fois l'objet et l'emplacement en lecture seule. |
+| `f(ref x)` | `f(x)` ou `f(&x)` | La liaison automatique `f(x)` est le comportement par défaut ; utilisez `f(&x)` lorsqu'une désambiguïsation explicite est souhaitée. |
+| `catch (ref E e)` | `catch (E& e)` | Liaison d'exception par référence. |
 
 ## Alias de référence locale
 
@@ -119,8 +135,8 @@ void bump(int& value)
 	value += 1;
 }
 
-bump(&values[0]);
-bump(&counts["total"]);
+bump(values[0]);
+bump(counts["total"]);
 ```
 
 Une référence d'élément ne copie pas l'élément, donc les modifications apportées via celui-ci restent dans le conteneur d'origine après l'appel. Les champs imbriqués et les chemins d'éléments peuvent également produire des références tant que chaque objet du chemin reste valide.
@@ -164,7 +180,7 @@ Une variable de handle de classe peut également être renvoyée via un retour d
 
 ## Références et types de fonctions
 
-La direction de référence fait partie d’un type de fonction. Les valeurs de fonction et les lambdas peuvent utiliser `int&` ou `const int&`, et l'appel a toujours besoin d'un argument `&` :
+La direction de référence fait partie d’un type de fonction. Les valeurs de fonction et les lambdas peuvent utiliser `int&` ou `const int&` ; les appels lient les arguments de référence automatiquement (ou acceptent `&value` explicite pour lever l'ambiguïté) :
 
 ```VeroScript
 void add_one(int& value)
@@ -176,17 +192,22 @@ int main()
 {
 	function(int&) -> void mutate = add_one;
 	int value = 3;
-	mutate(&value);
+	mutate(value);
 	print(value);
 	return 0;
 }
 ```
 
+## Classement de surcharge avec références
+
+Lorsque plusieurs surcharges sont viables, le compilateur compare les arguments par paires selon la dominance de Pareto : un candidat gagne s'il n'est pas moins bon sur aucun paramètre et strictement meilleur sur au moins un paramètre. Pour une correspondance de type exacte sur une lvalue mutable, `T&` l'emporte sur `const T&`, et tous deux l'emportent sur les conversions numériques implicites. Une surcharge par valeur `f(T)` et une surcharge par référence `f(T&)` du même type exact sont ambiguës sur `f(x)` et peuvent être désambiguïsées avec `f(&x)` (sélectionne `T&`) ou une conversion de valeur/un temporaire explicite.
+
 ## Restrictions et durée de vie
 
 - Les références modifiables ne peuvent pas avoir de valeur par défaut. Les références en lecture seule acceptent les valeurs littérales par défaut prises en charge, via des temporaires conservés par l’appelant. Les références ne peuvent pas être variadiques.
 - Les références ne possèdent pas d'objets, ne prennent pas en charge l'arithmétique des pointeurs et ne prolongent pas automatiquement la durée de vie des objets ordinaires.
-- `ref`, `const ref`, `T&` et `const T&` affectent les types de fonctions, les surcharges et les vérifications de liaison.
+- `T&`, `T const&`, `const T&` et `const T const&` affectent les types de fonctions, les surcharges et les vérifications de liaison.
+- Un temporaire lié à une référence en lecture seule vit pendant toute la durée de l'appel englobant ; retourner ou capturer une référence vers un temporaire est rejeté.
 - Une référence ordinaire doit être utilisée tant que son stockage cible reste valide.
 - Les captures de référence Lambda utilisent des cellules de référence partagées gérées, de sorte qu'une fermeture peut survivre en toute sécurité à la fonction qui l'a créée ; voir [Lambdas et valeurs de fonction](lambdas.md).
 
@@ -200,4 +221,4 @@ Une référence à un élément emprunte le conteneur et l’entrée d’origine
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/language-basics/references.md) · [fr-FR](references.md) · [ja-JP](../../ja-JP/language-basics/references.md) · [ko-KR](../../ko-KR/language-basics/references.md) · [zh-CN](../../zh-CN/language-basics/references.md) · [zh-TW](../../zh-TW/language-basics/references.md)
+Langue: [en-US](../../en-US/language-basics/references.md) · [de-DE](../../de-DE/language-basics/references.md) · [es-ES](../../es-ES/language-basics/references.md) · [fr-FR](references.md) · [it-IT](../../it-IT/language-basics/references.md) · [ja-JP](../../ja-JP/language-basics/references.md) · [ko-KR](../../ko-KR/language-basics/references.md) · [pt-BR](../../pt-BR/language-basics/references.md) · [ru-RU](../../ru-RU/language-basics/references.md) · [zh-CN](../../zh-CN/language-basics/references.md) · [zh-TW](../../zh-TW/language-basics/references.md)

@@ -195,7 +195,7 @@ namespace VeroScript
 				}
 				return true;
 			};
-			return Left.Kind == Right.Kind && EquivalentTemplateInstance(Left.TemplateInstance, Right.TemplateInstance) && EquivalentTypeScope(Left.Scope, Right.Scope) && EquivalentNestedTypes(Left.NestedTypes, Right.NestedTypes) && Left.Name == Right.Name && Left.BaseTypeIndices == Right.BaseTypeIndices && Left.BaseInheritanceAccess == Right.BaseInheritanceAccess && EquivalentUsingMembers(Left.UsingMembers, Right.UsingMembers) && Left.HostBaseTypeName == Right.HostBaseTypeName && Left.HostBaseTypeId == Right.HostBaseTypeId && Left.ImplementedInterfaceIndices == Right.ImplementedInterfaceIndices && EquivalentFields(Left.Fields, Right.Fields) && Left.OwnFieldStartIndex == Right.OwnFieldStartIndex && Left.DestructorFunctionIndex == Right.DestructorFunctionIndex && Left.CopyConstructorIndex == Right.CopyConstructorIndex && Left.bDestructorVirtual == Right.bDestructorVirtual && Left.bDestructorPureVirtual == Right.bDestructorPureVirtual && Left.bIsAbstract == Right.bIsAbstract && Left.bIsStatic == Right.bIsStatic && Left.DeclMeta == Right.DeclMeta && EquivalentFields(Left.StaticFields, Right.StaticFields);
+			return Left.Kind == Right.Kind && EquivalentTemplateInstance(Left.TemplateInstance, Right.TemplateInstance) && EquivalentTypeScope(Left.Scope, Right.Scope) && EquivalentNestedTypes(Left.NestedTypes, Right.NestedTypes) && Left.Name == Right.Name && Left.BaseTypeIndices == Right.BaseTypeIndices && Left.BaseInheritanceAccess == Right.BaseInheritanceAccess && EquivalentUsingMembers(Left.UsingMembers, Right.UsingMembers) && Left.HostBaseTypeName == Right.HostBaseTypeName && Left.HostBaseTypeId == Right.HostBaseTypeId && Left.ImplementedInterfaceIndices == Right.ImplementedInterfaceIndices && EquivalentFields(Left.Fields, Right.Fields) && Left.OwnFieldStartIndex == Right.OwnFieldStartIndex && Left.DestructorFunctionIndex == Right.DestructorFunctionIndex && Left.CopyConstructorIndex == Right.CopyConstructorIndex && Left.KeyHashFunctionIndex == Right.KeyHashFunctionIndex && Left.KeyEqualsFunctionIndex == Right.KeyEqualsFunctionIndex && Left.bDestructorVirtual == Right.bDestructorVirtual && Left.bDestructorPureVirtual == Right.bDestructorPureVirtual && Left.bIsAbstract == Right.bIsAbstract && Left.bIsStatic == Right.bIsStatic && Left.DeclMeta == Right.DeclMeta && EquivalentFields(Left.StaticFields, Right.StaticFields);
 		}
 
 		const char* FirstTypeDifference(
@@ -254,6 +254,11 @@ namespace VeroScript
 			if (Left.DestructorFunctionIndex != Right.DestructorFunctionIndex)
 			{
 				return "destructor";
+			}
+			if (Left.KeyHashFunctionIndex != Right.KeyHashFunctionIndex ||
+			    Left.KeyEqualsFunctionIndex != Right.KeyEqualsFunctionIndex)
+			{
+				return "key protocol";
 			}
 			if (Left.bDestructorVirtual != Right.bDestructorVirtual)
 			{
@@ -1206,6 +1211,24 @@ namespace VeroScript
 							return false;
 						}
 						Candidate.CopyConstructorIndex = Maps.Functions[Candidate.CopyConstructorIndex];
+					}
+					if (Candidate.KeyHashFunctionIndex != ~0u)
+					{
+						if (Candidate.KeyHashFunctionIndex >= Maps.Functions.size())
+						{
+							OutError = "invalid key hash function index while linking";
+							return false;
+						}
+						Candidate.KeyHashFunctionIndex = Maps.Functions[Candidate.KeyHashFunctionIndex];
+					}
+					if (Candidate.KeyEqualsFunctionIndex != ~0u)
+					{
+						if (Candidate.KeyEqualsFunctionIndex >= Maps.Functions.size())
+						{
+							OutError = "invalid key equals function index while linking";
+							return false;
+						}
+						Candidate.KeyEqualsFunctionIndex = Maps.Functions[Candidate.KeyEqualsFunctionIndex];
 					}
 					if (!RemapFields(Candidate.Fields, Maps, OutError) || !RemapFields(Candidate.StaticFields, Maps, OutError))
 					{

@@ -1391,8 +1391,8 @@ int main()
 		ScopeInput << Notification("initialized");
 		ScopeInput << Notification(
 		    "textDocument/didOpen",
-		    std::string("{\"textDocument\":{\"uri\":\"") + ScopeUri + "\",\"languageId\":\"veroscript\",\"version\":1," + "\"text\":\"struct P { public:\\n int x;\\n}\\n"
-		                                                                                                                  "void main() {\\n P p = P();\\n p::\\n}\\n\"}}");
+		    std::string("{\"textDocument\":{\"uri\":\"") + ScopeUri + "\",\"languageId\":\"veroscript\",\"version\":1," + "\"text\":\"struct P { public:\\n static int x;\\n}\\n"
+		                                                                                                                  "void main() {\\n P p = P();\\n P::\\n}\\n\"}}");
 		ScopeInput << Request(
 		    2,
 		    "textDocument/completion",

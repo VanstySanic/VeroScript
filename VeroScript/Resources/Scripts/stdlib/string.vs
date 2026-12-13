@@ -115,14 +115,14 @@ export T __std_parse<T>(string text, int base)
 	return __scalar_parse<T>(text, base);
 }
 
-export bool __std_try_parse<T>(string text, ref T result)
+export bool __std_try_parse<T>(string text, T& result)
 {
-	return __scalar_try_parse<T>(text, ref result);
+	return __scalar_try_parse<T>(text, &result);
 }
 
-export bool __std_try_parse<T>(string text, ref T result, int base)
+export bool __std_try_parse<T>(string text, T& result, int base)
 {
-	return __scalar_try_parse<T>(text, ref result, base);
+	return __scalar_try_parse<T>(text, &result, base);
 }
 
 export std::memory::buffer __std_encode_utf8(string text)

@@ -247,6 +247,55 @@
 				return true;
 			}
 
+			bool TryParseQualifiedAncestorMethodCall(
+			    const FMethodCallExpr& Call,
+			    const FExpr*& OutReceiver,
+			    std::string& OutAncestorTypeName) const
+			{
+				if (Call.Separator != EMemberAccessSeparator::Scope || !Call.Object ||
+				    Call.Object->Kind != EExprKind::MemberAccess)
+				{
+					return false;
+				}
+				const auto* Current = static_cast<const FMemberAccessExpr*>(Call.Object.get());
+				std::vector<std::string> Segments;
+				while (Current && Current->Separator == EMemberAccessSeparator::Scope && Current->Object)
+				{
+					Segments.push_back(Current->Member);
+					if (Current->Object->Kind == EExprKind::MemberAccess)
+					{
+						Current = static_cast<const FMemberAccessExpr*>(Current->Object.get());
+					}
+					else
+					{
+						return false;
+					}
+				}
+				if (!Current || Current->Separator != EMemberAccessSeparator::Dot || !Current->Object)
+				{
+					return false;
+				}
+				Segments.push_back(Current->Member);
+				std::reverse(Segments.begin(), Segments.end());
+				std::string Qualified;
+				for (std::size_t Index = 0; Index < Segments.size(); ++Index)
+				{
+					if (Index > 0)
+					{
+						Qualified += '.';
+					}
+					Qualified += Segments[Index];
+				}
+				const std::string Resolved = ResolveAliasChain(ApplyTypeSubst(Qualified));
+				if (!ResolveUserTypeForLookup(Resolved))
+				{
+					return false;
+				}
+				OutReceiver = Current->Object.get();
+				OutAncestorTypeName = Resolved;
+				return true;
+			}
+
 			std::string InferExprType(const FExpr& Expr)
 			{
 				if (bFailed)
@@ -694,7 +743,9 @@
 						}
 						{
 							std::string HandleInnerCheck;
-							if (Call.Callee == "handle" && !HasNonGenericHandleType() && OpenGenericTypes.find("handle") == OpenGenericTypes.end())
+							if ((Call.Callee == "handle" && !HasNonGenericHandleType() && OpenGenericTypes.find("handle") == OpenGenericTypes.end())
+								|| Call.Callee == "std.handle" || Call.Callee == "std::handle"
+								|| Call.Callee == "std.shared" || Call.Callee == "std::shared")
 							{
 								std::string InnerType;
 								if (!Call.Arguments.empty())
@@ -712,8 +763,7 @@
 							{
 								return Call.Callee;
 							}
-							std::vector<std::string> ScratchArgs;
-							if (IsMulticastEventTypeName(Call.Callee) || TryParseTypeApplication(Call.Callee, "delegate", ScratchArgs))
+							if (IsEventTypeName(Call.Callee))
 							{
 								return Call.Callee;
 							}
@@ -823,6 +873,23 @@
 						for (const std::unique_ptr<FExpr>& Arg : Call.Arguments)
 						{
 							ArgTypes.push_back(InferExprType(*Arg));
+						}
+						{
+							const FExpr* QualifiedReceiver = nullptr;
+							std::string QualifiedAncestorType;
+							if (TryParseQualifiedAncestorMethodCall(
+							        Call, QualifiedReceiver, QualifiedAncestorType))
+							{
+								if (const FUserTypeInfo* AncestorInfo =
+								        ResolveUserTypeForLookup(QualifiedAncestorType))
+								{
+									if (const FMethodDecl* Method =
+									        ResolveMethod(*AncestorInfo, Call.Method, ArgTypes))
+									{
+										return SubstForUserType(*AncestorInfo, Method->ReturnType);
+									}
+								}
+							}
 						}
 						std::string NamespaceCallName;
 						if (Call.Object && TryBuildNamespaceCallName(*Call.Object, Call.Method, NamespaceCallName))

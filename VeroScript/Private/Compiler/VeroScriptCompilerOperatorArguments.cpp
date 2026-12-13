@@ -16,49 +16,75 @@ namespace VeroScript
 	    const std::vector<std::string>& Right) const
 	{
 		if (Arguments.size() > Left.size() || Arguments.size() > Right.size()) return false;
-		bool bBetter = false;
+		const auto PassingRank = [&](const std::string& Arg, const std::string& Param) -> int
+		{
+			if (!Runtime::IsReferenceTypeName(Param))
+			{
+				return 4; // ByValue
+			}
+			const bool bConstParam = Runtime::IsConstReferenceTypeName(Param);
+			if (!bConstParam)
+			{
+				return 3; // DirectMutableRef
+			}
+			const bool bIsRvalue = Arg.rfind("rvalue ", 0) == 0;
+			if (bIsRvalue)
+			{
+				return 1; // ConversionBorrowRef (temporary)
+			}
+			std::string ArgBase = Arg;
+			if (ArgBase.rfind("const lvalue ", 0) == 0) ArgBase.erase(0, 13);
+			else if (ArgBase.rfind("lvalue ", 0) == 0) ArgBase.erase(0, 7);
+			else if (ArgBase.rfind("const ref ", 0) == 0) ArgBase.erase(0, 10);
+			else if (ArgBase.rfind("ref ", 0) == 0) ArgBase.erase(0, 4);
+			ArgBase.assign(Runtime::StripTrailingConstQualifier(
+			    CanonicalTypeNameForCoercion(NormalizeTypeAlias(ArgBase))));
+			std::string ParamBase(Runtime::StripTrailingConstQualifier(
+			    CanonicalTypeNameForCoercion(NormalizeTypeAlias(std::string(Runtime::StripReferenceTypeName(Param))))));
+			if (ArgBase == ParamBase)
+			{
+				return 2; // DirectConstWideningRef (exact-type direct borrow)
+			}
+			return 1; // ConversionBorrowRef (e.g. C -> const C const&, Derived -> const Base&)
+		};
+
+		// Strict per-position Pareto dominance on lexicographic (ConversionRank, PassingRank).
+		// Candidate Left beats Right iff at every position Left >= Right and at >= 1 position Left > Right.
+		bool bAnyBetter = false;
 		for (std::size_t Index = 0; Index < Arguments.size(); ++Index)
 		{
-			if (Left[Index] == Right[Index])
+			if (Arguments[Index].empty() || Left[Index] == Right[Index])
 			{
 				continue;
 			}
-			if (Arguments[Index].empty())
-			{
-				continue;
-			}
-			int LeftScore = 0;
-			int RightScore = 0;
-			if (!TryScoreArgParamTypes(Arguments[Index], Left[Index], LeftScore) || !TryScoreArgParamTypes(Arguments[Index], Right[Index], RightScore) || LeftScore < RightScore)
+			int LeftConv = 0;
+			int RightConv = 0;
+			if (!TryScoreArgParamTypes(Arguments[Index], Left[Index], LeftConv) ||
+			    !TryScoreArgParamTypes(Arguments[Index], Right[Index], RightConv))
 			{
 				return false;
 			}
-			if (LeftScore > RightScore)
+			if (LeftConv < RightConv)
 			{
-				bBetter = true;
+				return false;
+			}
+			if (LeftConv > RightConv)
+			{
+				bAnyBetter = true;
 				continue;
 			}
-			const bool bLeftRef = Runtime::IsReferenceTypeName(Left[Index]);
-			const bool bRightRef = Runtime::IsReferenceTypeName(Right[Index]);
-			const std::string_view LeftUnconstBase =
-			    Runtime::StripAllConstQualifiers(Runtime::StripReferenceTypeName(Left[Index]));
-			const std::string_view RightUnconstBase =
-			    Runtime::StripAllConstQualifiers(Runtime::StripReferenceTypeName(Right[Index]));
-			const bool bOperatorArgument = Arguments[Index].rfind("lvalue ", 0) == 0 || Arguments[Index].rfind("const lvalue ", 0) == 0 || Arguments[Index].rfind("rvalue ", 0) == 0;
-			if (bOperatorArgument && bLeftRef != bRightRef && LeftUnconstBase == RightUnconstBase)
+			const int LeftPass = PassingRank(Arguments[Index], Left[Index]);
+			const int RightPass = PassingRank(Arguments[Index], Right[Index]);
+			if (LeftPass < RightPass)
 			{
-				// An indistinguishable value/reference conversion on this operand
-				// must not cancel a better reference binding on another operand.
-				continue;
+				return false;
 			}
-			// Equal conversion ranks can still differ in reference qualification.
-			if (Arguments[Index].rfind("lvalue ", 0) == 0 && bLeftRef && bRightRef && LeftUnconstBase == RightUnconstBase && Runtime::IsConstReferenceTypeName(Left[Index]) != Runtime::IsConstReferenceTypeName(Right[Index]))
+			if (LeftPass > RightPass)
 			{
-				if (Runtime::IsConstReferenceTypeName(Left[Index])) return false;
-				bBetter = true;
+				bAnyBetter = true;
 			}
 		}
-		return bBetter;
+		return bAnyBetter;
 	}
 
 	std::string VeroScriptCompiler::EncodeOperatorArgType(const FExpr& RawArgument) const
@@ -70,7 +96,11 @@ namespace VeroScript
 		{
 			return EncodeRefCallArgType(Argument, std::move(Type));
 		}
-		if (CanBindImplicitRefArgument(Argument, false))
+		// Avoid re-entering TryResolveExprTypeName for Call/MethodCall (which would be O(2^N) on nested calls).
+		const bool bAddressable = (Argument.Kind == EExprKind::Call || Argument.Kind == EExprKind::MethodCall)
+		    ? Runtime::IsReferenceTypeName(Type)
+		    : CanBindImplicitRefArgument(Argument, false);
+		if (bAddressable)
 		{
 			return (IsConstAssignTarget(Argument) ? "const lvalue " : "lvalue ") + Type;
 		}
@@ -94,33 +124,55 @@ namespace VeroScript
 		{
 			std::string ArgumentType;
 			if (!TryResolveExprTypeName(Argument, ArgumentType)) return false;
-			const std::string ArgCanonical = CanonicalTypeNameForCoercion(ArgumentType);
-			const std::string ParamCanonical = CanonicalTypeNameForCoercion(ValueType);
-			const bool bCompatible = ArgCanonical == ParamCanonical ||
-			    (bConstReference && IsSubtypeOf(ArgCanonical, ParamCanonical)) ||
-			    (bNativeBaseView && !bConstReference && RawArgument.Kind == EExprKind::Ref &&
-			        CanBorrowNativeStructBase(ArgCanonical, ParamCanonical));
-			if (bCompatible && CanBindImplicitRefArgument(Argument, !bConstReference))
+			const std::string ArgCanonical(Runtime::StripTrailingConstQualifier(
+			    CanonicalTypeNameForCoercion(std::string(Runtime::StripTrailingConstQualifier(ArgumentType)))));
+			const std::string ParamCanonical(Runtime::StripTrailingConstQualifier(
+			    CanonicalTypeNameForCoercion(std::string(Runtime::StripTrailingConstQualifier(ValueType)))));
+			if (RawArgument.Kind == EExprKind::Ref && !CanBindImplicitRefArgument(Argument, false))
+			{
+				ReportError("ref argument expects addressable storage", Location);
+				return false;
+			}
+			const bool bSameObjectConst =
+			    Runtime::HasLeadingConstQualifier(ArgCanonical) == Runtime::HasLeadingConstQualifier(ParamCanonical);
+			const bool bExactDirect = ArgCanonical == ParamCanonical ||
+			    (bConstReference && bSameObjectConst && IsSubtypeOf(ArgCanonical, ParamCanonical));
+			const bool bNativeBaseDirect = bNativeBaseView && !bConstReference &&
+			    RawArgument.Kind == EExprKind::Ref &&
+			    CanBorrowNativeStructBase(ArgCanonical, ParamCanonical);
+			if ((bExactDirect || bNativeBaseDirect) && CanBindImplicitRefArgument(Argument, !bConstReference))
 			{
 				return CompileRefArgument(Emitter, Argument, Location, !bConstReference);
 			}
-			if (bConstReference && RawArgument.Kind != EExprKind::Ref && (ArgCanonical == ParamCanonical || IsSubtypeOf(ArgCanonical, ParamCanonical)))
+			const bool bAllowedConstObjectWidening = bConstReference &&
+			    Runtime::HasLeadingConstQualifier(ParamCanonical) &&
+			    Runtime::StripLeadingConstQualifier(ParamCanonical) == ArgCanonical;
+			if (!bConstReference)
 			{
-				if (!CompileExpression(Argument)) return false;
-				if (NeedsPassByValueCopy(ArgumentType) && !CanTransferCoercedValue(Argument, ArgumentType))
+				if (!CanBindImplicitRefArgument(Argument, false))
 				{
-					EmitValueCopy(Emitter, ArgumentType);
+					ReportError("mutable reference cannot bind to a temporary value", Location);
+					return false;
 				}
-				const auto Slot = AllocateAssignTemp();
-				Emitter.EmitU16Operand(EOpcode::StoreLocal, Slot);
-				Emitter.EmitU16Operand(EOpcode::MakeLocalRef, Slot);
-				return true;
-			}
-			if (!bConstReference || RawArgument.Kind == EExprKind::Ref)
-			{
-				ReportError("operator reference parameter requires compatible addressable storage", Location);
+				if (IsConstAssignTarget(Argument))
+				{
+					ReportErrorId("diag.cannot_pass_const_value_to_mutable_ref_parameter", Location);
+					return false;
+				}
+				ReportErrorId("diag.ref_argument_type_mismatch_expected_got", Location,
+				    {DisplayTypeName(ValueType), DisplayTypeName(ArgumentType)});
 				return false;
 			}
+			// Const-slot reference (`const T&`, `C const&`, `const C const&`):
+			// - Explicit `&x` only permits same-type object-const widening (`C` -> `const C const&`) as TempBorrow.
+			// - Unmarked `x` permits temporary values and allowed implicit conversions as TempBorrow.
+			if (RawArgument.Kind == EExprKind::Ref && !bAllowedConstObjectWidening)
+			{
+				ReportErrorId("diag.ref_argument_type_mismatch_expected_got", Location,
+				    {DisplayTypeName(ValueType), DisplayTypeName(ArgumentType)});
+				return false;
+			}
+			// Fall through to unified TempBorrow path below (evaluate once, coerce to ValueType, StoreLocal + MakeLocalRef).
 		}
 		const std::string PreviousExpected = ExpressionExpectedType;
 		ExpressionExpectedType = ValueType;

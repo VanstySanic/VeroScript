@@ -75,6 +75,8 @@ namespace VeroScript::Tooling
 		AnnotationArgument,
 		// A user, imported, or standard-library namespace.
 		Namespace,
+		// A named compile-time constraint (`concept Name = ...;`).
+		Concept,
 	};
 
 	enum class EDebugRunMode : std::uint8_t

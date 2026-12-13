@@ -1,0 +1,20 @@
+{
+  "network.invalid_argument": "Argomento non valido: {0}",
+  "network.unsupported": "Operazione non supportata: {0}",
+  "network.queue_full": "Coda piena: {0}",
+  "network.cancelled": "Annullato: {0}",
+  "network.timed_out": "Timeout scaduto: {0}",
+  "network.closed": "Chiuso: {0}",
+  "network.resolve": "Risoluzione del nome non riuscita: {0}",
+  "network.connect": "Connessione non riuscita: {0}",
+  "network.read": "Lettura non riuscita: {0}",
+  "network.write": "Scrittura non riuscita: {0}",
+  "network.protocol": "Errore di protocollo: {0}",
+  "network.limit": "Limite superato: {0}",
+  "network.state": "Stato non valido: {0}",
+  "network.callback": "Callback non riuscita: {0}",
+  "network.allocation": "Allocazione non riuscita: {0}",
+  "network.internal": "Errore interno: {0}",
+  "network.unknown": "Errore sconosciuto: {0}",
+  "network.binding": "Binding: {0}"
+}

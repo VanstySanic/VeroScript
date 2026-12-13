@@ -310,7 +310,7 @@ identity 의미를 보존하며 읽기 전용 borrowed 대상은 거부됩니다
 비교합니다. 파생 객체는 스크립트 기반 클래스로 선언된 키에 사용할 수 있습니다.
 호스트 값은 기본적으로 동일성을 사용하며, 등록된 동등성 및 해시 프로토콜도
 사용할 수 있습니다. 맵에 키가 없으면 `out_found == 0`으로 성공을 반환하고
-출력값을 유지합니다. 열린 채널에서 수신할 때는 차단될 수 있습니다. 채널을 닫으면
+출력값을 유지합니다. 스크립트 구조체를 키로 사용하는 컨테이너의 경우 C Interop은 `count`와 열거를 지원하며, 키 조회(`vs_interop_value_map_get`, `vs_interop_value_set_contains`) 및 C 측 생성(`vs_interop_value_create_map*`, `vs_interop_value_create_set*`)은 명시적으로 `VS_INTEROP_STATUS_UNSUPPORTED`를 반환합니다. 열린 채널에서 수신할 때는 차단될 수 있습니다. 채널을 닫으면
 대기 중인 연산이 깨어납니다.
 
 ## 네이티브 바인딩 및 호출
@@ -570,4 +570,4 @@ Session 메모리 API로 버퍼, 유계 뷰와 바이트 스냅샷을 만듭니�
 
 [사용자 문서](index.md) · [VeroScript](../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+언어: [en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

@@ -145,4 +145,4 @@ C# 行動應用先用 `VeroScriptMobileResources.InstallAsync` 安裝資源，�
 
 [使用者文件](index.md) · [VeroScript](../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../en-US/localization.md) · [fr-FR](../fr-FR/localization.md) · [ja-JP](../ja-JP/localization.md) · [ko-KR](../ko-KR/localization.md) · [zh-CN](../zh-CN/localization.md) · [zh-TW](localization.md)
+語言: [en-US](../en-US/localization.md) · [de-DE](../de-DE/localization.md) · [es-ES](../es-ES/localization.md) · [fr-FR](../fr-FR/localization.md) · [it-IT](../it-IT/localization.md) · [ja-JP](../ja-JP/localization.md) · [ko-KR](../ko-KR/localization.md) · [pt-BR](../pt-BR/localization.md) · [ru-RU](../ru-RU/localization.md) · [zh-CN](../zh-CN/localization.md) · [zh-TW](localization.md)

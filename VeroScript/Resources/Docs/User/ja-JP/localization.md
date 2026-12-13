@@ -147,4 +147,4 @@ C# モバイルアプリは `VeroScriptMobileResources.InstallAsync` でリソ�
 
 [ユーザー文書](index.md) · [VeroScript](../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../en-US/localization.md) · [fr-FR](../fr-FR/localization.md) · [ja-JP](localization.md) · [ko-KR](../ko-KR/localization.md) · [zh-CN](../zh-CN/localization.md) · [zh-TW](../zh-TW/localization.md)
+言語: [en-US](../en-US/localization.md) · [de-DE](../de-DE/localization.md) · [es-ES](../es-ES/localization.md) · [fr-FR](../fr-FR/localization.md) · [it-IT](../it-IT/localization.md) · [ja-JP](localization.md) · [ko-KR](../ko-KR/localization.md) · [pt-BR](../pt-BR/localization.md) · [ru-RU](../ru-RU/localization.md) · [zh-CN](../zh-CN/localization.md) · [zh-TW](../zh-TW/localization.md)

@@ -196,4 +196,4 @@ DAP 变量检视直接接入 Core 精确函数身份、PC 作用域局部变量�
 
 [用户文档](index.md) · [VeroScript](../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../en-US/debugging.md) · [fr-FR](../fr-FR/debugging.md) · [ja-JP](../ja-JP/debugging.md) · [ko-KR](../ko-KR/debugging.md) · [zh-CN](debugging.md) · [zh-TW](../zh-TW/debugging.md)
+语言: [en-US](../en-US/debugging.md) · [de-DE](../de-DE/debugging.md) · [es-ES](../es-ES/debugging.md) · [fr-FR](../fr-FR/debugging.md) · [it-IT](../it-IT/debugging.md) · [ja-JP](../ja-JP/debugging.md) · [ko-KR](../ko-KR/debugging.md) · [pt-BR](../pt-BR/debugging.md) · [ru-RU](../ru-RU/debugging.md) · [zh-CN](debugging.md) · [zh-TW](../zh-TW/debugging.md)

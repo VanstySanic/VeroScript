@@ -35,7 +35,7 @@ VeroScript は C++ のサブセットではなく、任意の C++ ソースを�
 |データ構造 |配列、マップ、セット、キュー、スタック、デキュー、優先キュー、チャネル |
 |型システム | `struct`、`class`、`interface`、ネームスペース、タイプ エイリアス、およびアクセス制御 |
 |オブジェクト指向 |継承、インターフェイス、仮想メソッド、オーバーライド、静的メンバー、コンストラクター、デストラクター |
-|ジェネリックとオーバーロード |ジェネリック型と関数、`where` 制約、デフォルトの型パラメーター、関数/メソッド/演算子のオーバーロード |
+|ジェネリックとオーバーロード |ジェネリック型と関数、`where`・`requires`・`concept` 制約、デフォルトの型／値パラメーター、関数/メソッド/演算子のオーバーロード |
 |機能 |デフォルト引数、可変長引数、参照パラメータ、参照戻り値、参照別名、関数値、ラムダ、および参照キャプチャ |
 |制御フロー |条件、ループ、`foreach`、`switch`、ジャンプ、ラベル、および return ステートメント |
 |標準ライブラリ |文字列、パス、数学、書式設定、ファイル、入出力、同時実行性 |
@@ -72,7 +72,7 @@ veroscript --emit-package app.vsapp hello.vs
 ```VeroScript
 int main()
 {
-	print("Hello, VeroScript!");
+	print("Hello, World!");
 	return 0;
 }
 ```
@@ -109,7 +109,7 @@ VeroScript の主な使用例の 1 つは、C++ アプリケーションに Vero
 
 この文書では、VeroScript の現在の公開機能について説明します。スクリプト、バイトコード キャッシュ、パッケージ、およびホスト バインディングは、互換性のあるバージョンを使用する必要があります。
 
-VeroScript は、独自の実行時の境界を意図的に維持します。現在のリリースでは、スクリプト ポインターのセマンティクスやスタンドアロンの C++ 概念構文は提供されていません。可変個引数マクロの `__VA_OPT__`、参照キャプチャ、参照戻り、およびランタイム リフレクションは、VeroScript 独自の型と有効期間のルールに従うパブリック機能です。グラフィカル ユーザー インターフェイスはコア ランタイムの外部にあります。
+VeroScript は、独自の実行時の境界を意図的に維持します。現在のリリースでは、スクリプト ポインターのセマンティクスは提供されていません。後置 `requires (...)` 節、`concept` 宣言、`template<Concept T>` 略記（ドキュメント化された v1 スコープ内）、可変個引数マクロの `__VA_OPT__`、参照キャプチャ、参照戻り、およびランタイム リフレクションは、VeroScript 独自の型と有効期間のルールに従うパブリック機能です。グラフィカル ユーザー インターフェイスはコア ランタイムの外部にあります。
 
 [ドキュメント ホーム](../../../../../Resources/Docs/User/ja-JP/index.md) から始めます。構文とセマンティクスについては [言語の基本](language-basics/index.md)、ライブラリ API については [標準ライブラリ リファレンス](standard-library/index.md)、コマンド ライン、デバッグ、AOT、ホスト統合、WebAssembly/WASM、および Interop SDK については [ツールチェーン](../../../../../Resources/Docs/User/ja-JP/toolchain/index.md) を参照してください。
 
@@ -129,4 +129,4 @@ VeroScript は、独自の実行時の境界を意図的に維持します。現
 
 [ユーザー文書](index.md) · [VeroScript](../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../en-US/introduction.md) · [fr-FR](../fr-FR/introduction.md) · [ja-JP](introduction.md) · [ko-KR](../ko-KR/introduction.md) · [zh-CN](../zh-CN/introduction.md) · [zh-TW](../zh-TW/introduction.md)
+言語: [en-US](../en-US/introduction.md) · [de-DE](../de-DE/introduction.md) · [es-ES](../es-ES/introduction.md) · [fr-FR](../fr-FR/introduction.md) · [it-IT](../it-IT/introduction.md) · [ja-JP](introduction.md) · [ko-KR](../ko-KR/introduction.md) · [pt-BR](../pt-BR/introduction.md) · [ru-RU](../ru-RU/introduction.md) · [zh-CN](../zh-CN/introduction.md) · [zh-TW](../zh-TW/introduction.md)

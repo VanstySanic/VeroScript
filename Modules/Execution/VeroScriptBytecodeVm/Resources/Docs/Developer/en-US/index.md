@@ -8,7 +8,7 @@ Each active context has an instance; synchronous reentry uses its active instanc
 
 The dynamic entry is `veroscript_vm_query`. Validate product `CoreVersion`, descriptor size, `BuildVmModuleAbi()`, ID/version and capabilities before factory use. Product encoding is major:8/minor:8/patch:16; it is distinct from the C ABI version encoding. Generated implementation identity tracks module sources. Public-header/compiler/STL/CRT/platform/layout matching is required even when product version strings match.
 
-`VS_VEROSCRIPT_VM_VERSION` is the numeric `major.minor.patch` CMake cache setting for the independent VM product; its default is `0.6.1`. It supplies the generated `VEROSCRIPT_VM_VERSION`, factory/module version descriptors and installed CMake package version. Full packagers pass the registered `Vm` business version and reject a stale cache or mismatched artifact. Keep this product version separate from `CoreVersion`, service ABI and implementation/header fingerprints; changing the version does not make incompatible binaries usable.
+`VS_VEROSCRIPT_VM_VERSION` is the numeric `major.minor.patch` CMake cache setting for the independent VM product; its default is `0.7.1`. It supplies the generated `VEROSCRIPT_VM_VERSION`, factory/module version descriptors and installed CMake package version. Full packagers pass the registered `Vm` business version and reject a stale cache or mismatched artifact. Keep this product version separate from `CoreVersion`, service ABI and implementation/header fingerprints; changing the version does not make incompatible binaries usable.
 
 The standalone CMake project consumes an installed `VeroScriptExecutionContract`; root integration also supplies the actual Core for tests. `VeroScriptVmBackendStaticTests` and optional `VeroScriptVmBackendDynamicTests` exercise both forms. `Resources/Tests/Contract.cpp` and `Package.py` cover contract/package consumption. Changes require checking capabilities, fallback-before-entry, reentry, governance, cleanup/reset, owner lifetimes and installed consumers. iOS/Web build static assembly; desktop results do not establish device/platform validation.
 
@@ -20,4 +20,4 @@ The standalone CMake project consumes an installed `VeroScriptExecutionContract`
 
 [Developer](../../../../../../../Resources/Docs/Developer/en-US/index.md)
 
-[en-US](index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

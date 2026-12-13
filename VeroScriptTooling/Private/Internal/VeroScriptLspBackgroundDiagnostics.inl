@@ -7,7 +7,7 @@
 			struct FBackgroundDiagnosticJob
 			{
 				std::string Uri, Path, Project;
-				std::uint64_t ProjectRevision = 0, Configuration = 0, Version = 0;
+				std::uint64_t ProjectRevision = 0, Configuration = 0, Version = 0, DocumentGeneration = 0;
 				std::shared_ptr<const std::atomic<std::uint64_t>> DocumentRevision;
 				std::shared_ptr<const FSemanticWorkspaceSnapshot> Snapshot;
 				std::chrono::milliseconds Budget;
@@ -65,6 +65,10 @@
 				if (!Version) Version = std::make_shared<std::atomic<std::uint64_t>>(0);
 				Job->DocumentRevision = Version;
 				Job->Version = Version->load();
+				if (const auto Gen = DocumentOpenGenerations.find(Job->Uri); Gen != DocumentOpenGenerations.end())
+				{
+					Job->DocumentGeneration = Gen->second;
+				}
 				Job->Budget = BackgroundDiagnosticTimeout;
 				const auto Revision = SemanticRevision.load();
 				if (!BackgroundDiagnosticSnapshot || BackgroundSnapshotRevision != Revision ||
@@ -208,8 +212,11 @@
 				if (!CanPublishDocumentDiagnostics(Job.Path) || DocumentUri(Job.Path) != Job.Uri ||
 				    !CurrentWorkspace().HasDocument(Job.Path)) return;
 
+				const auto GenIt = DocumentOpenGenerations.find(Job.Uri);
+				const bool bGenerationMismatch = Job.DocumentGeneration != 0 &&
+				    (GenIt == DocumentOpenGenerations.end() || GenIt->second != Job.DocumentGeneration);
 				if (Job.Cancelled.load(std::memory_order_relaxed) || Job.Configuration != SemanticConfiguration.load() ||
-				    Job.Version != Job.DocumentRevision->load() || Job.bProcessorInputsChanged ||
+				    Job.Version != Job.DocumentRevision->load() || bGenerationMismatch || Job.bProcessorInputsChanged ||
 				    (Job.Result && (!BackgroundDiagnosticFilesCurrent(Job.FileStamps,
 				        Job.Snapshot ? Job.Snapshot->Workspace.GetOptions().ModuleEnvironment.get() : nullptr) ||
 				        !PhysicalDraftsCurrent(Job.Snapshot->ImportDrafts, Job.Result->LoadedModulePaths, Job.Result->Diagnostics))))

@@ -1,0 +1,9 @@
+{
+  "python_tools.missing_annotation": "für {0} ist eine Typannotation erforderlich",
+  "python_tools.unsupported_type": "nicht unterstützte Python-Typannotation: {0}",
+  "python_tools.unsupported_parameter": "nicht unterstützte Python-Parameterform: {0}",
+  "python_tools.unsupported_decorator": "nicht unterstützter Python-Dekorator: {0}",
+  "python_tools.unsupported_inheritance": "nicht unterstützte Python-Vererbung: {0}",
+  "python_tools.enum_value_required": "Enum-Mitglied {0} muss einen statisch auswertbaren Ganzzahlwert besitzen",
+  "python_tools.catalog_validation_failed": "Validierung des generierten Bindungskatalogs fehlgeschlagen: {0}"
+}

@@ -18,7 +18,7 @@
 namespace VeroScript::Gui::CefExt
 {
 	inline constexpr const char* PackageName = "vs-gui-cef";
-	inline constexpr const char* ModuleVersion = "0.6.1";
+	inline constexpr const char* ModuleVersion = "0.7.1";
 	inline constexpr const char* WidgetName = "CefView";
 
 	struct FCefViewOptions

@@ -105,4 +105,4 @@ request 的 `set_redirect_limit(int64)` 显式设置重定向次数；零表示�
 
 [Http](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-[en-US](../../en-US/Reference/client-policy.md) · [fr-FR](../../fr-FR/Reference/client-policy.md) · [ja-JP](../../ja-JP/Reference/client-policy.md) · [ko-KR](../../ko-KR/Reference/client-policy.md) · [zh-CN](client-policy.md) · [zh-TW](../../zh-TW/Reference/client-policy.md)
+[en-US](../../en-US/Reference/client-policy.md) · [de-DE](../../de-DE/Reference/client-policy.md) · [es-ES](../../es-ES/Reference/client-policy.md) · [fr-FR](../../fr-FR/Reference/client-policy.md) · [it-IT](../../it-IT/Reference/client-policy.md) · [ja-JP](../../ja-JP/Reference/client-policy.md) · [ko-KR](../../ko-KR/Reference/client-policy.md) · [pt-BR](../../pt-BR/Reference/client-policy.md) · [ru-RU](../../ru-RU/Reference/client-policy.md) · [zh-CN](client-policy.md) · [zh-TW](../../zh-TW/Reference/client-policy.md)

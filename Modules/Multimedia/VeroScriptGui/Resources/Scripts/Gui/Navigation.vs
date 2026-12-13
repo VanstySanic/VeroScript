@@ -167,7 +167,7 @@ namespace VS::Gui
 				{
 					VsguiApplyFilter(GetSearchText());
 				}
-				else
+				else if (filterApplied)
 				{
 					VsguiClearFilter();
 				}
@@ -213,6 +213,10 @@ namespace VS::Gui
 		void OnSearchableChanged()
 		{
 			VsguiSyncSearchLayout();
+			if (!GetSearchable() && filterApplied)
+			{
+				VsguiClearFilter();
+			}
 		}
 	private:
 		void VsguiSyncSearchLayout()
@@ -245,7 +249,7 @@ namespace VS::Gui
 		void VsguiRefreshLabel()
 		{
 			string value = "";
-			if (!choices.VsguiTryGetItemText(choices.GetActualSelectedKey(), ref value))
+			if (!choices.VsguiTryGetItemText(choices.GetActualSelectedKey(), &value))
 			{
 				value = GetPlaceholder();
 			}
@@ -266,16 +270,13 @@ namespace VS::Gui
 		void VsguiApplyFilter(string query)
 		{
 			if (choices == nullptr) return;
+			filterApplied = true;
 			int64 matches = 0;
 			for (CollectionItem item : choices.GetItems())
 			{
 				bool matched = VS::Gui::__NativeWidget::ContainsTextIgnoreCase(item.GetText(), query);
-				Visibility wantVis = matched ? Visibility::Visible : Visibility::Collapsed;
-				if (item.GetVisibility() != wantVis)
-				{
-					item.SetVisibility(wantVis);
-				}
-				if (matched)
+				item.__GetNativeHandle().SetContentVisible(matched);
+				if (matched && item.GetVisibility() == Visibility::Visible)
 				{
 					matches++;
 				}
@@ -303,14 +304,15 @@ namespace VS::Gui
 		void VsguiClearFilter()
 		{
 			if (choices == nullptr) return;
+			filterApplied = false;
 			int64 matches = 0;
 			for (CollectionItem item : choices.GetItems())
 			{
-				if (item.GetVisibility() != Visibility::Visible)
+				item.__GetNativeHandle().SetContentVisible(true);
+				if (item.GetVisibility() == Visibility::Visible)
 				{
-					item.SetVisibility(Visibility::Visible);
+					matches++;
 				}
-				matches++;
 			}
 			visibleMatchCount = matches;
 			if (emptyLabel != nullptr)
@@ -401,6 +403,7 @@ namespace VS::Gui
 		Text emptyLabel;
 		Popup popup;
 		int64 visibleMatchCount = 0;
+		bool filterApplied = false;
 	};
 
 	@ GuiWidget(Mark = "tab") export class TabItem : public VS::Gui::Widget
@@ -805,7 +808,7 @@ namespace VS::Gui
 			if (ch == "9") return 9;
 			return -1;
 		}
-		bool ParseFixedDigits(string text, int64 start, int64 count, ref int outVal)
+		bool ParseFixedDigits(string text, int64 start, int64 count, int& outVal)
 		{
 			if (start < 0 || count <= 0 || start + count > len(text)) return false;
 			int acc = 0;
@@ -846,15 +849,15 @@ namespace VS::Gui
 			string digits = "0123456789ABCDEF";
 			return VS::Gui::__NativeWidget::CharAt(digits, clamped / 16) + VS::Gui::__NativeWidget::CharAt(digits, clamped % 16);
 		}
-		bool ParseIsoDate(string text, ref int year, ref int month, ref int day)
+		bool ParseIsoDate(string text, int& year, int& month, int& day)
 		{
 			if (len(text) != 10 || VS::Gui::__NativeWidget::CharAt(text, 4) != "-" || VS::Gui::__NativeWidget::CharAt(text, 7) != "-") return false;
 			int y = 0;
 			int m = 0;
 			int d = 0;
-			if (!VS::Gui::Internal::ParseFixedDigits(text, 0, 4, ref y)) return false;
-			if (!VS::Gui::Internal::ParseFixedDigits(text, 5, 2, ref m)) return false;
-			if (!VS::Gui::Internal::ParseFixedDigits(text, 8, 2, ref d)) return false;
+			if (!VS::Gui::Internal::ParseFixedDigits(text, 0, 4, &y)) return false;
+			if (!VS::Gui::Internal::ParseFixedDigits(text, 5, 2, &m)) return false;
+			if (!VS::Gui::Internal::ParseFixedDigits(text, 8, 2, &d)) return false;
 			if (y < 1 || y > 9999 || m < 1 || m > 12) return false;
 			int maxDay = VS::Gui::Internal::DaysInMonth(y, m);
 			if (d < 1 || d > maxDay) return false;
@@ -863,21 +866,21 @@ namespace VS::Gui
 			day = d;
 			return true;
 		}
-		bool ParseIsoTime(string text, ref int hour, ref int minute, ref int second)
+		bool ParseIsoTime(string text, int& hour, int& minute, int& second)
 		{
 			int h = 0;
 			int m = 0;
 			int s = 0;
 			if (len(text) == 5 && VS::Gui::__NativeWidget::CharAt(text, 2) == ":")
 			{
-				if (!VS::Gui::Internal::ParseFixedDigits(text, 0, 2, ref h)) return false;
-				if (!VS::Gui::Internal::ParseFixedDigits(text, 3, 2, ref m)) return false;
+				if (!VS::Gui::Internal::ParseFixedDigits(text, 0, 2, &h)) return false;
+				if (!VS::Gui::Internal::ParseFixedDigits(text, 3, 2, &m)) return false;
 			}
 			else if (len(text) == 8 && VS::Gui::__NativeWidget::CharAt(text, 2) == ":" && VS::Gui::__NativeWidget::CharAt(text, 5) == ":")
 			{
-				if (!VS::Gui::Internal::ParseFixedDigits(text, 0, 2, ref h)) return false;
-				if (!VS::Gui::Internal::ParseFixedDigits(text, 3, 2, ref m)) return false;
-				if (!VS::Gui::Internal::ParseFixedDigits(text, 6, 2, ref s)) return false;
+				if (!VS::Gui::Internal::ParseFixedDigits(text, 0, 2, &h)) return false;
+				if (!VS::Gui::Internal::ParseFixedDigits(text, 3, 2, &m)) return false;
+				if (!VS::Gui::Internal::ParseFixedDigits(text, 6, 2, &s)) return false;
 			}
 			else
 			{
@@ -889,7 +892,7 @@ namespace VS::Gui
 			second = s;
 			return true;
 		}
-		bool ParseHexColorRgba(string text, ref double outR, ref double outG, ref double outB, ref double outA)
+		bool ParseHexColorRgba(string text, double& outR, double& outG, double& outB, double& outA)
 		{
 			if (len(text) != 7 && len(text) != 9) return false;
 			if (VS::Gui::__NativeWidget::CharAt(text, 0) != "#") return false;
@@ -999,7 +1002,7 @@ namespace VS::Gui
 			int y = 0;
 			int m = 0;
 			int d = 0;
-			if (!VS::Gui::Internal::ParseIsoDate(draftText, ref y, ref m, ref d))
+			if (!VS::Gui::Internal::ParseIsoDate(draftText, &y, &m, &d))
 			{
 				if (!IsValidBound()) SetValid(false);
 				if (!IsErrorTextBound()) SetErrorText("Invalid date: " + draftText);
@@ -1041,7 +1044,7 @@ namespace VS::Gui
 			int y = 0;
 			int m = 0;
 			int d = 0;
-			if (VS::Gui::Internal::ParseIsoDate(val, ref y, ref m, ref d))
+			if (VS::Gui::Internal::ParseIsoDate(val, &y, &m, &d))
 			{
 				if (y != yearValue || m != monthValue || d != dayValue)
 				{
@@ -1131,7 +1134,7 @@ namespace VS::Gui
 			int h = 0;
 			int m = 0;
 			int s = 0;
-			if (!VS::Gui::Internal::ParseIsoTime(draftText, ref h, ref m, ref s))
+			if (!VS::Gui::Internal::ParseIsoTime(draftText, &h, &m, &s))
 			{
 				if (!IsValidBound()) SetValid(false);
 				if (!IsErrorTextBound()) SetErrorText("Invalid time: " + draftText);
@@ -1239,7 +1242,7 @@ namespace VS::Gui
 			double g = previewG;
 			double b = previewB;
 			double a = previewA;
-			if (VS::Gui::Internal::ParseHexColorRgba(text, ref r, ref g, ref b, ref a))
+			if (VS::Gui::Internal::ParseHexColorRgba(text, &r, &g, &b, &a))
 			{
 				if (!GetShowAlpha()) a = 1.0;
 				previewR = r;
@@ -1270,7 +1273,7 @@ namespace VS::Gui
 			double g = 1.0;
 			double b = 1.0;
 			double a = 1.0;
-			if (!VS::Gui::Internal::ParseHexColorRgba(draftText, ref r, ref g, ref b, ref a))
+			if (!VS::Gui::Internal::ParseHexColorRgba(draftText, &r, &g, &b, &a))
 			{
 				if (!IsValidBound()) SetValid(false);
 				if (!IsErrorTextBound()) SetErrorText("Invalid color: " + draftText);
@@ -1603,7 +1606,7 @@ namespace VS::Gui
 			parts.push(cur);
 			return parts;
 		}
-		bool TryParseDockDouble(string text, ref double outVal)
+		bool TryParseDockDouble(string text, double& outVal)
 		{
 			int64 n = len(text);
 			int64 i = 0;
@@ -1842,7 +1845,7 @@ namespace VS::Gui
 					double a = 0.0;
 					double b = 0.0;
 					double c = 0.0;
-					if (!VS::Gui::Internal::TryParseDockDouble(nums[0], ref a) || !VS::Gui::Internal::TryParseDockDouble(nums[1], ref b) || !VS::Gui::Internal::TryParseDockDouble(nums[2], ref c)) return false;
+					if (!VS::Gui::Internal::TryParseDockDouble(nums[0], &a) || !VS::Gui::Internal::TryParseDockDouble(nums[1], &b) || !VS::Gui::Internal::TryParseDockDouble(nums[2], &c)) return false;
 					nextLeft = min(0.9, max(0.1, a));
 					nextRight = min(0.9, max(0.1, b));
 					nextBottom = min(0.9, max(0.1, c));

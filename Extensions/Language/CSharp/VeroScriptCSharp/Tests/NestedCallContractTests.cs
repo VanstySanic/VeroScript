@@ -6,15 +6,15 @@ using VeroScript;
 internal static class NestedCallContractTests
 {
 	private const string Source = """
-		int ReturnZero(ref int value){value=91;return 0;}
-		int ExitZero(ref int value){value=91;exit(0);return 0;}
-		int ExitThirteen(ref int value){value=91;exit(13);return 0;}
-		int FailNested(ref int value){value=91;assert(value==0);return 0;}
+		int ReturnZero(int& value){value=91;return 0;}
+		int ExitZero(int& value){value=91;exit(0);return 0;}
+		int ExitThirteen(int& value){value=91;exit(13);return 0;}
+		int FailNested(int& value){value=91;assert(value==0);return 0;}
 		int MustNotRun(){exit(99);return 0;}
-		int HostReturn(){function(ref int)->int f=ReturnZero;return host_completion(f);}
-		int HostExitZero(){function(ref int)->int f=ExitZero;return host_completion(f);}
-		int HostExitThirteen(){function(ref int)->int f=ExitThirteen;return host_completion(f);}
-		int HostFail(){function(ref int)->int f=FailNested;return host_completion(f);}
+		int HostReturn(){function(int&)->int f=ReturnZero;return host_completion(f);}
+		int HostExitZero(){function(int&)->int f=ExitZero;return host_completion(f);}
+		int HostExitThirteen(){function(int&)->int f=ExitThirteen;return host_completion(f);}
+		int HostFail(){function(int&)->int f=FailNested;return host_completion(f);}
 		int Reuse(){return 42;}
 		""";
 

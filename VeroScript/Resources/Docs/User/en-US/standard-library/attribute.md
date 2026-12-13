@@ -26,9 +26,9 @@ void main()
 
 `set(value)`, `bind(fn()->T)`, `bind_optional(fn()->optional<T>)` and `reset()` replace the complete configuration. `is_set()` and `is_bound()` inspect configuration without evaluating the getter.
 
-`try_get(ref output)` reads once into an existing variable and returns whether a value was available. An unset attribute or empty optional reader leaves `output` unchanged; getter exceptions propagate. Use this overload to write into an existing variable; the optional-returning `try_get()` remains available.
+`try_get(output)` (parameter `T& output`) reads once into an existing variable and returns whether a value was available. An unset attribute or empty optional reader leaves `output` unchanged; getter exceptions propagate. Use this overload to write into an existing variable; the optional-returning `try_get()` remains available.
 
-`has_same_configuration(ref other)` compares configuration identity without evaluating either getter. Copies initially share that identity; replacing either configuration makes them different even when the values compare equal. Bound results may change without changing configuration, so this comparison cannot justify skipping dynamic getters.
+`has_same_configuration(other)` (parameter `const std::attribute<T>& other`) compares configuration identity without evaluating either getter. Copies initially share that identity; replacing either configuration makes them different even when the values compare equal. Bound results may change without changing configuration, so this comparison cannot justify skipping dynamic getters.
 
 `std::make_attribute_by_name<T>(target, "read")` binds a strong zero-argument getter. `T` is explicit; the receiver type is inferred or supplied as the second type argument. The name is case-sensitive, resolved at creation, and invocation keeps the ordinary access and virtual-call rules.
 
@@ -38,7 +38,7 @@ void main()
 
 Standalone AOT: C++ supports fixed values, getters and weak targets; C# and Python support fixed values, named getters and literal strong method names. Python source lambdas and C#/Python weak bindings retain their existing unsupported boundary. Dynamic names, host-name bindings and ambiguous generic selections require the runtime and are rejected at export. VM, Mixed and JIT share the core implementation.
 
-The C++ and C# source exporters support `try_get()` and `try_get(ref output)`. Python supports `try_get()` but rejects writable `ref` output. All three exporters support the read-only `has_same_configuration(ref other)` comparison; this special lowering does not add general writable reference support to Python.
+The C++ and C# source exporters support `try_get()` and `try_get(output)`. Python supports `try_get()` but rejects writable reference output. All three exporters support the read-only `has_same_configuration(other)` comparison; this special lowering does not add general writable reference support to Python.
 
 [`attribute_demo.vs`](../../../../Scripts/examples/attribute_demo.vs) · [`attribute_functions.vs`](../../../../Scripts/examples/attribute_functions.vs) · [`attribute_methods.vs`](../../../../Scripts/examples/attribute_methods.vs) · [`attribute_weak.vs`](../../../../Scripts/examples/attribute_weak.vs)
 
@@ -52,4 +52,4 @@ For several library packages, first build one `shared-stdlib.vslib` from `export
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](attribute.md) · [fr-FR](../../fr-FR/standard-library/attribute.md) · [ja-JP](../../ja-JP/standard-library/attribute.md) · [ko-KR](../../ko-KR/standard-library/attribute.md) · [zh-CN](../../zh-CN/standard-library/attribute.md) · [zh-TW](../../zh-TW/standard-library/attribute.md)
+Language: [en-US](attribute.md) · [de-DE](../../de-DE/standard-library/attribute.md) · [es-ES](../../es-ES/standard-library/attribute.md) · [fr-FR](../../fr-FR/standard-library/attribute.md) · [it-IT](../../it-IT/standard-library/attribute.md) · [ja-JP](../../ja-JP/standard-library/attribute.md) · [ko-KR](../../ko-KR/standard-library/attribute.md) · [pt-BR](../../pt-BR/standard-library/attribute.md) · [ru-RU](../../ru-RU/standard-library/attribute.md) · [zh-CN](../../zh-CN/standard-library/attribute.md) · [zh-TW](../../zh-TW/standard-library/attribute.md)

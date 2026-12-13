@@ -9,7 +9,7 @@
 #include <string>
 
 #ifndef VEROSCRIPT_WEBVIEW_BACKEND_MODULE_VERSION
-#define VEROSCRIPT_WEBVIEW_BACKEND_MODULE_VERSION "0.6.1"
+#define VEROSCRIPT_WEBVIEW_BACKEND_MODULE_VERSION "0.7.1"
 #endif
 
 namespace VeroScript::WebView::Backend

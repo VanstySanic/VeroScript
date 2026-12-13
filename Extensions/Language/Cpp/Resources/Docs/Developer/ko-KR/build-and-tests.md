@@ -92,4 +92,4 @@ ctest --test-dir build/cpp-host -C Release -R '^VeroScriptCppHostInstalledTests$
 
 [개발자 문서](index.md) · [VeroScript](../../../../../../../Resources/Docs/Developer/ko-KR/index.md)
 
-언어: [en-US](../en-US/build-and-tests.md) · [fr-FR](../fr-FR/build-and-tests.md) · [ja-JP](../ja-JP/build-and-tests.md) · [ko-KR](build-and-tests.md) · [zh-CN](../zh-CN/build-and-tests.md) · [zh-TW](../zh-TW/build-and-tests.md)
+언어: [en-US](../en-US/build-and-tests.md) · [de-DE](../de-DE/build-and-tests.md) · [es-ES](../es-ES/build-and-tests.md) · [fr-FR](../fr-FR/build-and-tests.md) · [it-IT](../it-IT/build-and-tests.md) · [ja-JP](../ja-JP/build-and-tests.md) · [ko-KR](build-and-tests.md) · [pt-BR](../pt-BR/build-and-tests.md) · [ru-RU](../ru-RU/build-and-tests.md) · [zh-CN](../zh-CN/build-and-tests.md) · [zh-TW](../zh-TW/build-and-tests.md)

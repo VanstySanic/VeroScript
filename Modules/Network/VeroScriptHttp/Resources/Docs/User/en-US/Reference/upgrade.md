@@ -22,4 +22,4 @@ VS::WebSocket::operation accepting = VS::WebSocket::accept_upgrade(source, optio
 
 [Http](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/en-US/index.md)
 
-[en-US](upgrade.md) · [fr-FR](../../fr-FR/Reference/upgrade.md) · [ja-JP](../../ja-JP/Reference/upgrade.md) · [ko-KR](../../ko-KR/Reference/upgrade.md) · [zh-CN](../../zh-CN/Reference/upgrade.md) · [zh-TW](../../zh-TW/Reference/upgrade.md)
+[en-US](upgrade.md) · [de-DE](../../de-DE/Reference/upgrade.md) · [es-ES](../../es-ES/Reference/upgrade.md) · [fr-FR](../../fr-FR/Reference/upgrade.md) · [it-IT](../../it-IT/Reference/upgrade.md) · [ja-JP](../../ja-JP/Reference/upgrade.md) · [ko-KR](../../ko-KR/Reference/upgrade.md) · [pt-BR](../../pt-BR/Reference/upgrade.md) · [ru-RU](../../ru-RU/Reference/upgrade.md) · [zh-CN](../../zh-CN/Reference/upgrade.md) · [zh-TW](../../zh-TW/Reference/upgrade.md)

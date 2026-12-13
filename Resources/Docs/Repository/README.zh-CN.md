@@ -2,7 +2,7 @@
 
 <!-- locale-navigation -->
 
-[English](../../../README.md) · [Français](README.fr-FR.md) · [日本語](README.ja-JP.md) · [한국어](README.ko-KR.md) · **简体中文** · [繁體中文](README.zh-TW.md)
+[English](../../../README.md) · [Deutsch](README.de-DE.md) · [Español](README.es-ES.md) · [Français](README.fr-FR.md) · [Italiano](README.it-IT.md) · [日本語](README.ja-JP.md) · [한국어](README.ko-KR.md) · [Português](README.pt-BR.md) · [Русский](README.ru-RU.md) · **简体中文** · [繁體中文](README.zh-TW.md)
 
 VeroScript 是一门跨平台、可嵌入的脚本语言，提供编译器、标准库、独立字节码虚拟机、可选的原生 JIT 及命令行工具。宿主可以使用 C++ 嵌入 API、C11 进程 ABI、Python、C# 与桌面 Java SDK、桌面及移动端多语言集成，以及 WebAssembly SDK。
 
@@ -16,7 +16,7 @@ VeroScript 仍处于早期开发阶段，新版本可能引入向后不兼容的
 
 1. 查看 [Runtime 下载](https://github.com/VanstySanic/VeroScript/releases)，按操作系统和 CPU 架构选择发行包。如无匹配的包，参阅[源码构建指南](../../../VeroScriptInstaller/Resources/Docs/Developer/zh-CN/build-and-bundle.md)。
 2. [安装或解压 Runtime](../../../VeroScriptInstaller/Resources/Docs/User/zh-CN/index.md)，并让终端可以通过 `PATH` 找到 `veroscript`。
-3. [运行第一个脚本](../Tutorials/zh-CN/getting-started/01-first-script.md)，在终端中查看 `hello, VeroScript`。
+3. [运行第一个脚本](../Tutorials/zh-CN/getting-started/01-first-script.md)，在终端中查看 `Hello, World!`。
 
 ## 平台
 
@@ -31,7 +31,7 @@ VeroScript 仍处于早期开发阶段，新版本可能引入向后不兼容的
 
 ## 文档
 
-[综合总览](../Overview/zh-CN/index.md) · [用户文档](../User/zh-CN/index.md) · [教程](../Tutorials/zh-CN/index.md) · [示例](../../../VeroScript/Resources/Scripts/examples/README.md) · [开发文档](../Developer/zh-CN/index.md) · [文档索引](../README.md) · [发行说明](../Releases/zh-CN/index.md) · [VeroScript 0.6.1](../Releases/zh-CN/0.6.1.md)
+[综合总览](../Overview/zh-CN/index.md) · [用户文档](../User/zh-CN/index.md) · [教程](../Tutorials/zh-CN/index.md) · [示例](../../../VeroScript/Resources/Scripts/examples/README.md) · [开发文档](../Developer/zh-CN/index.md) · [文档索引](../README.md) · [发行说明](../Releases/zh-CN/index.md) · [VeroScript 0.7.1](../Releases/zh-CN/0.7.1.md)
 
 ## 仓库
 

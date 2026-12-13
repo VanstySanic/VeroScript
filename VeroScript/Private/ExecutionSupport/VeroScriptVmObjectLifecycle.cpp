@@ -1126,6 +1126,33 @@ namespace VeroScript
 			return VmDetail::DrainScriptKeyValues(*Map.ObjectEntries,
 			    [&](auto& Values) { return ReleaseValueList(Values, Location); });
 		}
+		if (Map.StructEntries)
+		{
+			bool bOk = true;
+			while (Map.StructEntries && !Map.StructEntries->empty())
+			{
+				std::vector<FValue> Detached;
+				Detached.reserve(Map.StructEntries->size());
+				for (auto& Bucket : Map.StructEntries->Buckets)
+				{
+					for (auto& Entry : Bucket.second)
+					{
+						if (Entry && Entry->ValueCell)
+						{
+							Detached.push_back(std::move(Entry->ValueCell->Value));
+							Entry->ValueCell.reset();
+						}
+					}
+				}
+				Map.StructEntries->Buckets.clear();
+				Map.StructEntries->Count = 0;
+				if (!ReleaseValueList(Detached, Location))
+				{
+					bOk = false;
+				}
+			}
+			return bOk;
+		}
 		const bool bHadPendingError = bHasError;
 		FScriptError PendingError = Error;
 		bHasError = false;
@@ -1166,6 +1193,31 @@ namespace VeroScript
 		{
 			return VmDetail::DrainScriptKeyValues(*Map.ObjectEntries,
 			    [&](auto& Values) { return ReleaseValueList(Values, Location); }, &Map.ObjectKeyOrder);
+		}
+		if (Map.StructEntries)
+		{
+			bool bOk = true;
+			while (Map.StructEntries && !Map.StructEntries->empty())
+			{
+				std::vector<FValue> Detached;
+				Detached.reserve(Map.StructEntries->Order.size());
+				for (auto& Entry : Map.StructEntries->Order)
+				{
+					if (Entry && Entry->ValueCell)
+					{
+						Detached.push_back(std::move(Entry->ValueCell->Value));
+						Entry->ValueCell.reset();
+					}
+				}
+				Map.StructEntries->Order.clear();
+				Map.StructEntries->Buckets.clear();
+				Map.StructEntries->Count = 0;
+				if (!ReleaseValueList(Detached, Location))
+				{
+					bOk = false;
+				}
+			}
+			return bOk;
 		}
 		// Clear the public order view before a value destructor can reenter the map.
 		// Entry storage is detached in batches below, so both views stay consistent.
@@ -1467,6 +1519,18 @@ namespace VeroScript
 						EnqueueCollect(Entry);
 					}
 				}
+				if ((*MapHandle)->StructEntries)
+				{
+					for (const auto& Bucket : (*MapHandle)->StructEntries->Buckets)
+					{
+						for (const auto& Entry : Bucket.second)
+						{
+							if (!Entry) continue;
+							if (Entry->Key) EnqueueObject(Entry->Key);
+							if (Entry->ValueCell) EnqueueCollect(Entry->ValueCell->Value);
+						}
+					}
+				}
 				return;
 			}
 			if (const auto* OrderedMap = std::get_if<FOrderedMapHandle>(&Value))
@@ -1515,15 +1579,37 @@ namespace VeroScript
 						EnqueueCollect(Entry);
 					}
 				}
+				if ((*OrderedMap)->StructEntries)
+				{
+					for (const auto& Entry : (*OrderedMap)->StructEntries->Order)
+					{
+						if (!Entry) continue;
+						if (Entry->Key) EnqueueObject(Entry->Key);
+						if (Entry->ValueCell) EnqueueCollect(Entry->ValueCell->Value);
+					}
+				}
 				return;
 			}
 			if (const auto* Set = std::get_if<FSetHandle>(&Value))
 			{
 				if (VmDetail::SetOwnsScriptKeys(*Set) && CollectVisited.insert(Set->get()).second)
 				{
-					for (const auto& Key : *(*Set)->ObjectElements)
+					if ((*Set)->ObjectElements)
 					{
-						EnqueueObject(Key);
+						for (const auto& Key : *(*Set)->ObjectElements)
+						{
+							EnqueueObject(Key);
+						}
+					}
+					if ((*Set)->StructElements)
+					{
+						for (const auto& Bucket : (*Set)->StructElements->Buckets)
+						{
+							for (const auto& Key : Bucket.second)
+							{
+								if (Key) EnqueueObject(Key);
+							}
+						}
 					}
 				}
 				return;
@@ -1712,6 +1798,56 @@ namespace VeroScript
 					EnqueueVisit(*Stored);
 					Pending.push_back({EDetachAction::ReleaseTemporary, &*Stored});
 				}
+			};
+			const auto EnqueueDetachedChildren = [&](std::vector<FValue>& Children)
+			{
+				if (Children.empty()) return;
+				for (auto Child = Children.rbegin(); Child != Children.rend(); ++Child)
+				{
+					StoreTemporary(std::move(*Child));
+				}
+				auto Stored = Temporaries->Values.rbegin();
+				for (std::size_t Index = 0; Index < Children.size(); ++Index, ++Stored)
+				{
+					EnqueueVisit(*Stored);
+					Pending.push_back({EDetachAction::ReleaseTemporary, &*Stored});
+				}
+			};
+			const auto EnqueueStructMapEntries = [&](auto& Entries)
+			{
+				if (!Entries || Entries->empty()) return;
+				std::vector<FValue> Children;
+				Children.reserve(Entries->size() * 2);
+				for (auto& Bucket : Entries->Buckets)
+				{
+					for (auto& Entry : Bucket.second)
+					{
+						if (!Entry) continue;
+						if (Entry->Key) Children.emplace_back(std::move(Entry->Key));
+						if (Entry->ValueCell)
+						{
+							Children.push_back(std::move(Entry->ValueCell->Value));
+							Entry->ValueCell.reset();
+						}
+					}
+				}
+				Entries->clear();
+				EnqueueDetachedChildren(Children);
+			};
+			const auto EnqueueStructSetElements = [&](auto& Elements)
+			{
+				if (!Elements || Elements->empty()) return;
+				std::vector<FValue> Children;
+				Children.reserve(Elements->size());
+				for (auto& Bucket : Elements->Buckets)
+				{
+					for (auto& Key : Bucket.second)
+					{
+						if (Key) Children.emplace_back(std::move(Key));
+					}
+				}
+				Elements->clear();
+				EnqueueDetachedChildren(Children);
 			};
 			const auto EnqueueEntries = [&](auto& Map)
 			{
@@ -1926,6 +2062,7 @@ namespace VeroScript
 				{
 					if (!*Map || !Visited.insert(Map->get()).second || IsKept(Map->get())) return true;
 					EnqueueScriptKeys((*Map)->ObjectEntries);
+					EnqueueStructMapEntries((*Map)->StructEntries);
 					EnqueueEntries(**Map);
 					Pending.push_back({EDetachAction::ClearMap, &Value});
 					return true;
@@ -1935,6 +2072,7 @@ namespace VeroScript
 					if (!*Map || !Visited.insert(Map->get()).second || IsKept(Map->get())) return true;
 					(*Map)->ObjectKeyOrder.clear();
 					EnqueueScriptKeys((*Map)->ObjectEntries);
+					EnqueueStructMapEntries((*Map)->StructEntries);
 					EnqueueEntries(**Map);
 					Pending.push_back({EDetachAction::ClearOrderedMap, &Value});
 					return true;
@@ -1944,6 +2082,7 @@ namespace VeroScript
 					if (VmDetail::SetOwnsScriptKeys(*Set) && Visited.insert(Set->get()).second && !IsKept(Set->get()))
 					{
 						EnqueueScriptKeys((*Set)->ObjectElements);
+						EnqueueStructSetElements((*Set)->StructElements);
 					}
 					return true;
 				}

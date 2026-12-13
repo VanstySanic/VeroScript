@@ -29,7 +29,19 @@ namespace VeroScript
 		std::uint8_t ParamCount = 0;
 		std::vector<FBytecodeCapture> Captures;
 		std::uint64_t LocalStaticSemanticIdentity = 0;
+		std::uint64_t BodyFingerprint = 0;
 		std::vector<FHotReloadLocalStaticSchema> LocalStatics;
+
+		static std::uint64_t ComputeBodyFingerprint(const FBytecodeFunction& Function)
+		{
+			std::uint64_t H = 14695981039346656037ull;
+			for (const std::uint8_t Byte : Function.Code)
+			{
+				H ^= static_cast<std::uint64_t>(Byte);
+				H *= 1099511628211ull;
+			}
+			return H;
+		}
 
 		FHotReloadFunctionSchema(const FBytecodeFunction& Function, const FBytecodeModule& Module)
 			: Name(Function.Name)
@@ -37,6 +49,7 @@ namespace VeroScript
 			, ParamCount(Function.ParamCount)
 			, Captures(Function.Captures)
 			, LocalStaticSemanticIdentity(Function.LocalStaticSemanticIdentity)
+			, BodyFingerprint(ComputeBodyFingerprint(Function))
 		{
 			for (const auto& Initializer : Function.LocalStaticInitializers)
 			{

@@ -110,4 +110,4 @@ Darwin 上 `Private/Internal/VeroScriptLspThread.h` 为协议与语义工作线�
 
 [开发文档](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/zh-CN/index.md)
 
-语言: [en-US](../en-US/architecture-and-protocols.md) · [fr-FR](../fr-FR/architecture-and-protocols.md) · [ja-JP](../ja-JP/architecture-and-protocols.md) · [ko-KR](../ko-KR/architecture-and-protocols.md) · [zh-CN](architecture-and-protocols.md) · [zh-TW](../zh-TW/architecture-and-protocols.md)
+语言: [en-US](../en-US/architecture-and-protocols.md) · [de-DE](../de-DE/architecture-and-protocols.md) · [es-ES](../es-ES/architecture-and-protocols.md) · [fr-FR](../fr-FR/architecture-and-protocols.md) · [it-IT](../it-IT/architecture-and-protocols.md) · [ja-JP](../ja-JP/architecture-and-protocols.md) · [ko-KR](../ko-KR/architecture-and-protocols.md) · [pt-BR](../pt-BR/architecture-and-protocols.md) · [ru-RU](../ru-RU/architecture-and-protocols.md) · [zh-CN](architecture-and-protocols.md) · [zh-TW](../zh-TW/architecture-and-protocols.md)

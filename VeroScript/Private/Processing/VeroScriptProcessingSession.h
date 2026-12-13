@@ -64,6 +64,11 @@ namespace VeroScript
 		std::size_t ReusedOutlinePrimitives = 0;
 		std::size_t ReusedProcessorPhases = 0;
 
+		// INC-06: nested sub-stage timings (microseconds)
+		std::uint64_t ParseSubStageDurationUs = 0;
+		std::uint64_t TypePrepSubStageDurationUs = 0;
+		std::uint64_t MetadataSubStageDurationUs = 0;
+
 	private:
 		std::vector<std::unique_ptr<ICompileProcessor>> Instances;
 		bool Active = false;

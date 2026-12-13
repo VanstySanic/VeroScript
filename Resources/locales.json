@@ -16,6 +16,34 @@
 			}
 		},
 		{
+			"tag": "de-DE",
+			"name": "Deutsch",
+			"documentation": {
+				"source": "Quellcode auf GitHub",
+				"developerTitle": "Entwicklerdokumentation",
+				"language": "Sprache",
+				"overview": "Gesamtübersicht und Lesepfade",
+				"standards": "Projektentwicklungs- und Beitragsstandards",
+				"userGuide": "Benutzerhandbuch",
+				"developerGuide": "Entwicklerhandbuch",
+				"releaseNotes": "Versionshinweise"
+			}
+		},
+		{
+			"tag": "es-ES",
+			"name": "Español",
+			"documentation": {
+				"source": "Código fuente en GitHub",
+				"developerTitle": "Documentación de desarrollo",
+				"language": "Idioma",
+				"overview": "Visión general integrada y rutas de lectura",
+				"standards": "Normas de desarrollo y contribución del proyecto",
+				"userGuide": "Guía de usuario",
+				"developerGuide": "Guía de desarrollo",
+				"releaseNotes": "Notas de la versión"
+			}
+		},
+		{
 			"tag": "fr-FR",
 			"name": "Français",
 			"documentation": {
@@ -27,6 +55,20 @@
 				"userGuide": "Guide utilisateur",
 				"developerGuide": "Guide de développement",
 				"releaseNotes": "Notes de version"
+			}
+		},
+		{
+			"tag": "it-IT",
+			"name": "Italiano",
+			"documentation": {
+				"source": "Codice sorgente su GitHub",
+				"developerTitle": "Documentazione per sviluppatori",
+				"language": "Lingua",
+				"overview": "Panoramica integrata e percorsi di lettura",
+				"standards": "Standard di sviluppo e contribuzione del progetto",
+				"userGuide": "Guida utente",
+				"developerGuide": "Guida per gli sviluppatori",
+				"releaseNotes": "Note di rilascio"
 			}
 		},
 		{
@@ -55,6 +97,34 @@
 				"userGuide": "사용자 안내",
 				"developerGuide": "개발자 안내",
 				"releaseNotes": "릴리스 노트"
+			}
+		},
+		{
+			"tag": "pt-BR",
+			"name": "Português",
+			"documentation": {
+				"source": "Código-fonte no GitHub",
+				"developerTitle": "Documentação do desenvolvedor",
+				"language": "Idioma",
+				"overview": "Visão geral integrada e caminhos de leitura",
+				"standards": "Padrões de desenvolvimento e contribuição do projeto",
+				"userGuide": "Guia do usuário",
+				"developerGuide": "Guia do desenvolvedor",
+				"releaseNotes": "Notas de versão"
+			}
+		},
+		{
+			"tag": "ru-RU",
+			"name": "Русский",
+			"documentation": {
+				"source": "Исходный код на GitHub",
+				"developerTitle": "Документация разработчика",
+				"language": "Язык",
+				"overview": "Интегрированный обзор и маршруты чтения",
+				"standards": "Стандарты разработки и вклада в проект",
+				"userGuide": "Руководство пользователя",
+				"developerGuide": "Руководство разработчика",
+				"releaseNotes": "Примечания к выпускам"
 			}
 		},
 		{

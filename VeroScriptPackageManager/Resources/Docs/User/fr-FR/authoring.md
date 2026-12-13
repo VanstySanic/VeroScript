@@ -100,7 +100,7 @@ Les ID natifs utilisent lettres ASCII minuscules et chiffres, séparés par des 
 Les distributions JIT et les modules de base avec scripts fournissent des fichiers `.vspkg` installables à côté des archives portables ZIP/tar contenant un dossier de produit. Seule une archive avec `veroscript-package.json` à sa racine est installable. L’installation cible le projet courant par défaut ; `--path` accepte un chemin de projet relatif ou absolu et `--root` sélectionne un environnement Runtime/SDK. L’identifiant de backend JIT de `vs-asmjit` reste `asmjit`.
 
 ```text
-veroscript install ./vs-asmjit-0.6.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.7.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 
@@ -114,4 +114,4 @@ L’adaptateur GUI utilise le service hôte existant `veroscript.gui.tools`. Uti
 
 ---
 
-[VeroScript](../../../../../Resources/Docs/User/fr-FR/index.md) · [en-US](../en-US/authoring.md) · [fr-FR](authoring.md) · [ja-JP](../ja-JP/authoring.md) · [ko-KR](../ko-KR/authoring.md) · [zh-CN](../zh-CN/authoring.md) · [zh-TW](../zh-TW/authoring.md)
+[VeroScript](../../../../../Resources/Docs/User/fr-FR/index.md) · [en-US](../en-US/authoring.md) · [de-DE](../de-DE/authoring.md) · [es-ES](../es-ES/authoring.md) · [fr-FR](authoring.md) · [it-IT](../it-IT/authoring.md) · [ja-JP](../ja-JP/authoring.md) · [ko-KR](../ko-KR/authoring.md) · [pt-BR](../pt-BR/authoring.md) · [ru-RU](../ru-RU/authoring.md) · [zh-CN](../zh-CN/authoring.md) · [zh-TW](../zh-TW/authoring.md)

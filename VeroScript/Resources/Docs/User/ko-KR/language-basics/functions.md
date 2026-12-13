@@ -104,7 +104,7 @@ double abs_value(double value)
 
 ## 참조 매개변수
 
-참조 매개변수를 사용하면 함수가 호출자가 소유한 객체를 수정할 수 있습니다. 공개 예제에서는 `T&`을 선호합니다. `ref T`은 동등한 키워드 스타일 철자법입니다.
+참조 매개변수를 사용하면 후행 `&`(`T&`, `const T&`)로 함수가 호출자가 소유한 객체를 수정할 수 있습니다. 호출자는 보통 인수를 그대로 전달하면 컴파일러가 참조를 자동으로 바인딩하며, 오버로드 중의성을 해소하기 위해 `&value`를 명시적으로 쓸 수도 있습니다.
 
 ```VeroScript
 void increment(int& value)
@@ -115,11 +115,11 @@ void increment(int& value)
 int main()
 {
 	int value = 1;
-	increment(&value);
+	increment(value);
 }
 ```
 
-인수는 호출 사이트에서 일치하는 `&` 또는 `ref` 마커를 사용합니다. VeroScript에는 범용 스크립트 포인터 유형이 없으며 참조는 포인터 연산을 지원하지 않습니다.
+VeroScript에는 범용 스크립트 포인터 타입이 없으며 참조는 포인터 연산을 지원하지 않습니다. 2단계 `const`, 명시적 `&x` 중의성 해소 및 오버로드 순위는 [참조](references.md)를 참조하세요.
 
 ## 가변 매개변수
 
@@ -162,4 +162,4 @@ int main()
 
 [사용자 문서](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../../en-US/language-basics/functions.md) · [fr-FR](../../fr-FR/language-basics/functions.md) · [ja-JP](../../ja-JP/language-basics/functions.md) · [ko-KR](functions.md) · [zh-CN](../../zh-CN/language-basics/functions.md) · [zh-TW](../../zh-TW/language-basics/functions.md)
+언어: [en-US](../../en-US/language-basics/functions.md) · [de-DE](../../de-DE/language-basics/functions.md) · [es-ES](../../es-ES/language-basics/functions.md) · [fr-FR](../../fr-FR/language-basics/functions.md) · [it-IT](../../it-IT/language-basics/functions.md) · [ja-JP](../../ja-JP/language-basics/functions.md) · [ko-KR](functions.md) · [pt-BR](../../pt-BR/language-basics/functions.md) · [ru-RU](../../ru-RU/language-basics/functions.md) · [zh-CN](../../zh-CN/language-basics/functions.md) · [zh-TW](../../zh-TW/language-basics/functions.md)

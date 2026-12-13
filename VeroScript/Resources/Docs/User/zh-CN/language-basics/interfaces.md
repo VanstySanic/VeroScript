@@ -83,7 +83,7 @@ interface IDescribable
 };
 ```
 
-默认方法仍然属于接口契约的一部分；只有没有实现的纯虚方法会阻止具体类型实例化。
+默认方法仍然属于接口契约的一部分；只有没有实现的纯虚方法会阻止具体类型实例化。只要静态接收者类型实现或继承了该接口且存在唯一可执行的默认方法体，重写类型或外部调用方就可以通过 `IDescribable::describe()`（在实例方法内）或 `obj.IDescribable::describe()` 显式调用指定接口的默认实现。
 
 ## 接口继承
 
@@ -143,4 +143,4 @@ public:
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/language-basics/interfaces.md) · [fr-FR](../../fr-FR/language-basics/interfaces.md) · [ja-JP](../../ja-JP/language-basics/interfaces.md) · [ko-KR](../../ko-KR/language-basics/interfaces.md) · [zh-CN](interfaces.md) · [zh-TW](../../zh-TW/language-basics/interfaces.md)
+语言: [en-US](../../en-US/language-basics/interfaces.md) · [de-DE](../../de-DE/language-basics/interfaces.md) · [es-ES](../../es-ES/language-basics/interfaces.md) · [fr-FR](../../fr-FR/language-basics/interfaces.md) · [it-IT](../../it-IT/language-basics/interfaces.md) · [ja-JP](../../ja-JP/language-basics/interfaces.md) · [ko-KR](../../ko-KR/language-basics/interfaces.md) · [pt-BR](../../pt-BR/language-basics/interfaces.md) · [ru-RU](../../ru-RU/language-basics/interfaces.md) · [zh-CN](interfaces.md) · [zh-TW](../../zh-TW/language-basics/interfaces.md)

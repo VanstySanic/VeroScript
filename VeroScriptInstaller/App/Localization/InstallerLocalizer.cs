@@ -13,6 +13,8 @@ internal sealed class InstallerLocalizer
 {
 	private const string FallbackCulture = "en-US";
 	private static readonly Lazy<InstallerLocalizer> LazyInstance = new(() => new InstallerLocalizer());
+	private static readonly Lazy<IReadOnlyDictionary<string, string>> OfficialDisplayNames =
+		new(ReadOfficialDisplayNames);
 	private static string? _configuredExternalLocalizationRoot;
 	private readonly Dictionary<string, CultureCatalog> _resources = new(StringComparer.OrdinalIgnoreCase);
 
@@ -80,6 +82,11 @@ internal sealed class InstallerLocalizer
 
 	internal string GetCultureDisplayName(string culture)
 	{
+		if (OfficialDisplayNames.Value.TryGetValue(culture, out var officialName)
+			&& !string.IsNullOrWhiteSpace(officialName))
+		{
+			return officialName;
+		}
 		if (string.Equals(culture, FallbackCulture, StringComparison.OrdinalIgnoreCase))
 		{
 			return "English";
@@ -582,6 +589,24 @@ internal sealed class InstallerLocalizer
 
 	internal static IReadOnlyList<string> ReadOfficialCultures()
 	{
+		return ReadOfficialLocaleEntries().Select(entry => entry.Tag).ToArray();
+	}
+
+	private static IReadOnlyDictionary<string, string> ReadOfficialDisplayNames()
+	{
+		var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		foreach (var (tag, name) in ReadOfficialLocaleEntries())
+		{
+			if (!string.IsNullOrWhiteSpace(name))
+			{
+				names[tag] = name;
+			}
+		}
+		return names;
+	}
+
+	private static IReadOnlyList<(string Tag, string Name)> ReadOfficialLocaleEntries()
+	{
 		using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("VeroScriptInstaller.OfficialLocales.json")
 			?? throw new InvalidDataException("Missing official installer locale registry.");
 		using var document = JsonDocument.Parse(stream);
@@ -591,8 +616,10 @@ internal sealed class InstallerLocalizer
 			throw new InvalidDataException("Unsupported official installer locale registry.");
 		}
 		return registry.GetProperty("locales").EnumerateArray()
-			.Select(entry => entry.GetProperty("tag").GetString()
-				?? throw new InvalidDataException("Missing tag in the official locale registry."))
+			.Select(entry => (
+				entry.GetProperty("tag").GetString()
+					?? throw new InvalidDataException("Missing tag in the official locale registry."),
+				entry.TryGetProperty("name", out var nameProp) ? nameProp.GetString() ?? string.Empty : string.Empty))
 			.ToArray();
 	}
 

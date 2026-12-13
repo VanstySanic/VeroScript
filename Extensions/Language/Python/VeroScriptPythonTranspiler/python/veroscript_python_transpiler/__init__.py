@@ -205,6 +205,7 @@ class _Emitter:
 		self.string_length = self.internal_name("string_length")
 		self.uses_string_length = False
 		self.right_shifts: dict[tuple[str, str], str] = {}
+		self.left_shifts: dict[tuple[str, str], str] = {}
 		self.string_locals: set[str] = set()
 
 	def internal_name(self, stem: str) -> str:
@@ -286,6 +287,60 @@ class _Emitter:
 			self.line("}")
 			self.line()
 
+	def left_shift(self, left: ast.expr, right: ast.expr, left_value: str | None = None) -> str:
+		left_type = self.expression_type(left)
+		right_type = self.expression_type(right)
+		if left_type not in _INTEGER_TYPES and left_type != "bool":
+			raise _Unsupported(left, "left shift requires a known fixed-width integer value")
+		if right_type not in _INTEGER_TYPES and right_type != "bool":
+			raise _Unsupported(right, "left shift requires a known fixed-width integer count")
+
+		value_type = left_type if left_type in _WIDE_INTEGER_TYPES else (
+			"unsigned int" if left_type in _UNSIGNED_INTEGER_TYPES else "int"
+		)
+		count_type = "uint64" if right_type in _UNSIGNED_INTEGER_TYPES else "int64"
+		key = (value_type, count_type)
+		if key not in self.left_shifts:
+			self.left_shifts[key] = self.internal_name("lshift")
+		value = self.expression(left) if left_value is None else left_value
+		count = self.expression(right)
+		return f"{self.left_shifts[key]}(cast<{value_type}>({value}), cast<{count_type}>({count}))"
+
+	def emit_left_shift_helpers(self) -> None:
+		for (value_type, count_type), name in self.left_shifts.items():
+			width = 64 if value_type in _WIDE_INTEGER_TYPES else 32
+			self.line(f"{value_type} {name}({value_type} value, {count_type} count)")
+			self.line("{")
+			if count_type == "int64":
+				self.line('\tassert(count >= 0, "negative shift count");')
+			self.line(f"\tif (value == cast<{value_type}>(0))")
+			self.line("\t{")
+			self.line(f"\t\treturn cast<{value_type}>(0);")
+			self.line("\t}")
+			self.line(f'\tassert(count < cast<{count_type}>({width}), "left shift overflow");')
+			self.line(f"\t{value_type} shift = cast<{value_type}>(count);")
+			if value_type in _SIGNED_INTEGER_TYPES:
+				if width == 64:
+					max_val = "9223372036854775807i64"
+					min_val = "(-9223372036854775807i64 - 1i64)"
+				else:
+					max_val = "2147483647"
+					min_val = "(-2147483647 - 1)"
+				self.line(f"\tif (value > cast<{value_type}>(0))")
+				self.line("\t{")
+				self.line(f'\t\tassert(value <= ({max_val} >> shift), "left shift overflow");')
+				self.line("\t}")
+				self.line("\telse")
+				self.line("\t{")
+				self.line(f'\t\tassert(value >= ({min_val} >> shift), "left shift overflow");')
+				self.line("\t}")
+			else:
+				max_val = "18446744073709551615u64" if width == 64 else "4294967295u"
+				self.line(f'\tassert(value <= ({max_val} >> shift), "left shift overflow");')
+			self.line("\treturn value << shift;")
+			self.line("}")
+			self.line()
+
 	def indexed_assignment(self, node: ast.Subscript, value: ast.expr, operator: str = "") -> None:
 		self.uses_index_helpers = True
 		base, index, result = (self.internal_name(stem) for stem in ("base", "index", "value"))
@@ -298,9 +353,12 @@ class _Emitter:
 		self.line(f"auto {index} = {self.expression(node.slice)};")
 		if operator:
 			self.line(f"auto {result} = {self.index_getter}({base}, {index});")
-			assigned = self.right_shift(node, value, result) if operator == ">>" else (
-				f"{result} {operator} {self.expression(value)}"
-			)
+			if operator == ">>":
+				assigned = self.right_shift(node, value, result)
+			elif operator == "<<":
+				assigned = self.left_shift(node, value, result)
+			else:
+				assigned = f"{result} {operator} {self.expression(value)}"
 		else:
 			assigned = result
 		self.line(f"{self.index_setter}({base}, {index}, {assigned});")
@@ -317,10 +375,11 @@ class _Emitter:
 		self.indent -= 1
 		self.line("}")
 
-	def right_shift_assignment(self, node: ast.AugAssign) -> None:
+	def shift_assignment(self, node: ast.AugAssign, operator: str) -> None:
 		target = node.target
+		emit_shift = self.right_shift if operator == ">>" else self.left_shift
 		if isinstance(target, ast.Subscript):
-			self.indexed_assignment(target, node.value, ">>")
+			self.indexed_assignment(target, node.value, operator)
 			return
 		if isinstance(target, ast.Attribute):
 			receiver = self.internal_name("receiver")
@@ -329,12 +388,12 @@ class _Emitter:
 			self.line("{", node)
 			self.indent += 1
 			self.line(f"auto {receiver} = {self.expression(target.value)};")
-			self.line(f"{destination} = {self.right_shift(target, node.value, destination)};")
+			self.line(f"{destination} = {emit_shift(target, node.value, destination)};")
 			self.indent -= 1
 			self.line("}")
 			return
 		destination = self.target(target)
-		self.line(f"{destination} = {self.right_shift(target, node.value, destination)};", node)
+		self.line(f"{destination} = {emit_shift(target, node.value, destination)};", node)
 
 	def expression_type(self, node: ast.expr) -> str | None:
 		# Classify expressions using the types known to the emitter.
@@ -419,7 +478,7 @@ class _Emitter:
 			right = self.expression_type(node.right)
 			if isinstance(node.op, ast.Add) and left == right == "string":
 				return "string"
-			if isinstance(node.op, ast.RShift) and (right in _INTEGER_TYPES or right == "bool"):
+			if isinstance(node.op, (ast.RShift, ast.LShift)) and (right in _INTEGER_TYPES or right == "bool"):
 				return "int" if left == "bool" else left if left in _INTEGER_TYPES else None
 			if left in _INTEGER_TYPES and right in _INTEGER_TYPES:
 				if isinstance(node.op, ast.LShift):
@@ -617,6 +676,25 @@ class _Emitter:
 			return self.identifier(node.id, node, "name")
 		if isinstance(node, ast.Attribute):
 			attribute = self.identifier(node.attr, node, "attribute")
+			if (
+				isinstance(node.value, ast.Name)
+				and node.value.id not in self.local_types
+				and node.value.id not in self.variable_declarations
+			):
+				owner = self.class_declarations.get(node.value.id)
+				if (
+					node.value.id in self.enum_names
+					or owner is not None
+					and (
+						(owner.is_enum and any(name == node.attr for name, _, _ in owner.enum_values))
+						or any(
+							method.name == node.attr
+							and any(decorator.rsplit(".", 1)[-1] == "staticmethod" for decorator in method.decorators)
+							for method in owner.methods
+						)
+					)
+				):
+					return f"{self.expression(node.value)}::{attribute}"
 			return f"{self.expression(node.value)}.{attribute}"
 		if isinstance(node, ast.Subscript):
 			if (
@@ -629,6 +707,8 @@ class _Emitter:
 		if isinstance(node, ast.BinOp):
 			if isinstance(node.op, ast.RShift):
 				return self.right_shift(node.left, node.right)
+			if isinstance(node.op, ast.LShift):
+				return self.left_shift(node.left, node.right)
 			binary_operators: dict[type[ast.operator], str | None] = {
 				ast.Add: "+",
 				ast.Sub: "-",
@@ -866,7 +946,10 @@ class _Emitter:
 			return
 		if isinstance(node, ast.AugAssign):
 			if isinstance(node.op, ast.RShift):
-				self.right_shift_assignment(node)
+				self.shift_assignment(node, ">>")
+				return
+			if isinstance(node.op, ast.LShift):
+				self.shift_assignment(node, "<<")
 				return
 			operators = {
 				ast.Add: "+=",
@@ -1211,6 +1294,7 @@ class _Emitter:
 					self.line()
 			self.emit_index_helpers()
 			self.emit_right_shift_helpers()
+			self.emit_left_shift_helpers()
 			self.emit_string_length(module_node)
 		except _Unsupported as error:
 			self.fail(error.node, error.detail)

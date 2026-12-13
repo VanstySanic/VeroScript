@@ -169,4 +169,4 @@ int main()
 
 [사용자 문서](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../../en-US/standard-library/concurrent.md) · [fr-FR](../../fr-FR/standard-library/concurrent.md) · [ja-JP](../../ja-JP/standard-library/concurrent.md) · [ko-KR](concurrent.md) · [zh-CN](../../zh-CN/standard-library/concurrent.md) · [zh-TW](../../zh-TW/standard-library/concurrent.md)
+언어: [en-US](../../en-US/standard-library/concurrent.md) · [de-DE](../../de-DE/standard-library/concurrent.md) · [es-ES](../../es-ES/standard-library/concurrent.md) · [fr-FR](../../fr-FR/standard-library/concurrent.md) · [it-IT](../../it-IT/standard-library/concurrent.md) · [ja-JP](../../ja-JP/standard-library/concurrent.md) · [ko-KR](concurrent.md) · [pt-BR](../../pt-BR/standard-library/concurrent.md) · [ru-RU](../../ru-RU/standard-library/concurrent.md) · [zh-CN](../../zh-CN/standard-library/concurrent.md) · [zh-TW](../../zh-TW/standard-library/concurrent.md)

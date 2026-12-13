@@ -166,6 +166,57 @@ int main()
 
 Une classe abstraite peut déclarer une méthode virtuelle pure telle que `virtual int value() const = 0;`. Une classe avec un emplacement virtuel pur non implémenté ne peut pas être instanciée. Un destructeur virtuel garantit le chemin de destruction correct lorsqu'un objet dérivé est détruit via une identité de classe de base.
 
+### Appels explicites de méthodes d'ancêtres
+
+Pour contourner la répartition dynamique pour un appel et invoquer l'implémentation d'un ancêtre précis, qualifiez le nom de la méthode avec le type d'ancêtre cible à l'aide de `::` :
+
+```VeroScript
+class A
+{
+public:
+	virtual int value() const
+	{
+		return 1;
+	}
+};
+
+class B : public A
+{
+public:
+	int value() const override
+	{
+		return A::value() + 10;
+	}
+};
+
+class C : public B
+{
+public:
+	int fromA() const
+	{
+		return A::value(); // 1 (ignore B)
+	}
+
+	int fromSuper() const
+	{
+		return Super::value(); // 11 (base immédiate B)
+	}
+};
+
+int main()
+{
+	C item = C();
+	print(item.A::value()); // 1
+	print(item.B::value()); // 11
+	return 0;
+}
+```
+
+- Dans une méthode d'instance, `A::f()` et `this.A::f()` invoquent l'implémentation de `A` sur l'objet courant. À l'extérieur, utilisez `obj.A::f()` (ou des noms d'ancêtres qualifiés/génériques tels que `obj.N::Base<int>::f()`).
+- Contrairement à `Super::f()`, qui cible toujours la classe de base immédiate, la qualification explicite d'ancêtre peut cibler n'importe quelle classe de base directe ou indirecte accessible, ou lever l'ambiguïté en héritage multiple (`Left::f()` vs `Right::f()`).
+- Seul l'appel qualifié lui-même est lié statiquement ; les appels virtuels ordinaires effectués dans la méthode de base choisie continuent d'être répartis dynamiquement sur l'objet réel.
+- Si un type dérivé déclare également un champ portant le même nom qu'un type d'ancêtre `A`, `obj.A.f()` accède au champ tandis que `obj.A::f()` est diagnostiqué comme un conflit ; introduisez un alias de type (`using ParentA = A;`) et écrivez `obj.ParentA::f()` pour sélectionner l'implémentation de l'ancêtre.
+
 Les règles complètes pour les interfaces, l'accès à l'héritage et l'héritage multiple sont couvertes dans la documentation [Interfaces](interfaces.md).
 
 ## Destructeurs
@@ -226,4 +277,4 @@ Les champs de structure récursifs par valeur, directs ou mutuels, restent inter
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/language-basics/classes.md) · [fr-FR](classes.md) · [ja-JP](../../ja-JP/language-basics/classes.md) · [ko-KR](../../ko-KR/language-basics/classes.md) · [zh-CN](../../zh-CN/language-basics/classes.md) · [zh-TW](../../zh-TW/language-basics/classes.md)
+Langue: [en-US](../../en-US/language-basics/classes.md) · [de-DE](../../de-DE/language-basics/classes.md) · [es-ES](../../es-ES/language-basics/classes.md) · [fr-FR](classes.md) · [it-IT](../../it-IT/language-basics/classes.md) · [ja-JP](../../ja-JP/language-basics/classes.md) · [ko-KR](../../ko-KR/language-basics/classes.md) · [pt-BR](../../pt-BR/language-basics/classes.md) · [ru-RU](../../ru-RU/language-basics/classes.md) · [zh-CN](../../zh-CN/language-basics/classes.md) · [zh-TW](../../zh-TW/language-basics/classes.md)

@@ -85,7 +85,26 @@ namespace VeroScript
 			BoundNames.push_back(Binding.first);
 			BoundArguments.push_back(Binding.second);
 		}
-		if (!SatisfiesTypeParamBounds(BoundNames, Signature.Bounds, BoundArguments, DeclModulePath))
+		const auto ConstraintCheck = CheckDeclarationConstraints(
+		    Method.TemplateParameters,
+		    Method.TypeParams,
+		    Signature.Bounds,
+		    Method.RequiresClause,
+		    Arguments,
+		    DeclModulePath,
+		    Owner.rfind('.') == std::string::npos ? std::string{} : Owner.substr(0, Owner.rfind('.')),
+		    Owner + "::" + Method.Name,
+		    Method.Location,
+		    CurrentEmitLocation,
+		    &OwnerBindings);
+		if (ConstraintCheck.Status == EConstraintCheckStatus::HardError)
+		{
+			const_cast<VeroScriptCompiler *>(this)->ReportError(
+			    ConstraintCheck.Reason,
+			    ConstraintCheck.Location.Line > 0 ? ConstraintCheck.Location : CurrentEmitLocation);
+			return nullptr;
+		}
+		if (ConstraintCheck.Status != EConstraintCheckStatus::Satisfied)
 		{
 			return nullptr;
 		}
@@ -157,6 +176,10 @@ namespace VeroScript
 		}
 		const auto &Instance = MethodSpecializations.at(Key->second);
 		const auto &Declaration = *Instance.Declaration;
+		if (bInRequiresProbe)
+		{
+			return !Declaration.bDeleted;
+		}
 		const std::string Name = MakeMethodFunctionName(
 			Owner, Method.Name, CanonicalMethodParamTypeNames(Method, Instance.ModulePath, {}), Method.bIsConst);
 		if (Module->FunctionIndices.count(Name) != 0)

@@ -49,7 +49,8 @@ namespace VeroScript::VmDetail
 
 	inline bool SetOwnsScriptKeys(const FSetHandle& Set) noexcept
 	{
-		return Set && Set->ObjectElements && !Set->ObjectElements->empty();
+		return Set && ((Set->ObjectElements && !Set->ObjectElements->empty()) ||
+		    (Set->StructElements && !Set->StructElements->empty()));
 	}
 
 	inline bool IsTrivialLifetimeValue(const FValue& Value)

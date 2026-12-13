@@ -7,7 +7,7 @@
 | 類別 | 運算子 |
 | --- | --- |
 | 算術 | `+`、`-`、`*`、`/`、`%` |
-| 比較 | `==`、`!=`、`<`、`>`、`<=`、`>=` |
+| 比較 | `==`、`!=`、`<`、`>`、`<=`、`>=`、`in` |
 | 邏輯 | `!`、`&&`、`||` |
 | 位元運算 | `&`、`|`、`^`、`<<`、`>>` |
 | 賦值 | `=`、`+=`、`-=`、`*=`、`/=`、`%=`、`&=`、`|=`、`^=`、`<<=`、`>>=` |
@@ -28,11 +28,11 @@
 | 位元或 | `|` | 左結合 |
 | 位元互斥或 | `^` | 左結合 |
 | 位元與 | `&` | 左結合 |
-| 比較 | `==`, `!=`, `<`, `>`, `<=`, `>=` | 左結合 |
+| 比較 | `==`, `!=`, `<`, `>`, `<=`, `>=`, `in` | 左結合 |
 | 位移 | `<<`, `>>` | 左結合 |
 | 加減 | `+`, `-` | 左結合 |
 | 乘除餘 | `*`, `/`, `%` | 左結合 |
-| 前綴 | `!`, `~`, 一元 `+`/`-`, 前綴 `++`/`--`, `new`, `delete`, 轉換和 `ref` | 右結合 |
+| 前綴 | `!`, `~`, 一元 `+`/`-`, 前綴 `++`/`--`, `new`, `delete`, 轉換和 `&`（明確參考實參標記） | 右結合 |
 | 後綴/存取 | 呼叫 `()`, 索引 `[]`, `.`, `::`, 後綴 `++`/`--` | 左結合 |
 
 `&&` 和 `||` 先計算左運算元並短路；`?:` 先計算條件，隨後只計算一個分支。除此之外，當副作用順序會影響結果時，不應依賴運算元或函式引數之間的相對求值順序，應拆成獨立語句。運算子多載不會改變語法優先權或結合性。VeroScript 沒有通用逗號運算子；逗號分隔的運算式只允許出現在經典 `for` 的初始化和迭代子句中。
@@ -58,12 +58,13 @@ string message = "value: " + to_string(total);
 
 ## 比較與邏輯運算
 
-比較運算子產生布林結果。邏輯運算子用於組合佈林運算式：
+比較運算子產生布林結果。`in` 成員運算子用於檢查某個值是否存在於集合（`set`、`multiset`、`ordered_multiset`）中，或某個鍵是否存在於映射（`map`、`multimap`、`ordered_map`、`ordered_multimap`）中。一般陣列（`array<T>` 與定長陣列）不支援 `in`。邏輯運算子用於組合布林運算式：
 
 ```VeroScript
 bool in_range = value >= 0 && value <= 100;
 bool invalid = value < 0 || value > 100;
 bool enabled = !disabled;
+bool has_key = "timeout" in settings;
 ```
 
 上例中的 `empty` 是否可用取決於物件類型和已匯入的庫；對字串通常使用標準庫提供的字串函式完成檢查。
@@ -78,24 +79,22 @@ value += 2;
 value *= 3;
 ```
 
-賦值兩側必須滿足語言規定的型別轉換規則。賦值不會改變左側變數的靜態型別。
+賦值兩側必須滿足語言規定的型別轉換規則。賦值不會改變左側變數的靜態型別。複合賦值（`+=`、`-=` 等）與前置／後置 `++`/`--` 會依目標槽位宣告的型別轉換並回寫（例如 `int8` 或 `uint16` 槽位會維持其宣告的純量寬度與正負號性，而不會拓寬槽位）。
 
 ## 存取運算
 
-索引運算子 `[]` 用於存取陣列或容器元素，成員存取運算子 `.` 用於存取物件成員：
+索引運算子 `[]` 用於存取陣列或容器元素。`.` 與 `::` 依左側實體型別嚴格區分：
+
+- `.` 用於值與執行個體運算式：執行個體欄位、執行個體方法，以及透過執行個體存取的靜態成員（`obj.static_member`）。
+- `::` 用於作用域與型別實體：命名空間（`std::print`、`Math::add`）、型別上的靜態成員（`Counter::total`）、巢狀型別、列舉值（`Color::Red`）、`Super::member` 以及明確祖先方法呼叫（`obj.Base::value()`）。
 
 ```VeroScript
 int first = values[0];
 point.x = 10;
-```
-
-命名空間和類型成員也可以使用 `::`：
-
-```VeroScript
 Color color = Color::Red;
 ```
 
-值成員存取使用 `.`；命名空間、型別、列舉成員和靜態成員優先使用 `::`。開頭的 `::` 會從全域/根作用域開始查找，並忽略目前命名空間、本地別名和 `using namespace` 的回退結果。
+對命名空間、型別、列舉或 `Super` 使用 `.`（例如 `std.print`、`Color.Red`、`Counter.total`、`Super.value()`），或對一般執行個體運算式使用 `::`（例如 `point::x`），皆屬於編譯期錯誤。開頭的 `::` 會從全域／根作用域開始查找（例如 `::std::print` 或 `::Math::add`），不會回退至目前命名空間、本地別名或 `using namespace` 指令。
 
 ## 運算子重載
 
@@ -174,7 +173,7 @@ int main()
 
 ## 運算子重載中的參考
 
-運算子實參依 C++ 風格隱式綁定參考參數：`a + b`、`a[i]` 與 `f(x)` 不必加上 `&` 或 `ref`。一般函式與方法呼叫仍須使用明確的參考實參標記。`T&` 只能綁定型別別名正規化後型別相同且可寫入的儲存位置，不能綁定常數、暫存值或需要數值轉換的實參；`const T&` 可以綁定唯讀儲存與轉換後的暫存值。
+運算子運算元與一般呼叫皆會自動繫結參考參數：`a + b`、`a[i]` 與 `f(x)` 都不必加上 `&`。一般呼叫仍可使用明確 `&x` 要求參考形參或消除重載歧義。`T&` 只能綁定型別別名正規化後型別相同且可寫入的儲存位置，不能綁定常數、暫存值或需要數值轉換的實參；`const T&` 可以綁定唯讀儲存與轉換後的暫存值。
 
 其他轉換相同時，可寫入左值優先匹配 `T&` 而非 `const T&`。按值與參考重載的轉換無法區分時，編譯器會回報歧義。
 
@@ -242,4 +241,4 @@ void main()
 
 [使用者文件](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../../en-US/language-basics/operators.md) · [fr-FR](../../fr-FR/language-basics/operators.md) · [ja-JP](../../ja-JP/language-basics/operators.md) · [ko-KR](../../ko-KR/language-basics/operators.md) · [zh-CN](../../zh-CN/language-basics/operators.md) · [zh-TW](operators.md)
+語言: [en-US](../../en-US/language-basics/operators.md) · [de-DE](../../de-DE/language-basics/operators.md) · [es-ES](../../es-ES/language-basics/operators.md) · [fr-FR](../../fr-FR/language-basics/operators.md) · [it-IT](../../it-IT/language-basics/operators.md) · [ja-JP](../../ja-JP/language-basics/operators.md) · [ko-KR](../../ko-KR/language-basics/operators.md) · [pt-BR](../../pt-BR/language-basics/operators.md) · [ru-RU](../../ru-RU/language-basics/operators.md) · [zh-CN](../../zh-CN/language-basics/operators.md) · [zh-TW](operators.md)

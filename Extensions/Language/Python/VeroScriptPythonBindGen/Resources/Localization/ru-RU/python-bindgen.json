@@ -1,0 +1,9 @@
+{
+  "python_tools.missing_annotation": "для {0} требуется аннотация типа",
+  "python_tools.unsupported_type": "неподдерживаемая аннотация типа Python: {0}",
+  "python_tools.unsupported_parameter": "неподдерживаемая форма параметра Python: {0}",
+  "python_tools.unsupported_decorator": "неподдерживаемый декоратор Python: {0}",
+  "python_tools.unsupported_inheritance": "неподдерживаемое наследование Python: {0}",
+  "python_tools.enum_value_required": "элемент перечисления {0} должен иметь статически вычисляемое целочисленное значение",
+  "python_tools.catalog_validation_failed": "проверка сгенерированного каталога привязок завершилась ошибкой: {0}"
+}

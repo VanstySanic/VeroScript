@@ -13,7 +13,7 @@
 namespace VeroScript::DiskIncrementalCache
 {
 	inline constexpr char Magic[4] = {'V', 'S', 'I', 'C'};
-	inline constexpr std::uint32_t FormatVersion = 1;
+	inline constexpr std::uint32_t FormatVersion = 2;
 	inline constexpr std::size_t DefaultMaxCacheBytes = 64u * 1024u * 1024u;
 
 	struct FDiskCacheStats

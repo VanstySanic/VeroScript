@@ -4,7 +4,7 @@ VeroScript は、組み込みコンテナ、ユーティリティ値タイプ、
 
 ## 解決ルール
 
-`std::name` と `std.name` の両方が受け入れられます。パブリック コードでは `std::name` を使用する必要があります。コンパイラはこれらの名前を既存の言語または標準ライブラリの宣言に解決するため、エイリアスによって 2 番目のコンテナ ABI が作成されたり、ランタイム ディスパッチが追加されたりすることはありません。フォーマット関数は、コンパイラが提供するパブリックなエントリ ポイントです。他のソース標準ライブラリ関数は引き続き通常のインポート ルールに従います。
+`std::name` またはルート修飾の `::std::name` を使用します（`std.name` はコンパイル時エラーです）。明示的な `std::` と `::std::` は標準言語または標準ライブラリの宣言へ直接解決され、同じ短縮名を持つユーザー型や関数から分離されます。たとえば、ユーザー独自の `class pair<K, V>` や `class handle<T>` を宣言しても、`std::pair<K, V>`、`std::handle<T>`、`std::shared<T>` が乗っ取られることはありません。ユーザー宣言が短縮名をシャドーイングしていない場合、非修飾の `pair<K, V>` と `std::pair<K, V>` は同じ標準型を指します。エイリアスによって 2 番目のコンテナ ABI が作成されたり、ランタイム ディスパッチが追加されたりすることはありません。フォーマット関数は、コンパイラが提供するパブリックなエントリ ポイントです。他のソース標準ライブラリ関数は引き続き通常のインポート ルールに従います。
 
 ```VeroScript
 import "math.vs";
@@ -42,6 +42,7 @@ int main()
 | `type`、`field_info`、`method_info` |反射情報の種類 |
 | `module_info`、`function_info`、`global_info` |モジュール、関数、およびグローバル情報の種類 |
 | `enum_member_info` | Enum メンバー情報の型 |
+| `Equatable<T>`, `Hashable<K>` | `==` 比較可能性およびコンテナキー適格性の標準コンセプト |
 
 エイリアスはソースのスペルのみを変更します。ジェネリック引数は引き続き元の型ルールを使用してチェックされるため、`std::map<string, int>` は 2 パラメーター マップのままです。
 
@@ -66,6 +67,7 @@ optional<int> narrowed = try_cast<int>(precise);
 |出力とフォーマット | `print`、`eprint`、`printf`、`format`、`formatf`、`assert`、`std::console::{write, error, flush, clear, is_interactive}` |
 |長さと変換 | `len`、`to_string`、`to_wstring`、`to_int`、`to_unsigned`、`to_int64`、`to_uint64`、`to_double`、`to_float` |
 |数値 | `abs`、`min`、`max` |
+|コンテナキープロトコル | `std::hash(k)`、`std::key_equal(a, b)` |
 |ランタイムユーティリティ | `range`、`exit` |
 
 時間、コンソール、スレッド、および環境関数は、責任ベースの名前
@@ -106,15 +108,15 @@ int main()
 可視の自由関数は、最初の引数をレシーバーとして呼び出すことができます。
 
 ```VeroScript
-int grow(ref Counter self, int amount)
+int grow(Counter& self, int amount)
 {
 	/* ... */
 }
 
-counter.grow(2); // grow(ref counter, 2)
+counter.grow(2); // grow(counter, 2)
 ```
 
-実際のスクリプト、仮想、ホスト、および組み込みのメンバーが常に勝ちます。一致する実際のメンバーがない場合にのみ、コンパイラーは同等のフリー関数呼び出しを試みます。汎用推論、オーバーロードの解決、インポート、パッケージの可視性、デフォルト、変換、および `ref`/`const ref` ルールは、通常の呼び出しと共有されます。参照レシーバーは暗黙的にバインドします。両方の形式が存在する場合、レシーバーをコピーするよりも、互換性のある参照レシーバーのオーバーロードが優先されます。この低下はコンパイル時のみです。
+実際のスクリプト、仮想、ホスト、および組み込みのメンバーが常に勝ちます。一致する実際のメンバーがない場合にのみ、コンパイラーは同等のフリー関数呼び出しを試みます。汎用推論、オーバーロードの解決、インポート、パッケージの可視性、デフォルト、変換、および `T&`/`const T&` ルールは、通常の呼び出しと共有されます。参照レシーバーは暗黙的にバインドします。両方の形式が存在する場合、レシーバーをコピーするよりも、互換性のある参照レシーバーのオーバーロードが優先されます。この低下はコンパイル時のみです。
 
 `concurrent.vs` はチャネルに次のメカニズムを使用します。
 
@@ -141,4 +143,4 @@ messages.close();
 
 [ユーザー文書](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../../en-US/language-basics/standard-namespace.md) · [fr-FR](../../fr-FR/language-basics/standard-namespace.md) · [ja-JP](standard-namespace.md) · [ko-KR](../../ko-KR/language-basics/standard-namespace.md) · [zh-CN](../../zh-CN/language-basics/standard-namespace.md) · [zh-TW](../../zh-TW/language-basics/standard-namespace.md)
+言語: [en-US](../../en-US/language-basics/standard-namespace.md) · [de-DE](../../de-DE/language-basics/standard-namespace.md) · [es-ES](../../es-ES/language-basics/standard-namespace.md) · [fr-FR](../../fr-FR/language-basics/standard-namespace.md) · [it-IT](../../it-IT/language-basics/standard-namespace.md) · [ja-JP](standard-namespace.md) · [ko-KR](../../ko-KR/language-basics/standard-namespace.md) · [pt-BR](../../pt-BR/language-basics/standard-namespace.md) · [ru-RU](../../ru-RU/language-basics/standard-namespace.md) · [zh-CN](../../zh-CN/language-basics/standard-namespace.md) · [zh-TW](../../zh-TW/language-basics/standard-namespace.md)

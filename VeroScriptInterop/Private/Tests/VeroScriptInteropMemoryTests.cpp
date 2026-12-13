@@ -356,7 +356,7 @@ namespace
 		vs_interop_run_result Result{};
 		Result.struct_size = sizeof(Result);
 		Ok &= Check(vs_interop_session_load_source(S, Text("int main(){uint8 value=42; int reference=42; "
-		                                                   "assert(host_reference(ref reference)==42); return host_memory(value);}"),
+		                                                   "assert(host_reference(&reference)==42); return host_memory(value);}"),
 		                Text("memory-context.vs"), &Result) == VS_INTEROP_STATUS_OK,
 		    "memory callback load");
 		if (!Result.success)

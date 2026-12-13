@@ -415,6 +415,8 @@ namespace VeroScript
 		VariantHasValue,
 		VariantTypeName,
 		ArrayPrepareSort,
+		StdHash,
+		StdKeyEqual,
 		Count,
 	};
 
@@ -533,6 +535,9 @@ namespace VeroScript
 		std::uint16_t OwnFieldStartIndex = 0;
 		// Index into Functions for `~Type()`, or 0xFFFF if none.
 		std::uint16_t DestructorFunctionIndex = static_cast<std::uint16_t>(-1);
+		// Bound script struct container-key protocol methods (`~0u` when not a struct value key).
+		std::uint32_t KeyHashFunctionIndex = ~0u;
+		std::uint32_t KeyEqualsFunctionIndex = ~0u;
 		bool bDestructorVirtual = false;
 		bool bDestructorPureVirtual = false;
 		// True when at least one effective virtual slot remains pure. Abstract

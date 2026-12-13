@@ -10,7 +10,7 @@ class LocalFactory { public: static Record create(VS::Json::value input,VS::Json
 int main() {
  ModelSpace::Record record=VS::Json::converter<ModelSpace::Record>::read(VS::Json::parse("{\"child\":{\"count\":27}}"));
  assert(record.child.count==27);
- VS::Json::value data=VS::Json::converter<ModelSpace::Record>::write(ref record);
+ VS::Json::value data=VS::Json::converter<ModelSpace::Record>::write(&record);
  assert(data.get("child").get("count").as_int64()==27);
  VS::Json::schema schema=VS::Json::compile_schema(VS::Json::converter<ModelSpace::Record>::schema());assert(schema.is_valid(data));
  return 0;

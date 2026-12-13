@@ -212,9 +212,9 @@ internal static class NativeLifetimeTests
 				Require(session.LoadSource("""
                 export class Item { public: int value=7; ~Item(){notify_cleanup();} };
                 array<Item> empty(){return array<Item>();}
-                int fill(array<Item> items,ref int marker){items.push(Item());marker=99;return 42;}
-                int fill_fail(array<Item> items,ref int marker){items.push(Item());marker=99;assert(false);return 42;}
-                int fill_exit(array<Item> items,ref int marker){items.push(Item());marker=99;exit(23);return 42;}
+                int fill(array<Item> items,int& marker){items.push(Item());marker=99;return 42;}
+                int fill_fail(array<Item> items,int& marker){items.push(Item());marker=99;assert(false);return 42;}
+                int fill_exit(array<Item> items,int& marker){items.push(Item());marker=99;exit(23);return 42;}
                 void main(){}
                 """).Success, "load shared module container fixture: " + session.GetLastError());
 				using var items = new VeroScriptValue();
@@ -614,8 +614,8 @@ internal static class NativeLifetimeTests
 			Require(Volatile.Read(ref state.Finalized) == 0, "a replaced argument was finalized before native ref writeback");
 		});
 		Require(session.LoadSource("""
-            int lifetime_bump(ref int value) { host_replace(); value += 41; return value; }
-            fn(ref int)->int lifetime_callable() { return lifetime_bump; }
+            int lifetime_bump(int& value) { host_replace(); value += 41; return value; }
+            fn(int&)->int lifetime_callable() { return lifetime_bump; }
             """).Success, "callback lifetime source did not load");
 		try
 		{

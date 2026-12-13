@@ -64,7 +64,7 @@ python -B Resources/Tools/check-static.py
 
 Windows 使用 `gradlew.bat`；POSIX 可用 `bash ./gradlew`。通过
 `-PlocalIdePath=/absolute/path/to/Rider` 使用已安装 SDK。显式根任务路径避免误选所有子项目
-测试。GUI 输出为独立的 `VeroScriptGuiJetBrains-0.6.1.zip`。仓库综合 IDE 打包已登记 GuiJetBrains；正式流程会构建基础插件并将两个 ZIP 联合交给 Plugin Verifier，按各自版本校验依赖。单独开发构建仍可使用上述命令。
+测试。GUI 输出为独立的 `VeroScriptGuiJetBrains-0.7.1.zip`。仓库综合 IDE 打包已登记 GuiJetBrains；正式流程会构建基础插件并将两个 ZIP 联合交给 Plugin Verifier，按各自版本校验依赖。单独开发构建仍可使用上述命令。
 
 基础插件尚未发布时，单独执行 `:verifyPlugin` 无法从 Marketplace 解析这项依赖。
 应使用官方 Plugin Verifier CLI 同时校验两个 ZIP：在 `plugins.txt` 中逐行写入两者的绝对路径，
@@ -106,4 +106,4 @@ Rider 交互界面、真实窗口的 Preview/Stop、迁移、其他操作系统�
 
 [开发者文档](../../../../../../../../Resources/Docs/Developer/zh-CN/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](index.md) · [zh-TW](../zh-TW/index.md)

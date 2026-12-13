@@ -119,7 +119,7 @@ public static partial class VisualBasicTranspiler
 		private string DeclareTemporary(ITypeSymbol type, SyntaxNode syntax, string value, bool byRef)
 		{
 			string temporary = "__argument_" + Ordinal(nextTemporary++);
-			WriteLine((byRef ? "ref " : "") + TypeOf(type, syntax) + " " + temporary + " = " + value + ";", syntax);
+			WriteLine(TypeOf(type, syntax) + (byRef ? "& " : " ") + temporary + " = " + value + ";", syntax);
 			return temporary;
 		}
 

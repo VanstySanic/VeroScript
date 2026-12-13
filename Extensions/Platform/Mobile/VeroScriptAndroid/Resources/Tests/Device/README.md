@@ -5,7 +5,7 @@
 
 The maintained prerequisites, commands, report rules and target-validation scope are in the localized Developer guides.
 
-前提、命令、报告规则及目标验收范围以本模块的六语言开发文档为正本。
+前提、命令、报告规则及目标验收范围以本模块的多语言开发文档为正本。
 
 - [en-US](../../Docs/Developer/en-US/device-validation.md)
 - [fr-FR](../../Docs/Developer/fr-FR/device-validation.md)

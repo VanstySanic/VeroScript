@@ -55,7 +55,7 @@ OS と CPU アーキテクチャに合う配布パッケージを選んでくだ
 
 ## 文書と公開
 
-モジュール全体の一覧は[ユーザー入口](../../User/ja-JP/index.md)を参照してください。文書の所有者、六言語の保守、検証コマンド、All/User パッケージの手順は[文書保守ガイド](../../Developer/ja-JP/index.md)で管理します。
+モジュール全体の一覧は[ユーザー入口](../../User/ja-JP/index.md)を参照してください。文書の所有者、多言語の保守、検証コマンド、All/User パッケージの手順は[文書保守ガイド](../../Developer/ja-JP/index.md)で管理します。
 
 公開文書のリンクとアンカーはオフラインで利用できます。ソースコード参照と外部サイトにはネットワークが必要です。使い方とチュートリアルには User、保守ガイドと規約には All を利用してください。どちらの集合にも History は含まれません。
 
@@ -63,4 +63,4 @@ OS と CPU アーキテクチャに合う配布パッケージを選んでくだ
 
 <!-- locale-navigation -->
 
-言語: [en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+言語: [en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

@@ -104,7 +104,7 @@ double abs_value(double value)
 
 ## 引用参数
 
-引用参数允许函数修改调用方的对象。公共示例推荐使用 `T&` 声明；`ref T` 是等价的关键字式写法：
+引用参数允许函数通过尾置 `&`（`T&`、`const T&`）修改调用方的对象。调用方通常直接传入实参，编译器会自动绑定引用；需要消除重载歧义时可显式写作 `&value`：
 
 ```VeroScript
 void increment(int& value)
@@ -115,11 +115,11 @@ void increment(int& value)
 int main()
 {
 	int value = 1;
-	increment(&value);
+	increment(value);
 }
 ```
 
-调用引用参数时，实参也使用匹配的 `&` 或 `ref` 标记。VeroScript 没有通用的脚本指针类型，引用不支持指针运算。
+VeroScript 没有通用的脚本指针类型，引用不支持指针运算。关于两层 `const`、显式 `&x` 消歧与重载排序，请参阅[引用](references.md)。
 
 ## 可变参数
 
@@ -162,4 +162,4 @@ int main()
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/language-basics/functions.md) · [fr-FR](../../fr-FR/language-basics/functions.md) · [ja-JP](../../ja-JP/language-basics/functions.md) · [ko-KR](../../ko-KR/language-basics/functions.md) · [zh-CN](functions.md) · [zh-TW](../../zh-TW/language-basics/functions.md)
+语言: [en-US](../../en-US/language-basics/functions.md) · [de-DE](../../de-DE/language-basics/functions.md) · [es-ES](../../es-ES/language-basics/functions.md) · [fr-FR](../../fr-FR/language-basics/functions.md) · [it-IT](../../it-IT/language-basics/functions.md) · [ja-JP](../../ja-JP/language-basics/functions.md) · [ko-KR](../../ko-KR/language-basics/functions.md) · [pt-BR](../../pt-BR/language-basics/functions.md) · [ru-RU](../../ru-RU/language-basics/functions.md) · [zh-CN](functions.md) · [zh-TW](../../zh-TW/language-basics/functions.md)

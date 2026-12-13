@@ -80,4 +80,4 @@ Core 接收已经解析、筛选启用状态的不可变快照，并提供共享
 
 ---
 
-[开发文档](index.md) · [en-US](../en-US/module-environments.md) · [fr-FR](../fr-FR/module-environments.md) · [ja-JP](../ja-JP/module-environments.md) · [ko-KR](../ko-KR/module-environments.md) · [zh-CN](module-environments.md) · [zh-TW](../zh-TW/module-environments.md)
+[开发文档](index.md) · [en-US](../en-US/module-environments.md) · [de-DE](../de-DE/module-environments.md) · [es-ES](../es-ES/module-environments.md) · [fr-FR](../fr-FR/module-environments.md) · [it-IT](../it-IT/module-environments.md) · [ja-JP](../ja-JP/module-environments.md) · [ko-KR](../ko-KR/module-environments.md) · [pt-BR](../pt-BR/module-environments.md) · [ru-RU](../ru-RU/module-environments.md) · [zh-CN](module-environments.md) · [zh-TW](../zh-TW/module-environments.md)

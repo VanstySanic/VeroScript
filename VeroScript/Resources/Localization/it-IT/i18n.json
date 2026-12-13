@@ -1,0 +1,20 @@
+{
+  "diag.i18n_invalid_argument": "Argomento i18n non valido: {0}",
+  "diag.i18n_invalid_configuration": "Configurazione i18n non valida: {0}",
+  "diag.i18n_invalid_state": "Stato i18n non valido: {0}",
+  "diag.i18n_missing_resolver": "Risolutore di risorse mancante: {0}",
+  "diag.i18n_missing_message": "Messaggio non trovato: {0}",
+  "diag.i18n_unsupported_format": "Formato non supportato: {0}",
+  "diag.i18n_missing_argument": "Parametro denominato mancante: {0}",
+  "diag.i18n_argument_type": "Tipo di parametro non valido: {0}",
+  "diag.i18n_numeric_conversion": "Conversione numerica inesatta o fuori intervallo: {0}",
+  "diag.i18n_invalid_pattern": "Pattern di formato non valido: {0}",
+  "diag.i18n_unsupported_option": "Opzione di formato non supportata: {0}",
+  "diag.i18n_provider_failure": "Risultato del provider non valido: {0}",
+  "diag.i18n_resource_limit": "Limite di output superato: {0}",
+  "diag.i18n_out_of_memory": "Allocazione non riuscita: {0}",
+  "diag.i18n_interrupted": "Operazione interrotta: {0}",
+  "diag.i18n_reentrant_operation": "Operazione i18n ricorsiva: {0}",
+  "diag.stdlib_native_limit": "La tabella delle funzioni native dell'host supera la capacità includendo i binding standard principali",
+  "diag.stdlib_reserved_binding": "I binding principali della libreria standard non possono essere sostituiti"
+}

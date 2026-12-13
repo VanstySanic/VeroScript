@@ -1053,7 +1053,7 @@ int main()
 			"    None,\n"
 			"    Fire = 3,\n"
 			"}\n"
-			"void main() { print(EDamage.Fire); }\n";
+			"void main() { print(EDamage::Fire); }\n";
 		std::unique_ptr<FBytecodeModule> Module = CompileSource(Source);
 		if (!Expect(static_cast<bool>(Module), "enum class DeclMeta source should compile"))
 		{
@@ -1122,7 +1122,7 @@ int main()
 			"class Weapon {\n"
 			"public:\n"
 			"    int Ammo = 0;\n"
-			"    float Reload(int Rounds, ref float Elapsed, const ref int Cap) {\n"
+			"    float Reload(int Rounds, float& Elapsed, const int& Cap) {\n"
 			"        Elapsed = Elapsed + 1.0;\n"
 			"        return Elapsed;\n"
 			"    }\n"
@@ -1132,7 +1132,7 @@ int main()
 			"    static int MakeId(string Tag) { return 1; }\n"
 			"    static int& SharedRef() { return SharedAmmo; }\n"
 			"}\n"
-			"int PickTotal(int Left, ref int Right) { Right = Right + Left; return Right; }\n"
+			"int PickTotal(int Left, int& Right) { Right = Right + Left; return Right; }\n"
 			"const int& PickShared() { return SharedAmmo; }\n"
 			"fn(int)->int MakeAdder(int Base) {\n"
 			"    return fn(int X) -> int => Base + X;\n"

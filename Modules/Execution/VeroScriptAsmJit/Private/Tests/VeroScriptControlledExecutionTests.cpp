@@ -701,7 +701,7 @@ int main(int Argc, char** Argv)
 	         "int leaf(int n){return 10/n;} int bridge(int n){try{return leaf(n);}finally{print(77);}} int main(){print(bridge(2));return 0;}",
 	         "int leaf(int n){print(99);return 10/n;} int main(){try{print(leaf(0));}finally{print(77);}return 0;}",
 	         "int leaf(){throw 3;} int bridge(){return leaf();} int main(){try{print(bridge());}catch(int n){print(n);}return 0;}",
-	         "int bump(ref int n){n+=2;return n;} int main(){int n=3;print(bump(ref n));print(n);return 0;}",
+	         "int bump(int& n){n+=2;return n;} int main(){int n=3;print(bump(&n));print(n);return 0;}",
 	         "int recur(int n){if(n<=0)return 1;return recur(n-1)+n;}int main(){print(recur(12));return 0;}",
 	         "int count=3;int& original(){return count;}int& relay(){return original();}int main(){int& alias=relay();alias=7;print(count);return 0;}",
 	         "class Trace {public:~Trace(){print(77);}}; int leaf(int n){return n+1;} int main(){Trace t();print(leaf(4));return 0;}",
@@ -712,11 +712,11 @@ int main(int Argc, char** Argv)
 	for (const auto& Case : {
 	         std::pair<const char*, const char*>{"int main(){int sum=0;for(int i=0;i<6;i++){sum+=i;sum+=2;}print(sum);return 0;}", "27\n"},
 	         {"int main(){int n=3;int& alias=n;alias+=2;print(n);return 0;}", "5\n"},
-	         {"void bump(uint64& n){n+=1u64;}int main(){uint64 n=18446744073709551615u64;bump(ref n);"
-	          "print(n);fn(ref unsigned long)->void add=[](unsigned long& value)->void{value+=2u64;};"
-	          "add(ref n);print(n);return 0;}",
+	         {"void bump(uint64& n){n+=1u64;}int main(){uint64 n=18446744073709551615u64;bump(&n);"
+	          "print(n);fn(unsigned long&)->void add=[](unsigned long& value)->void{value+=2u64;};"
+	          "add(&n);print(n);return 0;}",
 	             "0\n2\n"},
-	         {"void decrease(uint32& n){n-=1u;}int main(){uint32 n=0u;decrease(ref n);print(n);return 0;}",
+	         {"void decrease(uint32& n){n-=1u;}int main(){uint32 n=0u;decrease(&n);print(n);return 0;}",
 	             "4294967295\n"},
 	         {"int main(){double n=1.5;double& alias=n;alias+=1;print(n);return 0;}", "2.5\n"},
 	         {"int main(){uint8 n=254u;++n;print(n);return 0;}", "255\n"},
@@ -726,8 +726,8 @@ int main(int Argc, char** Argv)
 	}
 	for (const auto* Source : {
 	         "int main(){uint8 n=255u;n+=1u;print(n);return 0;}",
-	         "void bump(uint8& n){n+=1u;}int main(){uint8 n=255u;bump(ref n);print(n);return 0;}",
-	         "void bump(int64& n){n+=1i64;}int main(){int64 n=9223372036854775807i64;bump(ref n);print(n);return 0;}",
+	         "void bump(uint8& n){n+=1u;}int main(){uint8 n=255u;bump(&n);print(n);return 0;}",
+	         "void bump(int64& n){n+=1i64;}int main(){int64 n=9223372036854775807i64;bump(&n);print(n);return 0;}",
 	         "int main(){int n=2147483647;n+=1;print(n);return 0;}",
 	         "int main(){int n=-2147483647;n+=-2;print(n);return 0;}",
 	         "int main(){int n=2147483647;int one=1;n+=one;print(n);return 0;}"})

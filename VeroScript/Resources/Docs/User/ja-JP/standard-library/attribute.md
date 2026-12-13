@@ -26,9 +26,9 @@ void main()
 
 `set(value)`、`bind(fn()->T)`、`bind_optional(fn()->optional<T>)`、`reset()` は設定全体を置き換えます。`is_set()` と `is_bound()` は getter を実行しません。
 
-`try_get(ref output)` は既存変数へ一度読み取り、値が得られたかを返します。未設定属性または空の optional リーダーでは `output` を変更せず、getter の例外は伝播します。既存変数へ書き込む場合にこのオーバーロードを使います。optional を返す従来の `try_get()` も利用できます。
+`try_get(output)`（パラメータ `T& output`）は既存変数へ一度読み取り、値が得られたかを返します。未設定属性または空の optional リーダーでは `output` を変更せず、getter の例外は伝播します。既存変数へ書き込む場合にこのオーバーロードを使います。optional を返す従来の `try_get()` も利用できます。
 
-`has_same_configuration(ref other)` は getter を評価せず設定の同一性を比較します。コピー直後は同じ識別を共有し、片方の設定を置換すると値が等しくても異なる設定になります。バインド結果は設定を変えずに変化できるため、この比較で動的 getter を省略してはいけません。
+`has_same_configuration(other)`（パラメータ `const std::attribute<T>& other`）は getter を評価せず設定の同一性を比較します。コピー直後は同じ識別を共有し、片方の設定を置換すると値が等しくても異なる設定になります。バインド結果は設定を変えずに変化できるため、この比較で動的 getter を省略してはいけません。
 
 `std::make_attribute_by_name<T>(target, "read")` は強参照の引数なし getter を作成します。`T` は明示し、対象型は推論または第 2 型引数で指定します。名前は大文字小文字を区別し、作成時に解決します。通常のアクセスと仮想呼び出し規則を維持します。
 
@@ -38,7 +38,7 @@ void main()
 
 単独 AOT：C++ は固定値、getter、弱参照をサポートし、C# と Python は固定値、名前付き getter、定数の強メソッド名をサポートします。Python のソース Lambda、C#/Python の弱バインドには既存の制限があります。動的な名前、ホストメソッド名、曖昧なジェネリック選択は実行時が必要で、エクスポート時に拒否します。VM、Mixed、JIT はコア実装を共有します。
 
-C++／C# ソース出力は `try_get()` と `try_get(ref output)` に対応します。Python は `try_get()` に対応し、書き込み可能な `ref` 出力は拒否します。読み取り専用の `has_same_configuration(ref other)` は 3 種類とも対応します。この特別な変換は Python に一般的な書き込み参照を追加しません。
+C++／C# ソース出力は `try_get()` と `try_get(output)` に対応します。Python は `try_get()` に対応し、書き込み可能な参照出力は拒否します。読み取り専用の `has_same_configuration(other)` は 3 種類とも対応します。この特別な変換は Python に一般的な書き込み参照を追加しません。
 
 [`attribute_demo.vs`](../../../../Scripts/examples/attribute_demo.vs) · [`attribute_functions.vs`](../../../../Scripts/examples/attribute_functions.vs) · [`attribute_methods.vs`](../../../../Scripts/examples/attribute_methods.vs) · [`attribute_weak.vs`](../../../../Scripts/examples/attribute_weak.vs)
 
@@ -52,4 +52,4 @@ C++／C# ソース出力は `try_get()` と `try_get(ref output)` に対応し�
 
 [ユーザー文書](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../../en-US/standard-library/attribute.md) · [fr-FR](../../fr-FR/standard-library/attribute.md) · [ja-JP](attribute.md) · [ko-KR](../../ko-KR/standard-library/attribute.md) · [zh-CN](../../zh-CN/standard-library/attribute.md) · [zh-TW](../../zh-TW/standard-library/attribute.md)
+言語: [en-US](../../en-US/standard-library/attribute.md) · [de-DE](../../de-DE/standard-library/attribute.md) · [es-ES](../../es-ES/standard-library/attribute.md) · [fr-FR](../../fr-FR/standard-library/attribute.md) · [it-IT](../../it-IT/standard-library/attribute.md) · [ja-JP](attribute.md) · [ko-KR](../../ko-KR/standard-library/attribute.md) · [pt-BR](../../pt-BR/standard-library/attribute.md) · [ru-RU](../../ru-RU/standard-library/attribute.md) · [zh-CN](../../zh-CN/standard-library/attribute.md) · [zh-TW](../../zh-TW/standard-library/attribute.md)

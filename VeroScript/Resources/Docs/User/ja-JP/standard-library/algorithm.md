@@ -61,4 +61,4 @@ bool found = std::algorithm::binary_search(values, 7);
 
 [ユーザー文書](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../../en-US/standard-library/algorithm.md) · [fr-FR](../../fr-FR/standard-library/algorithm.md) · [ja-JP](algorithm.md) · [ko-KR](../../ko-KR/standard-library/algorithm.md) · [zh-CN](../../zh-CN/standard-library/algorithm.md) · [zh-TW](../../zh-TW/standard-library/algorithm.md)
+言語: [en-US](../../en-US/standard-library/algorithm.md) · [de-DE](../../de-DE/standard-library/algorithm.md) · [es-ES](../../es-ES/standard-library/algorithm.md) · [fr-FR](../../fr-FR/standard-library/algorithm.md) · [it-IT](../../it-IT/standard-library/algorithm.md) · [ja-JP](algorithm.md) · [ko-KR](../../ko-KR/standard-library/algorithm.md) · [pt-BR](../../pt-BR/standard-library/algorithm.md) · [ru-RU](../../ru-RU/standard-library/algorithm.md) · [zh-CN](../../zh-CN/standard-library/algorithm.md) · [zh-TW](../../zh-TW/standard-library/algorithm.md)

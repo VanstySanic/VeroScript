@@ -17,7 +17,7 @@
 					ReportErrorId(
 					    "diag.conditional_branches_have_mismatched_types_vs",
 					    Expression.Location,
-					    {ThenType, ElseType});
+					    {DisplayTypeName(ThenType), DisplayTypeName(ElseType)});
 					return false;
 				}
 				if (!CompileExpression(*Conditional.Condition) || !EmitValueCoercionForTarget(Emitter, "bool", *Conditional.Condition, Expression.Location))
@@ -57,6 +57,10 @@
 				std::string QualifiedGlobalName;
 				if (MemberAccess.Object && !IsSuperReceiver(*MemberAccess.Object) && TryBuildNamespaceQualifiedName(*MemberAccess.Object, MemberAccess.Member, QualifiedFreeName) && FindFunctionDeclForReference(QualifiedFreeName, CurrentModulePath) && (MemberAccess.bExplicitTemplateArguments || (ResolveEnumConstantLinkageName(QualifiedFreeName, CurrentModulePath).empty() && !TryResolveNamespaceQualifiedGlobal(*MemberAccess.Object, MemberAccess.Member, QualifiedGlobalName))))
 				{
+					if (!ValidateScopeAccessSeparator(*MemberAccess.Object, MemberAccess.Separator, MemberAccess.SeparatorLocation, Expression.Location))
+					{
+						return false;
+					}
 					FIdentifierExpr Reference(std::move(QualifiedFreeName));
 					Reference.Location = Expression.Location;
 					Reference.TypeArgs = MemberAccess.TypeArgs;
@@ -66,6 +70,10 @@
 				if (MemberAccess.bExplicitTemplateArguments) return CompileTemplateMethodReference(MemberAccess, Emitter);
 				if (MemberAccess.Object && IsSuperReceiver(*MemberAccess.Object))
 				{
+					if (!ValidateScopeAccessSeparator(*MemberAccess.Object, MemberAccess.Separator, MemberAccess.SeparatorLocation, Expression.Location))
+					{
+						return false;
+					}
 					if (!CurrentFunction || !CurrentFunction->bIsMethod)
 					{
 						ReportError(
@@ -115,6 +123,10 @@
 				        DisplayName,
 				        &ScopedEnumType, &UnderlyingType))
 				{
+					if (!ValidateScopeAccessSeparator(*MemberAccess.Object, MemberAccess.Separator, MemberAccess.SeparatorLocation, Expression.Location))
+					{
+						return false;
+					}
 					if (ScopedEnumType.empty())
 					{
 						FTemplateConstant Constant;
@@ -154,6 +166,17 @@
 					        StaticAccessOwner,
 					        bStaticTypeNameReceiver))
 					{
+						if (bStaticTypeNameReceiver)
+						{
+							if (!ValidateScopeAccessSeparator(*MemberAccess.Object, MemberAccess.Separator, MemberAccess.SeparatorLocation, Expression.Location))
+							{
+								return false;
+							}
+						}
+						else if (!ValidateValueAccessSeparator(MemberAccess.Separator, MemberAccess.SeparatorLocation, Expression.Location))
+						{
+							return false;
+						}
 						if (!ValidateMemberAccess(
 						        Expression.Location,
 						        StaticAccessOwner,
@@ -193,6 +216,10 @@
 					        MemberAccess.Member,
 					        StaticConstantIndex))
 					{
+						if (!ValidateScopeAccessSeparator(*MemberAccess.Object, MemberAccess.Separator, MemberAccess.SeparatorLocation, Expression.Location))
+						{
+							return false;
+						}
 						Emitter.EmitCallNative(StaticConstantIndex, 0);
 						return true;
 					}
@@ -205,6 +232,10 @@
 					        MemberAccess.Member,
 					        GlobalLinkageName))
 					{
+						if (!ValidateScopeAccessSeparator(*MemberAccess.Object, MemberAccess.Separator, MemberAccess.SeparatorLocation, Expression.Location))
+						{
+							return false;
+						}
 						std::uint16_t GlobalSlot = 0;
 						if (!GlobalLinkageName.empty() && ResolveGlobal(GlobalLinkageName, GlobalSlot))
 						{
@@ -222,10 +253,32 @@
 					const bool bValueBinding = TryResolveVariableTypeName(TypeName, BoundTypeName) || ResolveThisField(TypeName, ThisFieldIndex);
 					if (!bValueBinding && IsEnumTypeName(TypeName))
 					{
+						if (!ValidateScopeAccessSeparator(*MemberAccess.Object, MemberAccess.Separator, MemberAccess.SeparatorLocation, Expression.Location))
+						{
+							return false;
+						}
 						ReportErrorId(
 						    "diag.unknown_enum_member",
 						    Expression.Location,
 						    {TypeName, MemberAccess.Member});
+						return false;
+					}
+				}
+				{
+					std::string ScopeReceiverName;
+					if (TryResolveTypeNameReceiver(*MemberAccess.Object, ScopeReceiverName) ||
+					    (TryBuildQualifiedExpressionName(*MemberAccess.Object, ScopeReceiverName) &&
+					        (StandardLibrary::IsNamespace(ScopeReceiverName) ||
+					            !StandardLibrary::ResolveTypeName(ScopeReceiverName + "." + MemberAccess.Member).empty() ||
+					            !StandardLibrary::ResolveFunctionName(ScopeReceiverName + "." + MemberAccess.Member).empty())))
+					{
+						if (!ValidateScopeAccessSeparator(*MemberAccess.Object, MemberAccess.Separator, MemberAccess.SeparatorLocation, Expression.Location))
+						{
+							return false;
+						}
+					}
+					else if (!ValidateValueAccessSeparator(MemberAccess.Separator, MemberAccess.SeparatorLocation, Expression.Location))
+					{
 						return false;
 					}
 				}

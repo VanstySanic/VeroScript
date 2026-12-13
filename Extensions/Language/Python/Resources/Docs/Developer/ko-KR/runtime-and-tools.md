@@ -44,4 +44,4 @@ channel operation은 native 대기 중 GIL을 release하지만 `Session`/`Value`
 
 [개발자 문서](index.md) · [VeroScript](../../../../../../../Resources/Docs/Developer/ko-KR/index.md)
 
-언어: [en-US](../en-US/runtime-and-tools.md) · [fr-FR](../fr-FR/runtime-and-tools.md) · [ja-JP](../ja-JP/runtime-and-tools.md) · [ko-KR](runtime-and-tools.md) · [zh-CN](../zh-CN/runtime-and-tools.md) · [zh-TW](../zh-TW/runtime-and-tools.md)
+언어: [en-US](../en-US/runtime-and-tools.md) · [de-DE](../de-DE/runtime-and-tools.md) · [es-ES](../es-ES/runtime-and-tools.md) · [fr-FR](../fr-FR/runtime-and-tools.md) · [it-IT](../it-IT/runtime-and-tools.md) · [ja-JP](../ja-JP/runtime-and-tools.md) · [ko-KR](runtime-and-tools.md) · [pt-BR](../pt-BR/runtime-and-tools.md) · [ru-RU](../ru-RU/runtime-and-tools.md) · [zh-CN](../zh-CN/runtime-and-tools.md) · [zh-TW](../zh-TW/runtime-and-tools.md)

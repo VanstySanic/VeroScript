@@ -332,7 +332,12 @@
 			static bool TryParseHandleType(const std::string& TypeName, std::string& OutInner)
 			{
 				std::vector<std::string> Args;
-				if (TryParseTypeApplication(TypeName, "handle", Args) && Args.size() == 1)
+				if ((TryParseTypeApplication(TypeName, "handle", Args)
+					|| TryParseTypeApplication(TypeName, "std.handle", Args)
+					|| TryParseTypeApplication(TypeName, "std::handle", Args)
+					|| TryParseTypeApplication(TypeName, "std.shared", Args)
+					|| TryParseTypeApplication(TypeName, "std::shared", Args))
+					&& Args.size() == 1)
 				{
 					OutInner = Args[0];
 					return true;
@@ -369,6 +374,11 @@
 				const std::string_view BuiltinName,
 				std::vector<std::string>& OutArgs) const
 			{
+				if (TryParseTypeApplication(TypeName, "std." + std::string(BuiltinName), OutArgs)
+					|| TryParseTypeApplication(TypeName, "std::" + std::string(BuiltinName), OutArgs))
+				{
+					return true;
+				}
 				return OpenGenericTypes.find(std::string(BuiltinName))
 						== OpenGenericTypes.end()
 					&& TryParseTypeApplication(
@@ -409,31 +419,52 @@
 				return false;
 			}
 
+			static bool TryParseDelegateType(const std::string& TypeName, std::vector<std::string>& OutArgs)
+			{
+				return TryParseTypeApplication(TypeName, "delegate", OutArgs)
+					|| TryParseTypeApplication(TypeName, "std.delegate", OutArgs)
+					|| TryParseTypeApplication(TypeName, "std::delegate", OutArgs);
+			}
+
+			static bool TryParseMulticastDelegateType(const std::string& TypeName, std::vector<std::string>& OutArgs)
+			{
+				return TryParseTypeApplication(TypeName, "multicast_delegate", OutArgs)
+					|| TryParseTypeApplication(TypeName, "std.multicast_delegate", OutArgs)
+					|| TryParseTypeApplication(TypeName, "std::multicast_delegate", OutArgs);
+			}
+
+			static bool IsBareMulticastEventTypeName(const std::string& TypeName)
+			{
+				return TypeName == "multicast_delegate"
+					|| TypeName == "std.multicast_delegate"
+					|| TypeName == "std::multicast_delegate";
+			}
+
 			static bool IsMulticastEventTypeName(const std::string& TypeName)
 			{
 				std::vector<std::string> Args;
-				return TypeName == "multicast_delegate"
-					|| TryParseTypeApplication(TypeName, "multicast_delegate", Args);
+				return IsBareMulticastEventTypeName(TypeName)
+					|| TryParseMulticastDelegateType(TypeName, Args);
 			}
 
 			static bool IsEventTypeName(const std::string& TypeName)
 			{
 				std::vector<std::string> Args;
 				return IsMulticastEventTypeName(TypeName)
-					|| TryParseTypeApplication(TypeName, "delegate", Args);
+					|| TryParseDelegateType(TypeName, Args);
 			}
 
 			static std::string EventHandlerTypeName(const std::string& TypeName)
 			{
 				std::vector<std::string> Args;
-				if (TryParseTypeApplication(TypeName, "delegate", Args) && !Args.empty())
+				if (TryParseDelegateType(TypeName, Args) && !Args.empty())
 				{
 					const std::string ReturnType = Args.front();
 					Args.erase(Args.begin());
 					return Runtime::MakeFunctionTypeName(Args, ReturnType);
 				}
-				if (TypeName == "multicast_delegate" ||
-					TryParseTypeApplication(TypeName, "multicast_delegate", Args))
+				if (IsBareMulticastEventTypeName(TypeName) ||
+					TryParseMulticastDelegateType(TypeName, Args))
 				{
 					return Runtime::MakeFunctionTypeName(Args, "void");
 				}

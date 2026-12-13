@@ -214,6 +214,8 @@ namespace VeroScript::Builtins
 			{"__variant_empty", EBuiltinId::VariantEmpty, 0, false},
 			{"variant_has_value", EBuiltinId::VariantHasValue, 1, false},
 			{"variant_type_name", EBuiltinId::VariantTypeName, 1, false},
+			{"__std_hash", EBuiltinId::StdHash, 2, false},
+			{"__std_key_equal", EBuiltinId::StdKeyEqual, 3, false},
 		};
 
 		constexpr std::size_t DescriptorIdCount =

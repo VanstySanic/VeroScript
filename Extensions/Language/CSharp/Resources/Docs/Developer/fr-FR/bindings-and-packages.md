@@ -20,4 +20,4 @@ Le contrat API contrôlé constitue la frontière de compatibilité pour types m
 
 [Documentation développeur](index.md) · [VeroScript](../../../../../../../Resources/Docs/Developer/fr-FR/index.md)
 
-Langue: [en-US](../en-US/bindings-and-packages.md) · [fr-FR](bindings-and-packages.md) · [ja-JP](../ja-JP/bindings-and-packages.md) · [ko-KR](../ko-KR/bindings-and-packages.md) · [zh-CN](../zh-CN/bindings-and-packages.md) · [zh-TW](../zh-TW/bindings-and-packages.md)
+Langue: [en-US](../en-US/bindings-and-packages.md) · [de-DE](../de-DE/bindings-and-packages.md) · [es-ES](../es-ES/bindings-and-packages.md) · [fr-FR](bindings-and-packages.md) · [it-IT](../it-IT/bindings-and-packages.md) · [ja-JP](../ja-JP/bindings-and-packages.md) · [ko-KR](../ko-KR/bindings-and-packages.md) · [pt-BR](../pt-BR/bindings-and-packages.md) · [ru-RU](../ru-RU/bindings-and-packages.md) · [zh-CN](../zh-CN/bindings-and-packages.md) · [zh-TW](../zh-TW/bindings-and-packages.md)

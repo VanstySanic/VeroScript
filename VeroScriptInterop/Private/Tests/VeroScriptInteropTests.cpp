@@ -3,6 +3,7 @@
 
 #include "VeroScriptInterop.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
@@ -1133,10 +1134,10 @@ static bool TestFloatingPointWriteBack()
 		    vs_interop_session_apply_config(Raw, &Config) != VS_INTEROP_STATUS_OK ||
 		    vs_interop_session_load_source(Raw,
 		        View("class ZeroStorage{public:double doubles[1]; float floats[1];}; "
-		             "void FlipDouble(ref double x){x=-x;} "
-		             "void FlipFloat(ref float x){x=-x;} "
-		             "void FlipDoubles(ref double x[1]){x[0]=-x[0];} "
-		             "void FlipFloats(ref float x[1]){x[0]=-x[0];} "
+		             "void FlipDouble(double& x){x=-x;} "
+		             "void FlipFloat(float& x){x=-x;} "
+		             "void FlipDoubles(double[1]& x){x[0]=-x[0];} "
+		             "void FlipFloats(float[1]& x){x[0]=-x[0];} "
 		             "int BackendProbe(){return 42;}"),
 		        View("floating-write-back.vs"), nullptr) != VS_INTEROP_STATUS_OK ||
 		    vs_interop_session_run(Raw, VS_INTEROP_RUN_EVAL_ONCE, nullptr) != VS_INTEROP_STATUS_OK)
@@ -1316,15 +1317,15 @@ static bool TestNestedCallCompletion()
 		Callable.type.name = View("fn(ref int)->int");
 		vs_interop_run_result Result{sizeof(Result)};
 		constexpr auto Source =
-		    "int ReturnZero(ref int value){value=91;return 0;}"
-		    "int ExitZero(ref int value){value=91;exit(0);return 0;}"
-		    "int ExitThirteen(ref int value){value=91;exit(13);return 0;}"
-		    "int FailNested(ref int value){value=91;assert(value==0);return 0;}"
+		    "int ReturnZero(int& value){value=91;return 0;}"
+		    "int ExitZero(int& value){value=91;exit(0);return 0;}"
+		    "int ExitThirteen(int& value){value=91;exit(13);return 0;}"
+		    "int FailNested(int& value){value=91;assert(value==0);return 0;}"
 		    "int MustNotRun(){exit(99);return 0;}"
-		    "int HostReturn(){function(ref int)->int f=ReturnZero;return host_completion(f);}"
-		    "int HostExitZero(){function(ref int)->int f=ExitZero;return host_completion(f);}"
-		    "int HostExitThirteen(){function(ref int)->int f=ExitThirteen;return host_completion(f);}"
-		    "int HostFail(){function(ref int)->int f=FailNested;return host_completion(f);}"
+		    "int HostReturn(){function(int&)->int f=ReturnZero;return host_completion(f);}"
+		    "int HostExitZero(){function(int&)->int f=ExitZero;return host_completion(f);}"
+		    "int HostExitThirteen(){function(int&)->int f=ExitThirteen;return host_completion(f);}"
+		    "int HostFail(){function(int&)->int f=FailNested;return host_completion(f);}"
 		    "int HostScalarExit(){return host_scalar_completion();}"
 		    "int Reuse(){return 42;}";
 		if (!Expect((Backend == VS_INTEROP_BACKEND_VM || !JitPath || !*JitPath ||
@@ -1382,8 +1383,453 @@ static bool TestNestedCallCompletion()
 	return true;
 }
 
+namespace
+{
+	struct FAliasedNestedProbeState
+	{
+		bool Passed = false;
+	};
+
+	vs_interop_callback_result VS_INTEROP_CALL ProbeAliasedNestedCalls(
+	    vs_interop_call_context* Context,
+	    vs_interop_value* OutReturn,
+	    void* UserData)
+	{
+		auto& State = *static_cast<FAliasedNestedProbeState*>(UserData);
+		const vs_interop_value* FnFirst = nullptr;
+		const vs_interop_value* FnBoth = nullptr;
+		const vs_interop_value* ModeVal = nullptr;
+		int32_t Mode = 0;
+		if (vs_interop_call_context_get_argument(Context, 0, &FnFirst) != VS_INTEROP_STATUS_OK ||
+		    vs_interop_call_context_get_argument(Context, 1, &FnBoth) != VS_INTEROP_STATUS_OK ||
+		    vs_interop_call_context_get_argument(Context, 2, &ModeVal) != VS_INTEROP_STATUS_OK ||
+		    vs_interop_value_get_int32(ModeVal, &Mode) != VS_INTEROP_STATUS_OK)
+		{
+			return VS_INTEROP_CALLBACK_ERROR;
+		}
+		vs_interop_value* X = nullptr;
+		vs_interop_value* Y = nullptr;
+		if (vs_interop_value_create(&X) != VS_INTEROP_STATUS_OK ||
+		    vs_interop_value_create(&Y) != VS_INTEROP_STATUS_OK)
+		{
+			vs_interop_value_destroy(X);
+			vs_interop_value_destroy(Y);
+			return VS_INTEROP_CALLBACK_ERROR;
+		}
+		const auto Reset = [&](int32_t XVal, int32_t YVal)
+		{
+			return vs_interop_value_set_int32(X, XVal) == VS_INTEROP_STATUS_OK &&
+			       vs_interop_value_set_int32(Y, YVal) == VS_INTEROP_STATUS_OK;
+		};
+		const auto Get = [](vs_interop_value* V)
+		{
+			int32_t Out = -9999;
+			return vs_interop_value_get_int32(V, &Out) == VS_INTEROP_STATUS_OK ? Out : -9999;
+		};
+
+		bool Ok = true;
+		if (Mode == -1)
+		{
+			const auto ReadNestedSideEffects = [&]()
+			{
+				vs_interop_nested_result R{sizeof(R)};
+				vs_interop_value* Out = nullptr;
+				int32_t Count = -1;
+				if (vs_interop_value_create(&Out) == VS_INTEROP_STATUS_OK)
+				{
+					if (vs_interop_call_context_invoke_function(Context, View("read_side_effects"), nullptr, 0, Out, &R) == VS_INTEROP_STATUS_OK &&
+					    R.outcome == VS_INTEROP_NESTED_RETURNED)
+					{
+						Count = Get(Out);
+					}
+					vs_interop_value_destroy(Out);
+				}
+				return Count;
+			};
+			for (const char* Name : {"first", "second", "third"})
+			{
+				vs_interop_nested_result Nested{sizeof(Nested)};
+				vs_interop_value* Args[] = {X, X};
+				Ok &= Reset(7, 7) &&
+				      vs_interop_call_context_invoke_function(Context, View(Name), Args, 2, nullptr, &Nested) == VS_INTEROP_STATUS_OK &&
+				      Nested.outcome == VS_INTEROP_NESTED_RETURNED &&
+				      Get(X) == 12;
+			}
+			// OutReturn == read-only arg is allowed (x = f(x)).
+			{
+				vs_interop_nested_result Nested{sizeof(Nested)};
+				vs_interop_value* Args[] = {X};
+				Ok &= Reset(7, 7) &&
+				      vs_interop_call_context_invoke_function(Context, View("const_ref_self"), Args, 1, X, &Nested) == VS_INTEROP_STATUS_OK &&
+				      Nested.outcome == VS_INTEROP_NESTED_RETURNED &&
+				      Get(X) == 12;
+			}
+			// Duplicate writable ref rejected before execution (0 side effects).
+			{
+				const int32_t Before = ReadNestedSideEffects();
+				vs_interop_nested_result Nested{sizeof(Nested)};
+				vs_interop_value* Args[] = {X, X};
+				Ok &= Before >= 0 && Reset(7, 7) &&
+				      vs_interop_call_context_invoke_function(Context, View("both_writable"), Args, 2, nullptr, &Nested) == VS_INTEROP_STATUS_INVALID_ARGUMENT &&
+				      Nested.outcome == VS_INTEROP_NESTED_FAILED &&
+				      Get(X) == 7 && ReadNestedSideEffects() == Before;
+			}
+			// OutReturn == writable ref rejected before execution (0 side effects).
+			{
+				const int32_t Before = ReadNestedSideEffects();
+				vs_interop_nested_result Nested{sizeof(Nested)};
+				vs_interop_value* Args[] = {X, Y};
+				Ok &= Before >= 0 && Reset(7, 7) &&
+				      vs_interop_call_context_invoke_function(Context, View("writable_and_return"), Args, 2, X, &Nested) == VS_INTEROP_STATUS_INVALID_ARGUMENT &&
+				      Nested.outcome == VS_INTEROP_NESTED_FAILED &&
+				      Get(X) == 7 && Get(Y) == 7 && ReadNestedSideEffects() == Before;
+			}
+			// Nested callable: aliased writable+readonly succeeds; duplicate writable rejected (0 side effects).
+			{
+				vs_interop_nested_result Nested{sizeof(Nested)};
+				vs_interop_value* Args[] = {X, X};
+				Ok &= Reset(7, 7) &&
+				      vs_interop_call_context_invoke_callable(Context, FnFirst, Args, 2, nullptr, &Nested) == VS_INTEROP_STATUS_OK &&
+				      Nested.outcome == VS_INTEROP_NESTED_RETURNED &&
+				      Get(X) == 12;
+				const int32_t Before = ReadNestedSideEffects();
+				Nested = {sizeof(Nested)};
+				Ok &= Before >= 0 && Reset(7, 7) &&
+				      vs_interop_call_context_invoke_callable(Context, FnBoth, Args, 2, nullptr, &Nested) == VS_INTEROP_STATUS_INVALID_ARGUMENT &&
+				      Nested.outcome == VS_INTEROP_NESTED_FAILED &&
+				      Get(X) == 7 && ReadNestedSideEffects() == Before;
+			}
+		}
+		else if (Mode == -2)
+		{
+			// Failure preserves aliased ref handle.
+			vs_interop_nested_result Nested{sizeof(Nested)};
+			vs_interop_value* Args[] = {X, X};
+			Ok &= Reset(7, 7) &&
+			      vs_interop_call_context_invoke_function(Context, View("fail_after_mut"), Args, 2, nullptr, &Nested) == VS_INTEROP_STATUS_ENGINE_ERROR &&
+			      Nested.outcome == VS_INTEROP_NESTED_FAILED &&
+			      Get(X) == 7;
+		}
+		else
+		{
+			// Mode >= 0: exit(Mode) preserves aliased ref handle.
+			vs_interop_nested_result Nested{sizeof(Nested)};
+			vs_interop_value* Args[] = {X, Y};
+			Ok &= Reset(7, Mode) &&
+			      vs_interop_call_context_invoke_function(Context, View("exit_after_mut"), Args, 2, nullptr, &Nested) == VS_INTEROP_STATUS_OK &&
+			      Nested.outcome == VS_INTEROP_NESTED_EXITED &&
+			      Nested.exit_code == Mode &&
+			      Get(X) == 7;
+		}
+		State.Passed = Ok;
+		vs_interop_value_destroy(X);
+		vs_interop_value_destroy(Y);
+		return vs_interop_value_set_int32(OutReturn, Ok ? 1 : 0) == VS_INTEROP_STATUS_OK
+		    ? VS_INTEROP_CALLBACK_OK
+		    : VS_INTEROP_CALLBACK_ERROR;
+	}
+
+	bool TestAliasedRefWriteBackContract()
+	{
+		vs_interop_session* Session = nullptr;
+		if (!Expect(vs_interop_session_create(nullptr, &Session) == VS_INTEROP_STATUS_OK, "alias ref session create"))
+		{
+			return false;
+		}
+		FAliasedNestedProbeState ProbeState;
+		vs_interop_native_type_desc IntType{};
+		IntType.struct_size = sizeof(IntType);
+		IntType.type = VS_INTEROP_NATIVE_INT32;
+		vs_interop_native_type_desc FnFirstType{};
+		FnFirstType.struct_size = sizeof(FnFirstType);
+		FnFirstType.type = VS_INTEROP_NATIVE_FUNCTION;
+		FnFirstType.name = View("fn(ref int, int)->void");
+		vs_interop_native_type_desc FnBothType{};
+		FnBothType.struct_size = sizeof(FnBothType);
+		FnBothType.type = VS_INTEROP_NATIVE_FUNCTION;
+		FnBothType.name = View("fn(ref int, ref int)->void");
+		vs_interop_native_param_desc Params[3]{};
+		for (auto& P : Params)
+		{
+			P.struct_size = sizeof(P);
+		}
+		Params[0].type = FnFirstType;
+		Params[1].type = FnBothType;
+		Params[2].type = IntType;
+		if (!Expect(vs_interop_session_register_native(
+		                Session, View("host_probe_nested"), &IntType, Params, 3, &ProbeAliasedNestedCalls, &ProbeState) == VS_INTEROP_STATUS_OK,
+		        "alias ref register native"))
+		{
+			vs_interop_session_destroy(Session);
+			return false;
+		}
+
+		const char* Source =
+		    "int side_effects = 0;\n"
+		    "int read_side_effects() { return side_effects; }\n"
+		    "void first(int& a, int b) { side_effects = side_effects + 1; a = b + 5; }\n"
+		    "void second(int b, int& a) { side_effects = side_effects + 1; a = b + 5; }\n"
+		    "void third(int& a, const int& b) { side_effects = side_effects + 1; a = b + 5; }\n"
+		    "int read_only_self(int b) { side_effects = side_effects + 1; return b + 5; }\n"
+		    "int const_ref_self(const int& b) { side_effects = side_effects + 1; return b + 5; }\n"
+		    "void both_writable(int& a, int& b) { side_effects = side_effects + 1; a = 10; b = 20; }\n"
+		    "int writable_and_return(int& a, int b) { side_effects = side_effects + 1; a = b + 5; return b + 100; }\n"
+		    "void fail_after_mut(int& a, int b) { side_effects = side_effects + 1; a = b + 5; int z = 0; int q = 1 / z; }\n"
+		    "void exit_after_mut(int& a, int code) { side_effects = side_effects + 1; a = 99; exit(code); }\n"
+		    "class Box {\n"
+		    "    void m_first(int& a, int b) { side_effects = side_effects + 1; a = b + 5; }\n"
+		    "    void m_second(int b, int& a) { side_effects = side_effects + 1; a = b + 5; }\n"
+		    "    void m_both(int& a, int& b) { side_effects = side_effects + 1; a = 10; b = 20; }\n"
+		    "    int m_ret(int& a, int b) { side_effects = side_effects + 1; a = b + 5; return b + 100; }\n"
+		    "    int m_ro(const int& b) { side_effects = side_effects + 1; return b + 5; }\n"
+		    "}\n"
+		    "Box make_box() { return Box(); }\n"
+		    "function(int&, int)->void get_first() { return first; }\n"
+		    "function(int, int&)->void get_second() { return second; }\n"
+		    "function(int&, int&)->void get_both() { return both_writable; }\n"
+		    "function(int&, int)->int get_ret() { return writable_and_return; }\n"
+		    "function(const int&)->int get_ro() { return const_ref_self; }\n"
+		    "int run_nested(int mode) { return host_probe_nested(first, both_writable, mode); }\n"
+		    "void main() {}\n";
+
+		vs_interop_run_result Run{sizeof(Run)};
+		bool Ok = Expect(vs_interop_session_load_source(Session, View(Source), View("alias-ref.vs"), &Run) == VS_INTEROP_STATUS_OK && Run.success,
+		    "alias ref source load");
+		vs_interop_value* X = nullptr;
+		vs_interop_value* Y = nullptr;
+		vs_interop_value* Ret = nullptr;
+		vs_interop_value* Box = nullptr;
+		Ok &= Expect(vs_interop_value_create(&X) == VS_INTEROP_STATUS_OK &&
+		                 vs_interop_value_create(&Y) == VS_INTEROP_STATUS_OK &&
+		                 vs_interop_value_create(&Ret) == VS_INTEROP_STATUS_OK &&
+		                 vs_interop_value_create(&Box) == VS_INTEROP_STATUS_OK,
+		    "alias ref value creation");
+
+		const auto GetInt = [](vs_interop_value* V)
+		{
+			int32_t Out = -9999;
+			return vs_interop_value_get_int32(V, &Out) == VS_INTEROP_STATUS_OK ? Out : -9999;
+		};
+		const auto ReadSideEffects = [&]()
+		{
+			vs_interop_run_result R{sizeof(R)};
+			if (vs_interop_session_call_function(Session, View("read_side_effects"), nullptr, 0, Ret, &R) != VS_INTEROP_STATUS_OK || !R.success)
+			{
+				return -1;
+			}
+			return GetInt(Ret);
+		};
+		const auto ResetXY = [&](int32_t A, int32_t B)
+		{
+			return vs_interop_value_set_int32(X, A) == VS_INTEROP_STATUS_OK &&
+			       vs_interop_value_set_int32(Y, B) == VS_INTEROP_STATUS_OK;
+		};
+
+		// 1. Free functions: both orders + const ref, distinct and aliased.
+		for (const char* Name : {"first", "second", "third"})
+		{
+			vs_interop_value* Distinct[] = {X, Y};
+			vs_interop_value* Aliased[] = {X, X};
+			Run = {sizeof(Run)};
+			Ok &= Expect(ResetXY(7, 7) &&
+			                 vs_interop_session_call_function(Session, View(Name), Distinct, 2, nullptr, &Run) == VS_INTEROP_STATUS_OK &&
+			                 Run.success &&
+			                 (std::string_view(Name) == "second" ? (GetInt(X) == 7 && GetInt(Y) == 12) : (GetInt(X) == 12 && GetInt(Y) == 7)),
+			    "distinct ref/read-only free function");
+			Run = {sizeof(Run)};
+			Ok &= Expect(ResetXY(7, 7) &&
+			                 vs_interop_session_call_function(Session, View(Name), Aliased, 2, nullptr, &Run) == VS_INTEROP_STATUS_OK &&
+			                 Run.success && GetInt(X) == 12,
+			    "aliased ref/read-only free function yields 12");
+		}
+
+		// OutReturn == read-only arg (by-value and const ref) must remain allowed.
+		for (const char* Name : {"read_only_self", "const_ref_self"})
+		{
+			vs_interop_value* Args[] = {X};
+			Run = {sizeof(Run)};
+			Ok &= Expect(ResetXY(7, 7) &&
+			                 vs_interop_session_call_function(Session, View(Name), Args, 1, X, &Run) == VS_INTEROP_STATUS_OK &&
+			                 Run.success && GetInt(X) == 12,
+			    "OutReturn == read-only arg allowed");
+		}
+
+		// Duplicate writable ref rejected BEFORE execution (0 side effects).
+		{
+			const int32_t Before = ReadSideEffects();
+			vs_interop_value* Aliased[] = {X, X};
+			Run = {sizeof(Run)};
+			Ok &= Expect(ResetXY(7, 7) &&
+			                 vs_interop_session_call_function(Session, View("both_writable"), Aliased, 2, nullptr, &Run) == VS_INTEROP_STATUS_INVALID_ARGUMENT &&
+			                 !Run.success && GetInt(X) == 7 && ReadSideEffects() == Before,
+			    "duplicate writable ref rejected before execution");
+			vs_interop_value* Distinct[] = {X, Y};
+			Run = {sizeof(Run)};
+			Ok &= Expect(ResetXY(7, 8) &&
+			                 vs_interop_session_call_function(Session, View("both_writable"), Distinct, 2, nullptr, &Run) == VS_INTEROP_STATUS_OK &&
+			                 Run.success && GetInt(X) == 10 && GetInt(Y) == 20,
+			    "distinct writable refs succeed");
+		}
+
+		// OutReturn == writable ref rejected BEFORE execution; OutReturn == read-only arg allowed.
+		{
+			const int32_t Before = ReadSideEffects();
+			vs_interop_value* Args[] = {X, Y};
+			Run = {sizeof(Run)};
+			Ok &= Expect(ResetXY(7, 7) &&
+			                 vs_interop_session_call_function(Session, View("writable_and_return"), Args, 2, X, &Run) == VS_INTEROP_STATUS_INVALID_ARGUMENT &&
+			                 !Run.success && GetInt(X) == 7 && GetInt(Y) == 7 && ReadSideEffects() == Before,
+			    "OutReturn overlapping writable ref rejected before execution");
+			Run = {sizeof(Run)};
+			Ok &= Expect(ResetXY(7, 7) &&
+			                 vs_interop_session_call_function(Session, View("writable_and_return"), Args, 2, Y, &Run) == VS_INTEROP_STATUS_OK &&
+			                 Run.success && GetInt(X) == 12 && GetInt(Y) == 107,
+			    "OutReturn overlapping read-only arg allowed alongside writable ref");
+		}
+
+		// Runtime error and exit(0/13) do not commit aliased ref handles.
+		{
+			vs_interop_value* Aliased[] = {X, X};
+			Run = {sizeof(Run)};
+			Ok &= Expect(ResetXY(7, 7) &&
+			                 vs_interop_session_call_function(Session, View("fail_after_mut"), Aliased, 2, nullptr, &Run) == VS_INTEROP_STATUS_ENGINE_ERROR &&
+			                 !Run.success && GetInt(X) == 7,
+			    "exception/error does not commit aliased ref");
+			for (const int32_t ExitCode : {0, 13})
+			{
+				vs_interop_value* Args[] = {X, Y};
+				Run = {sizeof(Run)};
+				Ok &= Expect(ResetXY(7, ExitCode) &&
+				                 vs_interop_session_call_function(Session, View("exit_after_mut"), Args, 2, nullptr, &Run) == VS_INTEROP_STATUS_OK &&
+				                 Run.success && Run.exit_requested && Run.exit_code == ExitCode && GetInt(X) == 7,
+				    "exit(0/13) does not commit writable ref");
+			}
+		}
+
+		// 2. Methods (normal and bypassing interceptor).
+		Run = {sizeof(Run)};
+		Ok &= Expect(vs_interop_session_call_function(Session, View("make_box"), nullptr, 0, Box, &Run) == VS_INTEROP_STATUS_OK && Run.success,
+		    "alias ref make_box");
+		for (const bool Bypass : {false, true})
+		{
+			const auto CallMethod = [&](const char* Name, vs_interop_value* const* Args, uint64_t Count, vs_interop_value* Out)
+			{
+				Run = {sizeof(Run)};
+				return Bypass
+				    ? vs_interop_session_call_method_bypassing_interceptor(Session, Box, View(Name), Args, Count, Out, &Run)
+				    : vs_interop_session_call_method(Session, Box, View(Name), Args, Count, Out, &Run);
+			};
+			vs_interop_value* Aliased[] = {X, X};
+			vs_interop_value* Distinct[] = {X, Y};
+			vs_interop_value* Single[] = {X};
+			Ok &= Expect(ResetXY(7, 7) && CallMethod("m_first", Aliased, 2, nullptr) == VS_INTEROP_STATUS_OK && Run.success && GetInt(X) == 12,
+			    "method aliased m_first yields 12");
+			Ok &= Expect(ResetXY(7, 7) && CallMethod("m_second", Aliased, 2, nullptr) == VS_INTEROP_STATUS_OK && Run.success && GetInt(X) == 12,
+			    "method aliased m_second yields 12");
+			Ok &= Expect(ResetXY(7, 7) && CallMethod("m_ro", Single, 1, X) == VS_INTEROP_STATUS_OK && Run.success && GetInt(X) == 12,
+			    "method OutReturn == read-only arg allowed");
+			const int32_t BeforeBoth = ReadSideEffects();
+			Ok &= Expect(ResetXY(7, 7) && CallMethod("m_both", Aliased, 2, nullptr) == VS_INTEROP_STATUS_INVALID_ARGUMENT && !Run.success && GetInt(X) == 7 && ReadSideEffects() == BeforeBoth,
+			    "method duplicate writable ref rejected before execution");
+			const int32_t BeforeRet = ReadSideEffects();
+			Ok &= Expect(ResetXY(7, 7) && CallMethod("m_ret", Distinct, 2, X) == VS_INTEROP_STATUS_INVALID_ARGUMENT && !Run.success && GetInt(X) == 7 && ReadSideEffects() == BeforeRet,
+			    "method OutReturn overlapping writable ref rejected before execution");
+		}
+
+		// 3. Retained callables.
+		const auto Retain = [&](const char* Getter) -> vs_interop_callable*
+		{
+			vs_interop_value* FnVal = nullptr;
+			vs_interop_callable* Callable = nullptr;
+			Run = {sizeof(Run)};
+			if (vs_interop_value_create(&FnVal) == VS_INTEROP_STATUS_OK &&
+			    vs_interop_session_call_function(Session, View(Getter), nullptr, 0, FnVal, &Run) == VS_INTEROP_STATUS_OK &&
+			    Run.success)
+			{
+				(void)vs_interop_session_retain_callable(Session, FnVal, 1, 0, &Callable);
+			}
+			vs_interop_value_destroy(FnVal);
+			return Callable;
+		};
+		vs_interop_callable* CFirst = Retain("get_first");
+		vs_interop_callable* CSecond = Retain("get_second");
+		vs_interop_callable* CBoth = Retain("get_both");
+		vs_interop_callable* CRet = Retain("get_ret");
+		vs_interop_callable* CRo = Retain("get_ro");
+		Ok &= Expect(CFirst && CSecond && CBoth && CRet && CRo, "retain callables for alias ref test");
+		if (CFirst && CSecond && CBoth && CRet && CRo)
+		{
+			vs_interop_value* Aliased[] = {X, X};
+			vs_interop_value* Distinct[] = {X, Y};
+			vs_interop_value* Single[] = {X};
+			Run = {sizeof(Run)};
+			Ok &= Expect(ResetXY(7, 7) && vs_interop_callable_invoke(CFirst, Aliased, 2, nullptr, &Run) == VS_INTEROP_STATUS_OK && Run.success && GetInt(X) == 12,
+			    "retained callable aliased first yields 12");
+			Run = {sizeof(Run)};
+			Ok &= Expect(ResetXY(7, 7) && vs_interop_callable_invoke(CSecond, Aliased, 2, nullptr, &Run) == VS_INTEROP_STATUS_OK && Run.success && GetInt(X) == 12,
+			    "retained callable aliased second yields 12");
+			Run = {sizeof(Run)};
+			Ok &= Expect(ResetXY(7, 7) && vs_interop_callable_invoke(CRo, Single, 1, X, &Run) == VS_INTEROP_STATUS_OK && Run.success && GetInt(X) == 12,
+			    "retained callable OutReturn == read-only arg allowed");
+			const int32_t BeforeBoth = ReadSideEffects();
+			Run = {sizeof(Run)};
+			Ok &= Expect(ResetXY(7, 7) && vs_interop_callable_invoke(CBoth, Aliased, 2, nullptr, &Run) == VS_INTEROP_STATUS_INVALID_ARGUMENT && !Run.success && GetInt(X) == 7 && ReadSideEffects() == BeforeBoth,
+			    "retained callable duplicate writable ref rejected before execution");
+			const int32_t BeforeRet = ReadSideEffects();
+			Run = {sizeof(Run)};
+			Ok &= Expect(ResetXY(7, 7) && vs_interop_callable_invoke(CRet, Distinct, 2, X, &Run) == VS_INTEROP_STATUS_INVALID_ARGUMENT && !Run.success && GetInt(X) == 7 && ReadSideEffects() == BeforeRet,
+			    "retained callable OutReturn overlapping writable ref rejected before execution");
+		}
+		vs_interop_callable_destroy(CFirst);
+		vs_interop_callable_destroy(CSecond);
+		vs_interop_callable_destroy(CBoth);
+		vs_interop_callable_destroy(CRet);
+		vs_interop_callable_destroy(CRo);
+
+		// 4. Nested calls (normal + exit(0/13)).
+		{
+			vs_interop_value* Mode = nullptr;
+			Ok &= Expect(vs_interop_value_create(&Mode) == VS_INTEROP_STATUS_OK, "nested mode value");
+			vs_interop_value* Args[] = {Mode};
+			ProbeState.Passed = false;
+			Run = {sizeof(Run)};
+			Ok &= Expect(vs_interop_value_set_int32(Mode, -1) == VS_INTEROP_STATUS_OK &&
+			                 vs_interop_session_call_function(Session, View("run_nested"), Args, 1, Ret, &Run) == VS_INTEROP_STATUS_OK &&
+			                 Run.success && ProbeState.Passed && GetInt(Ret) == 1,
+			    "nested calls aliased ref and overlap rejection");
+			ProbeState.Passed = false;
+			Run = {sizeof(Run)};
+			Ok &= Expect(vs_interop_value_set_int32(Mode, -2) == VS_INTEROP_STATUS_OK &&
+			                 vs_interop_session_call_function(Session, View("run_nested"), Args, 1, Ret, &Run) == VS_INTEROP_STATUS_ENGINE_ERROR &&
+			                 !Run.success && ProbeState.Passed,
+			    "nested call failure preserves aliased ref");
+			for (const int32_t ExitCode : {0, 13})
+			{
+				ProbeState.Passed = false;
+				Run = {sizeof(Run)};
+				Ok &= Expect(vs_interop_value_set_int32(Mode, ExitCode) == VS_INTEROP_STATUS_OK &&
+				                 vs_interop_session_call_function(Session, View("run_nested"), Args, 1, Ret, &Run) == VS_INTEROP_STATUS_OK &&
+				                 Run.success && Run.exit_requested && Run.exit_code == ExitCode && ProbeState.Passed,
+				    "nested call exit(0/13) preserves ref");
+			}
+			vs_interop_value_destroy(Mode);
+		}
+
+		vs_interop_value_destroy(X);
+		vs_interop_value_destroy(Y);
+		vs_interop_value_destroy(Ret);
+		vs_interop_value_destroy(Box);
+		Ok &= Expect(vs_interop_session_destroy(Session) == VS_INTEROP_STATUS_OK, "alias ref session destroy");
+		return Ok;
+	}
+}
+
 int main()
 {
+	if (!TestAliasedRefWriteBackContract())
+	{
+		return EXIT_FAILURE;
+	}
 	if (!TestNestedCallCompletion() || !TestFloatingPointWriteBack() || !TestJitBackendSelection() || !TestGovernedJitCache() || !TestRunModes() || !TestStandardLibraryConfigurationLimits() || !TestCrossSessionObjectBoundaries() || !TestNestedSessionTeardownOrigin() || !TestExpiredAggregateOrigin())
 	{
 		return EXIT_FAILURE;
@@ -1686,9 +2132,9 @@ int main()
 
 	const std::string Source =
 	    "int Double(int value) { return TWICE(value); }\n"
-	    "int ScriptRef(ref int value) { value += 3; return value; }\n"
-	    "int ExitWithoutWriteBack(ref int value) { value = 99; exit(0); return 1; }\n"
-	    "int UseHostRef(int value) { host_bump(ref value); return value; }\n"
+	    "int ScriptRef(int& value) { value += 3; return value; }\n"
+	    "int ExitWithoutWriteBack(int& value) { value = 99; exit(0); return 1; }\n"
+	    "int UseHostRef(int value) { host_bump(&value); return value; }\n"
 	    "int UseNested(int value) { return host_nested(value); }\n"
 	    "void ExerciseNestedFailureBoundary() { host_nested_failure_boundary(); }\n"
 	    "int UseMissingReturn() { return host_missing_return(); }\n"
@@ -1703,7 +2149,7 @@ int main()
 	    "public:\n"
 	    "    int value;\n"
 	    "    Counter(int initial) { value = initial; }\n"
-	    "    int Add(ref int delta) { value += delta; delta += 1; return value; }\n"
+	    "    int Add(int& delta) { value += delta; delta += 1; return value; }\n"
 	    "};\n"
 	    "struct ConstPayload {\n"
 	    "    int value;\n"
@@ -2528,6 +2974,281 @@ int main()
 	        "session lifetime pin during callback"))
 	{
 		return EXIT_FAILURE;
+	}
+
+	/* Struct-keyed containers: count + enumerate succeed with exact entries,
+	 * while keyed lookup/creation entry points explicitly return UNSUPPORTED. */
+	{
+		vs_interop_session* StructKeySession = nullptr;
+		vs_interop_session_options StructKeyOptions{};
+		StructKeyOptions.struct_size = sizeof(StructKeyOptions);
+		if (!Expect(vs_interop_session_create(&StructKeyOptions, &StructKeySession) == VS_INTEROP_STATUS_OK && StructKeySession != nullptr,
+		        "struct-key interop session creation"))
+		{
+			return EXIT_FAILURE;
+		}
+		const std::string StructKeySource =
+		    "struct StructKey {\n"
+		    "    int id;\n"
+		    "    StructKey(int n) { id = n; }\n"
+		    "    bool operator==(const StructKey& o) const = default;\n"
+		    "    uint64 hash() const { return cast<uint64>(id); }\n"
+		    "};\n"
+		    "StructKey MakeKey(int n) { return StructKey(n); }\n"
+		    "map<StructKey, int> MakeStructMap() {\n"
+		    "    map<StructKey, int> m = map<StructKey, int>();\n"
+		    "    m[StructKey(10)] = 100;\n"
+		    "    m[StructKey(20)] = 200;\n"
+		    "    return m;\n"
+		    "}\n"
+		    "ordered_map<StructKey, int> MakeStructOrderedMap() {\n"
+		    "    ordered_map<StructKey, int> om = ordered_map<StructKey, int>();\n"
+		    "    om[StructKey(30)] = 300;\n"
+		    "    om[StructKey(10)] = 100;\n"
+		    "    return om;\n"
+		    "}\n"
+		    "set<StructKey> MakeStructSet() {\n"
+		    "    set<StructKey> s = set<StructKey>();\n"
+		    "    s.add(StructKey(5));\n"
+		    "    s.add(StructKey(15));\n"
+		    "    return s;\n"
+		    "}\n"
+		    "multiset<StructKey> MakeStructMultiSet() {\n"
+		    "    multiset<StructKey> ms = multiset<StructKey>();\n"
+		    "    ms.add(StructKey(7));\n"
+		    "    ms.add(StructKey(9));\n"
+		    "    ms.add(StructKey(7));\n"
+		    "    return ms;\n"
+		    "}\n"
+		    "ordered_multiset<StructKey> MakeStructOrderedMultiSet() {\n"
+		    "    ordered_multiset<StructKey> oms = ordered_multiset<StructKey>();\n"
+		    "    oms.add(StructKey(8));\n"
+		    "    oms.add(StructKey(4));\n"
+		    "    oms.add(StructKey(8));\n"
+		    "    return oms;\n"
+		    "}\n"
+		    "void main() {}\n";
+		Result = {sizeof(Result)};
+		if (!Expect(vs_interop_session_load_source(StructKeySession, View(StructKeySource),
+		                View("struct-key-interop.vs"), &Result) == VS_INTEROP_STATUS_OK &&
+		            Result.success &&
+		            vs_interop_session_run(StructKeySession, VS_INTEROP_RUN_SCRIPT, &Result) == VS_INTEROP_STATUS_OK &&
+		            Result.success,
+		        "struct-key interop source load and run"))
+		{
+			(void)vs_interop_session_destroy(StructKeySession);
+			return EXIT_FAILURE;
+		}
+
+		FValueOwner KeyArg;
+		FValueOwner Key10;
+		FValueOwner MapVal;
+		FValueOwner OrderedMapVal;
+		FValueOwner SetVal;
+		FValueOwner MultiSetVal;
+		FValueOwner OrderedMultiSetVal;
+		FValueOwner LookupOut;
+		FValueOwner CreatedVal;
+		FValueOwner MappedInt;
+		(void)vs_interop_value_set_int32(KeyArg.Value, 10);
+		(void)vs_interop_value_set_int32(MappedInt.Value, 999);
+		vs_interop_value* KeyArgs[] = {KeyArg.Value};
+		if (!Expect(vs_interop_session_call_function(StructKeySession, View("MakeKey"), KeyArgs, 1, Key10.Value, &Result) == VS_INTEROP_STATUS_OK &&
+		            vs_interop_session_call_function(StructKeySession, View("MakeStructMap"), nullptr, 0, MapVal.Value, &Result) == VS_INTEROP_STATUS_OK &&
+		            vs_interop_session_call_function(StructKeySession, View("MakeStructOrderedMap"), nullptr, 0, OrderedMapVal.Value, &Result) == VS_INTEROP_STATUS_OK &&
+		            vs_interop_session_call_function(StructKeySession, View("MakeStructSet"), nullptr, 0, SetVal.Value, &Result) == VS_INTEROP_STATUS_OK &&
+		            vs_interop_session_call_function(StructKeySession, View("MakeStructMultiSet"), nullptr, 0, MultiSetVal.Value, &Result) == VS_INTEROP_STATUS_OK &&
+		            vs_interop_session_call_function(StructKeySession, View("MakeStructOrderedMultiSet"), nullptr, 0, OrderedMultiSetVal.Value, &Result) == VS_INTEROP_STATUS_OK,
+		        "struct-key interop container creation from script"))
+		{
+			(void)vs_interop_session_destroy(StructKeySession);
+			return EXIT_FAILURE;
+		}
+
+		struct FStructMapVisitState
+		{
+			std::vector<std::pair<std::unique_ptr<FValueOwner>, std::int32_t>> Entries;
+		};
+		auto VisitStructMap = [](const vs_interop_value* Key, const vs_interop_value* Value, void* UserData) -> vs_interop_callback_result
+		{
+			auto* State = static_cast<FStructMapVisitState*>(UserData);
+			auto KeyCopy = std::make_unique<FValueOwner>();
+			std::int32_t Val = 0;
+			if (vs_interop_value_assign(KeyCopy->Value, Key) != VS_INTEROP_STATUS_OK ||
+			    vs_interop_value_get_int32(Value, &Val) != VS_INTEROP_STATUS_OK)
+			{
+				return VS_INTEROP_CALLBACK_ERROR;
+			}
+			State->Entries.emplace_back(std::move(KeyCopy), Val);
+			return VS_INTEROP_CALLBACK_OK;
+		};
+		struct FStructSetVisitState
+		{
+			std::vector<std::unique_ptr<FValueOwner>> Elements;
+		};
+		auto VisitStructSet = [](const vs_interop_value* Element, void* UserData) -> vs_interop_callback_result
+		{
+			auto* State = static_cast<FStructSetVisitState*>(UserData);
+			auto Copy = std::make_unique<FValueOwner>();
+			if (vs_interop_value_assign(Copy->Value, Element) != VS_INTEROP_STATUS_OK)
+			{
+				return VS_INTEROP_CALLBACK_ERROR;
+			}
+			State->Elements.push_back(std::move(Copy));
+			return VS_INTEROP_CALLBACK_OK;
+		};
+		auto ReadKeyId = [&](const vs_interop_value* KeyVal, std::int32_t& OutId) -> bool
+		{
+			FValueOwner IdField;
+			vs_interop_run_result LocalResult{sizeof(LocalResult)};
+			return vs_interop_session_get_field(StructKeySession, KeyVal, View("id"), IdField.Value, &LocalResult) == VS_INTEROP_STATUS_OK &&
+			    vs_interop_value_get_int32(IdField.Value, &OutId) == VS_INTEROP_STATUS_OK;
+		};
+		auto ExtractMapEntries = [&](FStructMapVisitState& State, std::vector<std::pair<std::int32_t, std::int32_t>>& Out) -> bool
+		{
+			Out.clear();
+			for (auto& [KeyOwner, Val] : State.Entries)
+			{
+				std::int32_t Id = 0;
+				if (!ReadKeyId(KeyOwner->Value, Id))
+				{
+					return false;
+				}
+				Out.emplace_back(Id, Val);
+				(void)vs_interop_value_reset(KeyOwner->Value);
+			}
+			State.Entries.clear();
+			return true;
+		};
+		auto ExtractSetIds = [&](FStructSetVisitState& State, std::vector<std::int32_t>& Out) -> bool
+		{
+			Out.clear();
+			for (auto& ElemOwner : State.Elements)
+			{
+				std::int32_t Id = 0;
+				if (!ReadKeyId(ElemOwner->Value, Id))
+				{
+					return false;
+				}
+				Out.push_back(Id);
+				(void)vs_interop_value_reset(ElemOwner->Value);
+			}
+			State.Elements.clear();
+			return true;
+		};
+
+		std::uint64_t Count = 0;
+		FStructMapVisitState MapVisit;
+		std::vector<std::pair<std::int32_t, std::int32_t>> MapPairs;
+		if (!Expect(vs_interop_value_map_count(MapVal.Value, &Count) == VS_INTEROP_STATUS_OK && Count == 2 &&
+		            vs_interop_value_map_enumerate(MapVal.Value, VisitStructMap, &MapVisit) == VS_INTEROP_STATUS_OK &&
+		            ExtractMapEntries(MapVisit, MapPairs) &&
+		            MapPairs.size() == 2,
+		        "struct-key map count and enumerate"))
+		{
+			(void)vs_interop_session_destroy(StructKeySession);
+			return EXIT_FAILURE;
+		}
+		std::sort(MapPairs.begin(), MapPairs.end());
+		if (!Expect(MapPairs == std::vector<std::pair<std::int32_t, std::int32_t>>{{10, 100}, {20, 200}},
+		        "struct-key map enumerated entries match"))
+		{
+			(void)vs_interop_session_destroy(StructKeySession);
+			return EXIT_FAILURE;
+		}
+
+		FStructMapVisitState OrderedMapVisit;
+		std::vector<std::pair<std::int32_t, std::int32_t>> OrderedMapPairs;
+		if (!Expect(vs_interop_value_map_count(OrderedMapVal.Value, &Count) == VS_INTEROP_STATUS_OK && Count == 2 &&
+		            vs_interop_value_map_enumerate(OrderedMapVal.Value, VisitStructMap, &OrderedMapVisit) == VS_INTEROP_STATUS_OK &&
+		            ExtractMapEntries(OrderedMapVisit, OrderedMapPairs) &&
+		            OrderedMapPairs == std::vector<std::pair<std::int32_t, std::int32_t>>{{30, 300}, {10, 100}},
+		        "struct-key ordered_map count and ordered enumerate"))
+		{
+			(void)vs_interop_session_destroy(StructKeySession);
+			return EXIT_FAILURE;
+		}
+
+		FStructSetVisitState SetVisit;
+		std::vector<std::int32_t> SetIds;
+		if (!Expect(vs_interop_value_set_count(SetVal.Value, &Count) == VS_INTEROP_STATUS_OK && Count == 2 &&
+		            vs_interop_value_set_enumerate(SetVal.Value, VisitStructSet, &SetVisit) == VS_INTEROP_STATUS_OK &&
+		            ExtractSetIds(SetVisit, SetIds) &&
+		            SetIds.size() == 2,
+		        "struct-key set count and enumerate"))
+		{
+			(void)vs_interop_session_destroy(StructKeySession);
+			return EXIT_FAILURE;
+		}
+		std::sort(SetIds.begin(), SetIds.end());
+		if (!Expect(SetIds == std::vector<std::int32_t>{5, 15}, "struct-key set enumerated elements match"))
+		{
+			(void)vs_interop_session_destroy(StructKeySession);
+			return EXIT_FAILURE;
+		}
+
+		FStructSetVisitState MultiSetVisit;
+		std::vector<std::int32_t> MultiSetIds;
+		if (!Expect(vs_interop_value_set_count(MultiSetVal.Value, &Count) == VS_INTEROP_STATUS_OK && Count == 3 &&
+		            vs_interop_value_set_enumerate(MultiSetVal.Value, VisitStructSet, &MultiSetVisit) == VS_INTEROP_STATUS_OK &&
+		            ExtractSetIds(MultiSetVisit, MultiSetIds) &&
+		            MultiSetIds.size() == 3,
+		        "struct-key multiset count and enumerate"))
+		{
+			(void)vs_interop_session_destroy(StructKeySession);
+			return EXIT_FAILURE;
+		}
+		std::sort(MultiSetIds.begin(), MultiSetIds.end());
+		if (!Expect(MultiSetIds == std::vector<std::int32_t>{7, 7, 9}, "struct-key multiset enumerated elements match"))
+		{
+			(void)vs_interop_session_destroy(StructKeySession);
+			return EXIT_FAILURE;
+		}
+
+		FStructSetVisitState OrderedMultiSetVisit;
+		std::vector<std::int32_t> OrderedMultiSetIds;
+		if (!Expect(vs_interop_value_set_count(OrderedMultiSetVal.Value, &Count) == VS_INTEROP_STATUS_OK && Count == 3 &&
+		            vs_interop_value_set_enumerate(OrderedMultiSetVal.Value, VisitStructSet, &OrderedMultiSetVisit) == VS_INTEROP_STATUS_OK &&
+		            ExtractSetIds(OrderedMultiSetVisit, OrderedMultiSetIds) &&
+		            OrderedMultiSetIds == std::vector<std::int32_t>{8, 8, 4},
+		        "struct-key ordered_multiset count and ordered enumerate"))
+		{
+			(void)vs_interop_session_destroy(StructKeySession);
+			return EXIT_FAILURE;
+		}
+
+		std::uint8_t Found = 1;
+		const vs_interop_value* StructKeys[] = {Key10.Value};
+		const vs_interop_value* MappedValues[] = {MappedInt.Value};
+		if (!Expect(vs_interop_value_map_get(MapVal.Value, Key10.Value, LookupOut.Value, &Found) == VS_INTEROP_STATUS_UNSUPPORTED &&
+		            vs_interop_value_map_get(OrderedMapVal.Value, Key10.Value, LookupOut.Value, &Found) == VS_INTEROP_STATUS_UNSUPPORTED &&
+		            vs_interop_value_set_contains(SetVal.Value, Key10.Value, &Found) == VS_INTEROP_STATUS_UNSUPPORTED &&
+		            vs_interop_value_set_contains(MultiSetVal.Value, Key10.Value, &Found) == VS_INTEROP_STATUS_UNSUPPORTED &&
+		            vs_interop_value_set_contains(OrderedMultiSetVal.Value, Key10.Value, &Found) == VS_INTEROP_STATUS_UNSUPPORTED &&
+		            vs_interop_value_create_map(CreatedVal.Value, View("StructKey"), View("int"), 0, StructKeys, MappedValues, 1) == VS_INTEROP_STATUS_UNSUPPORTED &&
+		            vs_interop_value_create_map(CreatedVal.Value, View("StructKey"), View("int"), 1, StructKeys, MappedValues, 1) == VS_INTEROP_STATUS_UNSUPPORTED &&
+		            vs_interop_value_create_map_kind(CreatedVal.Value, VS_INTEROP_VALUE_MULTI_MAP, View("StructKey"), View("int"), StructKeys, MappedValues, 1) == VS_INTEROP_STATUS_UNSUPPORTED &&
+		            vs_interop_value_create_set(CreatedVal.Value, View("StructKey"), StructKeys, 1) == VS_INTEROP_STATUS_UNSUPPORTED &&
+		            vs_interop_value_create_set_kind(CreatedVal.Value, VS_INTEROP_VALUE_MULTI_SET, View("StructKey"), StructKeys, 1) == VS_INTEROP_STATUS_UNSUPPORTED,
+		        "struct-key interop keyed lookup and creation return UNSUPPORTED"))
+		{
+			(void)vs_interop_session_destroy(StructKeySession);
+			return EXIT_FAILURE;
+		}
+
+		(void)vs_interop_value_reset(Key10.Value);
+		(void)vs_interop_value_reset(MapVal.Value);
+		(void)vs_interop_value_reset(OrderedMapVal.Value);
+		(void)vs_interop_value_reset(SetVal.Value);
+		(void)vs_interop_value_reset(MultiSetVal.Value);
+		(void)vs_interop_value_reset(OrderedMultiSetVal.Value);
+		(void)vs_interop_value_reset(LookupOut.Value);
+		(void)vs_interop_value_reset(CreatedVal.Value);
+		if (!Expect(vs_interop_session_destroy(StructKeySession) == VS_INTEROP_STATUS_OK,
+		        "struct-key interop session destruction"))
+		{
+			return EXIT_FAILURE;
+		}
 	}
 
 	std::cout << "VeroScriptInterop tests passed\n";

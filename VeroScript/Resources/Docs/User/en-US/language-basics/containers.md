@@ -36,6 +36,7 @@ Common operations include:
 | Operation | Description |
 | --- | --- |
 | `m[key]` | Read or write the value for a key |
+| `key in m` | Test whether a key exists (membership operator; also works on sets) |
 | `m.has(key)` | Test whether a key exists |
 | `m.remove(key)` | Remove a key and return whether it was removed |
 | `m.keys()` | Return the keys as `array<K>` |
@@ -47,6 +48,83 @@ Common operations include:
 `map` is unordered; the order returned by `keys()` is unspecified. `ordered_map` preserves the first-insertion order of distinct keys. Updating an existing key does not move it.
 
 A script class can be used as a key in a map or as a member of a set, including ordered and multi variants. Containers hold these objects strongly and compare their identity. Two distinct instances remain separate even when their fields match. A null script reference has no key identity.
+
+## Key eligibility, standard concepts, and script struct keys
+
+All seven associative containers (`map`, `ordered_map`, `multimap`, `ordered_multimap`, `set`, `multiset`, `ordered_multiset`) share one unified key-eligibility check. Type aliases declared with `using` or `typedef` (for example `using Index = int;`) resolve transparently in both direct declarations (`map<Index, int>`, `set<Index>`) and generic instantiations.
+
+### Supported key categories
+
+| Key kind | Equality & storage rule |
+| --- | --- |
+| Built-in scalars & strings | `char`, `int`, `unsigned int`, `int64`, `uint64`, `string`, `wstring` (and their aliases) compare by value. |
+| Enums | Scoped enums and eligible host enums preserve enum type identity and compare by value. |
+| Script classes, host classes, `shared<T>` / `handle<T>` | Held strongly and compared by **instance or wrapper identity**, ignoring fields and any user-defined `operator==` or `hash()`. Null or invalid handles are rejected. |
+| Host structs | Stored by copy when the host registers clone, equals, and hash callbacks for the type. |
+| Script structs | Stored as **independent value snapshots** and compared by value when the struct satisfies the v1 value-key contract below. |
+| Rejected types | `bool`, `float`, `double`, `variant`, interfaces, `weak<T>`, and dynamic containers cannot be keys. |
+
+### `std::Equatable<T>`, `std::Hashable<K>`, `std::hash`, and `std::key_equal`
+
+The `std` namespace provides two independent single-parameter concepts and two key-protocol functions:
+
+- `std::Equatable<T>`: satisfied when `requires(const T a, const T b) { { a == b } -> bool; }` holds.
+- `std::Hashable<K>`: satisfied when `K` has a complete container key protocol. A class with a deleted `operator==` still satisfies `std::Hashable<K>` (by identity) while failing `std::Equatable<K>`; a struct with only `operator==` satisfies `std::Equatable<T>` but not `std::Hashable<T>`.
+- `std::hash(k) -> uint64` and `std::key_equal(a, b) -> bool`: invoke the exact key protocol used by associative containers (with automatic read-only borrowing; explicit `std::hash<K>(k)` / `std::key_equal<K>(a, b)` are also supported).
+
+### Script struct value keys (v1 contract)
+
+To use a script `struct K` as a map key or set element:
+
+1. **Required methods**: `K` must declare a public, non-deleted, non-template `bool operator==(const K& other) const` (which may be `= default`) and `uint64 hash() const`. Implicit memberwise equality alone is not sufficient.
+2. **Copyable value fields**: `K` must be memberwise copyable (implicit or `= default` copy constructor; custom normal constructors are allowed and a default constructor is not required). Instance fields and base fields may be integers, `char`, `bool`, `string`, enums, or nested copyable script structs. Reference fields, `mutable` fields, floating-point fields (`float`/`double`), class handles, wrappers, containers, and user-defined copy constructors or destructors are rejected for struct keys in v1.
+3. **Hash consistency obligation**: `operator==` must be reflexive, symmetric, and transitive, and `std::key_equal(a, b)` must imply `std::hash(a) == std::hash(b)`. Both methods must be stable and free of observable side effects. Hash values are not guaranteed stable across processes, architectures, or versions.
+4. **Snapshot, mutation, and reentrancy**: Inserting a struct key stores an independent snapshot; mutating the caller's variable or a copy returned by `keys()` / `entries()` does not alter stored keys. Direct map entry iteration (`pair<K, V>&`) forbids mutating `.first`. Reentering the same container while its key `hash()` or `operator==` is running is rejected, and exceptions leave the container state unchanged.
+
+```VeroScript
+struct Key
+{
+	int id = 0;
+
+	Key(int n)
+	{
+		id = n;
+	}
+
+	bool operator==(const Key& other) const = default;
+
+	uint64 hash() const
+	{
+		return cast<uint64>(id & 1); // intentional hash collision for 1 and 3
+	}
+};
+
+template<std::Hashable K>
+bool containsKey(std::map<K, int> m, K k)
+{
+	return k in m;
+}
+
+int main()
+{
+	Key a = Key(1);
+	Key b = Key(1);
+	Key c = Key(3);
+	print(std::hash(a) == std::hash(c)); // true (collision)
+	print(std::key_equal(a, c));         // false
+
+	std::map<Key, int> m = std::map<Key, int>();
+	m[a] = 10;
+	m[c] = 30;
+	m[b] = 11;
+	a.id = 9;
+	print(len(m));              // 2
+	print(m[b]);                // 11
+	print(m[c]);                // 30
+	print(containsKey(m, a));   // false
+	return 0;
+}
+```
 
 ## `multimap` and `ordered_multimap`
 
@@ -142,4 +220,4 @@ Container lengths and element counts, including `multiset.count(value)`, return 
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](containers.md) · [fr-FR](../../fr-FR/language-basics/containers.md) · [ja-JP](../../ja-JP/language-basics/containers.md) · [ko-KR](../../ko-KR/language-basics/containers.md) · [zh-CN](../../zh-CN/language-basics/containers.md) · [zh-TW](../../zh-TW/language-basics/containers.md)
+Language: [en-US](containers.md) · [de-DE](../../de-DE/language-basics/containers.md) · [es-ES](../../es-ES/language-basics/containers.md) · [fr-FR](../../fr-FR/language-basics/containers.md) · [it-IT](../../it-IT/language-basics/containers.md) · [ja-JP](../../ja-JP/language-basics/containers.md) · [ko-KR](../../ko-KR/language-basics/containers.md) · [pt-BR](../../pt-BR/language-basics/containers.md) · [ru-RU](../../ru-RU/language-basics/containers.md) · [zh-CN](../../zh-CN/language-basics/containers.md) · [zh-TW](../../zh-TW/language-basics/containers.md)

@@ -236,7 +236,7 @@ C++ 的 `VeroScript::WebAssembly::FRuntime` 支持语言选择、源代码检查
 
 <a id="compiler-diagnostics"></a>
 
-内置编译器会准备跨文件声明，并接受结构化注解；未知注解保留为元数据。浏览器 SDK 不注册原生注解处理器。导入 `delegate.vs` 后使用 `std::delegate` 和 `std::multicast_delegate`，其成员采用小写命名。诊断保留 `error`、`warning`、`info`、`hint` 级别；成功结果也可能包含非错误诊断。源码执行保留编译诊断，可复用程序则在编译结果中提供这些诊断。字节码使用固定 `VSBC` 标识和格式版本 `0.5.1`。旧开发构建生成的包与缓存应从源码重建。
+内置编译器会准备跨文件声明，并接受结构化注解；未知注解保留为元数据。浏览器 SDK 不注册原生注解处理器。导入 `delegate.vs` 后使用 `std::delegate` 和 `std::multicast_delegate`，其成员采用小写命名。诊断保留 `error`、`warning`、`info`、`hint` 级别；成功结果也可能包含非错误诊断。源码执行保留编译诊断，可复用程序则在编译结果中提供这些诊断。字节码使用固定 `VSBC` 标识和格式版本 `0.7.1`。旧开发构建生成的包与缓存应从源码重建。
 
 ## 交互输入所有权
 
@@ -286,4 +286,4 @@ SDK 输入提供器抛错或 Promise 被拒绝时，会终止本次执行并以�
 
 [用户文档](index.md) · [VeroScript](../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](index.md) · [zh-TW](../zh-TW/index.md)
+语言: [en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](index.md) · [zh-TW](../zh-TW/index.md)

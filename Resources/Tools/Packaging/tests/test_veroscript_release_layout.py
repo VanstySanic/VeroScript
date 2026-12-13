@@ -58,6 +58,37 @@ class ClassifiedLayoutTests(unittest.TestCase):
 		self.assertEqual(refs[0][0]['target'], 'any')
 		self.assertEqual(len(list((self.root / 'Resources/any').iterdir())), 1)
 
+		# Whole-collection mode must reject this 2-target fixture for missing the other 7 targets,
+		# while accurately deduplicating shared Resources in the handoff summary report.
+		summary_path = self.repo / '.tmp/qa/dual-arch-summary.json'
+		with self.assertRaisesRegex(ValueError, 'Missing consumer target index'):
+			release.verify_all_targets(self.root, self.repo, summary_report=summary_path)
+		summary = json.loads(summary_path.read_text(encoding='utf-8'))
+		self.assertEqual(summary['status'], 'failed')
+		self.assertFalse(summary['passed'])
+		self.assertEqual(summary['collection']['presentConsumerTargets'], ['linux-x64', 'linux-arm64'])
+		self.assertEqual(len(summary['collection']['missingConsumerTargets']), 7)
+		self.assertEqual(summary['collection']['sharedScopes'], ['any'])
+		x64_reach = summary['payloadSummary']['perTargetReachable']['linux-x64']
+		arm64_reach = summary['payloadSummary']['perTargetReachable']['linux-arm64']
+		self.assertGreater(x64_reach['fileCount'], 0)
+		self.assertGreater(arm64_reach['fileCount'], 0)
+		shared_manifest = release.read_business(
+			self.root / 'Resources/any' / self.fixture.versions['Resources'], 'any'
+		)
+		shared_count = len(shared_manifest['artifacts'])
+		shared_bytes = sum(item['size'] for item in shared_manifest['artifacts'])
+		self.assertGreater(shared_count, 0)
+		# Shared files count once in each target's reachable count, and only once in the collection total.
+		self.assertEqual(
+			summary['payloadSummary']['uniqueFileCount'],
+			x64_reach['fileCount'] + arm64_reach['fileCount'] - shared_count,
+		)
+		self.assertEqual(
+			summary['payloadSummary']['uniqueTotalBytes'],
+			x64_reach['totalBytes'] + arm64_reach['totalBytes'] - shared_bytes,
+		)
+
 	def test_source_category_changes_cannot_silently_leave_an_old_release_route(self):
 		with patch.dict(BUSINESS_ROUTES, {'Gui': 'Modules/Execution/Gui'}):
 			with self.assertRaisesRegex(ValueError, 'classification diverges'):

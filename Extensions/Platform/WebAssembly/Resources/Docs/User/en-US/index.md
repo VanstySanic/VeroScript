@@ -318,7 +318,7 @@ Host regions and script sessions have separate quotas, initially 16 MiB per buff
 
 <a id="compiler-diagnostics"></a>
 
-The embedded compiler prepares cross-file declarations and accepts structured annotations; unknown annotations remain metadata. The browser SDK does not register native annotation processors. Import `delegate.vs` for `std::delegate` and `std::multicast_delegate`, whose members use lowercase names. Diagnostics preserve `error`, `warning`, `info` and `hint`; successful results may contain non-error diagnostics. Source execution retains compilation diagnostics, while reusable programs expose them in the compile result. The bytecode uses the fixed `VSBC` identifier and format version `0.5.1`. Rebuild packages and caches from older development builds.
+The embedded compiler prepares cross-file declarations and accepts structured annotations; unknown annotations remain metadata. The browser SDK does not register native annotation processors. Import `delegate.vs` for `std::delegate` and `std::multicast_delegate`, whose members use lowercase names. Diagnostics preserve `error`, `warning`, `info` and `hint`; successful results may contain non-error diagnostics. Source execution retains compilation diagnostics, while reusable programs expose them in the compile result. The bytecode uses the fixed `VSBC` identifier and format version `0.7.1`. Rebuild packages and caches from older development builds.
 
 ## Interactive ownership
 
@@ -368,4 +368,4 @@ Core supplies `std::bigint` and `std::rational` through `bigint.vs`, `rational.v
 
 [User documentation](index.md) · [VeroScript](../../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+Language: [en-US](index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

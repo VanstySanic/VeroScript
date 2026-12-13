@@ -1094,7 +1094,7 @@ int main()
 		if (!Expect(Run(R"vs(
 class Base<T> { public: T read(const T& n = 4) { return n; } };
 class Child<U> : public Base<U> {
-public: long result() { long n = Super.read(); return n; }
+public: long result() { long n = Super::read(); return n; }
 };
 void main() { Child<long> c = Child<long>(); print(c.result()); }
 )vs", Output, &Error), "Super substitutes the declaring base's generic return type")
@@ -1113,7 +1113,7 @@ class Base { public:
     string read(const int& n) { return "ok"; }
 };
 class Child : public Base { public:
-    string result() { int n = 4; string s = Super.read(ref n); return s; }
+    string result() { int n = 4; string s = Super::read(&n); return s; }
 };
 void main() { Child c = Child(); print(c.result()); }
 )vs", Output, &Error), "Super return inference preserves explicit reference arguments")
@@ -1129,7 +1129,7 @@ void main() { Child c = Child(); print(c.result()); }
 		if (!Expect(Run(R"vs(
 class Base<T> { public: T n = 3; T& read() { return n; } };
 class Child<U> : public Base<U> { public:
-    void bump() { U& item = Super.read(); item++; }
+    void bump() { U& item = Super::read(); item++; }
 };
 void main() { Child<int> c = Child<int>(); c.bump(); print(c.n); }
 )vs", Output, &Error), "Super substitutes generic reference results")
@@ -1144,7 +1144,7 @@ void main() { Child<int> c = Child<int>(); c.bump(); print(c.n); }
 		std::string Error;
 		if (!Expect(CompileFails(R"vs(
 class Base { public: int read() = delete; };
-class Child : public Base { public: int call() { return Super.read(); } };
+class Child : public Base { public: int call() { return Super::read(); } };
 void main() { Child c = Child(); print(c.call()); }
 )vs", &Error), "Super rejects deleted methods during compilation")
 			|| !Expect(Contains(Error, "deleted"), "Super reports the deleted declaration"))

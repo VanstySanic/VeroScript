@@ -447,12 +447,9 @@
 				{
 					return EmitExpr(Argument, ExpectedType);
 				}
-				if (Argument.Kind != EExprKind::Ref)
-				{
-					Fail("reference parameter requires an explicit ref argument", Location);
-					return "default!";
-				}
-				const FExpr& Operand = *static_cast<const FRefExpr&>(Argument).Operand;
+				const FExpr& Operand = Argument.Kind == EExprKind::Ref
+				    ? *static_cast<const FRefExpr&>(Argument).Operand
+				    : Argument;
 				if (Parameter->bIsConst)
 				{
 					return EmitExpr(Operand, ExpectedType);
@@ -484,11 +481,6 @@
 				const bool bWritableRef = bParameterIsRef && (Flag & NativeParamFlagConstRef) == 0;
 				if (bWritableRef)
 				{
-					if (!bArgumentIsRef)
-					{
-						Fail("writable host ref parameter requires an explicit ref argument", Location);
-						return "default!";
-					}
 					if (!IsCSharpWritableRefTarget(Operand))
 					{
 						Fail("writable ref arguments in C# AOT currently require a local or global variable",
@@ -883,7 +875,16 @@
 			{
 				std::string Base;
 				std::vector<std::string> Args;
-				if (!SplitGenericType(ResolveAlias(Type), Base, Args) || Base != "handle" || Args.size() != 1)
+				if (!SplitGenericType(ResolveAlias(Type), Base, Args) || Args.size() != 1)
+				{
+					return false;
+				}
+				if (Base == "std.handle" || Base == "std::handle" || Base == "std.shared" || Base == "std::shared")
+				{
+					OutPayload = Args.front();
+					return true;
+				}
+				if (Base != "handle")
 				{
 					return false;
 				}
@@ -1184,7 +1185,7 @@
 					}
 					const std::vector<std::string> Args = SplitTypeArguments(
 					    std::string_view(Type).substr(Open + 1, Type.size() - Open - 2));
-					if (Base == "delegate" && bHasStandardEventDelegate && ResolveUserTypeSymbol(Base) == "delegate" && !Args.empty() && NormalizeType(ResolveAlias(Args.front())) == "void")
+					if ((Base == "delegate" || Base == "std.delegate" || Base == "std::delegate") && bHasStandardEventDelegate && ResolveUserTypeSymbol(Base) == "delegate" && !Args.empty() && NormalizeType(ResolveAlias(Args.front())) == "void")
 					{
 						std::string Result = "VsVoidDelegate" + std::to_string(Args.size() - 1);
 						if (Args.size() > 1)

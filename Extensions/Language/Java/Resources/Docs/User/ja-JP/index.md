@@ -80,13 +80,13 @@ public final class QuickStart {
 
 ```sh
 # 1. frontend: Java 17 宣言を JSON 意味モデルへ解析
-java -jar veroscript-java-tools-0.6.1.jar frontend --out build/model.json src/Example.java
+java -jar veroscript-java-tools-0.7.1.jar frontend --out build/model.json src/Example.java
 
 # 2. bindgen: bindings.json と <name>.java を出力（--out <dir> は必須）
-java -jar veroscript-java-tools-0.6.1.jar bindgen --out build/bindings --package com.example --name VeroScriptBindings src/Example.java
+java -jar veroscript-java-tools-0.7.1.jar bindgen --out build/bindings --package com.example --name VeroScriptBindings src/Example.java
 
 # 3. transpile: VeroScript ソースと <out>.map.json を出力
-java -jar veroscript-java-tools-0.6.1.jar transpile --out build/example.vs --entry Example src/Example.java
+java -jar veroscript-java-tools-0.7.1.jar transpile --out build/example.vs --entry Example src/Example.java
 ```
 
 - **`frontend`**（`--out path`、`--classpath paths`）: 対応する Java 17 宣言を解析し JSON 意味モデルを出力します。
@@ -147,4 +147,4 @@ public final class AotHost {
 
 <!-- locale-navigation -->
 
-[English](../en-US/index.md) · [Français](../fr-FR/index.md) · **日本語** · [한국어](../ko-KR/index.md) · [简体中文](../zh-CN/index.md) · [繁體中文](../zh-TW/index.md)
+[English](../en-US/index.md) · [Deutsch](../de-DE/index.md) · [Español](../es-ES/index.md) · [Français](../fr-FR/index.md) · [Italiano](../it-IT/index.md) · **日本語** · [한국어](../ko-KR/index.md) · [Português](../pt-BR/index.md) · [Русский](../ru-RU/index.md) · [简体中文](../zh-CN/index.md) · [繁體中文](../zh-TW/index.md)

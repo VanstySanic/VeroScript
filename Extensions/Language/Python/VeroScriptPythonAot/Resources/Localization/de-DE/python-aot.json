@@ -1,0 +1,5 @@
+{
+  "python_tools.aot_failed": "Python-AOT-Generierung fehlgeschlagen: {0}",
+  "python_tools.aot_output_missing": "Python-AOT meldete Erfolg, erzeugte jedoch keine gültige Ausgabe: {0}",
+  "python_tools.aot_manifest_invalid": "generiertes Python-AOT-Manifest ist ungültig: {0}"
+}

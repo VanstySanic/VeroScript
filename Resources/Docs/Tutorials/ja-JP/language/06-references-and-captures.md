@@ -183,4 +183,4 @@ int main()
 
 [チュートリアル](../index.md)
 
-言語: [en-US](../../en-US/language/06-references-and-captures.md) · [fr-FR](../../fr-FR/language/06-references-and-captures.md) · [ja-JP](06-references-and-captures.md) · [ko-KR](../../ko-KR/language/06-references-and-captures.md) · [zh-CN](../../zh-CN/language/06-references-and-captures.md) · [zh-TW](../../zh-TW/language/06-references-and-captures.md)
+言語: [en-US](../../en-US/language/06-references-and-captures.md) · [de-DE](../../de-DE/language/06-references-and-captures.md) · [es-ES](../../es-ES/language/06-references-and-captures.md) · [fr-FR](../../fr-FR/language/06-references-and-captures.md) · [it-IT](../../it-IT/language/06-references-and-captures.md) · [ja-JP](06-references-and-captures.md) · [ko-KR](../../ko-KR/language/06-references-and-captures.md) · [pt-BR](../../pt-BR/language/06-references-and-captures.md) · [ru-RU](../../ru-RU/language/06-references-and-captures.md) · [zh-CN](../../zh-CN/language/06-references-and-captures.md) · [zh-TW](../../zh-TW/language/06-references-and-captures.md)

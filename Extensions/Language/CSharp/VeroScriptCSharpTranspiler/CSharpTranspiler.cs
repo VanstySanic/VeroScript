@@ -1231,11 +1231,11 @@ public static partial class CSharpTranspiler
 
 				string prefix = symbol.RefKind switch
 				{
-					RefKind.Ref or RefKind.Out => "ref ",
 					RefKind.In or RefKind.RefReadOnlyParameter => "in ",
 					_ => ""
 				};
-				string parameterType = symbol.IsParams ? TypeName(((IArrayTypeSymbol)symbol.Type).ElementType, parameter.Type) + "..." : TypeName(symbol.Type, parameter.Type);
+				string refSuffix = symbol.RefKind is RefKind.Ref or RefKind.Out ? "&" : "";
+				string parameterType = symbol.IsParams ? TypeName(((IArrayTypeSymbol)symbol.Type).ElementType, parameter.Type) + "..." : TypeName(symbol.Type, parameter.Type) + refSuffix;
 				string value = prefix + parameterType + " " + symbol.Name;
 				if (parameter.Default is not null)
 				{
@@ -1332,11 +1332,11 @@ public static partial class CSharpTranspiler
 					{
 						string prefix = parameter.RefKind switch
 						{
-							RefKind.Ref or RefKind.Out => "ref ",
 							RefKind.In or RefKind.RefReadOnlyParameter => "in ",
 							_ => ""
 						};
-						return prefix + TypeName(parameter.Type, node);
+						string refSuffix = parameter.RefKind is RefKind.Ref or RefKind.Out ? "&" : "";
+						return prefix + TypeName(parameter.Type, node) + refSuffix;
 					}).ToArray();
 					string returnType = TypeName(invoke.ReturnType, node);
 					if (invoke.ReturnsByRefReadonly)
@@ -1748,7 +1748,7 @@ public static partial class CSharpTranspiler
 						return MemberName(member.Name);
 					}
 
-					string separator = receiver is INamespaceOrTypeSymbol ? "::" : ".";
+					string separator = receiver is INamespaceOrTypeSymbol || member.Expression is BaseExpressionSyntax ? "::" : ".";
 					return Expression(member.Expression) + separator + MemberName(member.Name);
 				}
 
@@ -1764,7 +1764,8 @@ public static partial class CSharpTranspiler
 						return "0";
 					}
 
-					return TypeName(model.GetTypeInfo(creation).Type ?? model.GetTypeInfo(creation.Type).Type, creation.Type) + "(" + string.Join(", ", creation.ArgumentList?.Arguments.Select(Argument) ?? []) + ")";
+					IMethodSymbol? constructor = model.GetSymbolInfo(creation).Symbol as IMethodSymbol;
+					return TypeName(model.GetTypeInfo(creation).Type ?? model.GetTypeInfo(creation.Type).Type, creation.Type) + "(" + Arguments(creation.ArgumentList?.Arguments ?? default, constructor) + ")";
 				}
 
 				case ImplicitObjectCreationExpressionSyntax creation:
@@ -1776,7 +1777,8 @@ public static partial class CSharpTranspiler
 					}
 
 					ITypeSymbol? created = model.GetTypeInfo(creation).ConvertedType;
-					return TypeName(created, creation) + "(" + string.Join(", ", creation.ArgumentList.Arguments.Select(Argument)) + ")";
+					IMethodSymbol? constructor = model.GetSymbolInfo(creation).Symbol as IMethodSymbol;
+					return TypeName(created, creation) + "(" + Arguments(creation.ArgumentList.Arguments, constructor) + ")";
 				}
 
 				case BinaryExpressionSyntax binary:
@@ -1892,11 +1894,11 @@ public static partial class CSharpTranspiler
 
 				string prefix = parameter.RefKind switch
 				{
-					RefKind.Ref or RefKind.Out => "ref ",
 					RefKind.In or RefKind.RefReadOnlyParameter => "in ",
 					_ => ""
 				};
-				parameters.Add(prefix + TypeName(parameter.Type, syntax) + " " + parameter.Name);
+				string refSuffix = parameter.RefKind is RefKind.Ref or RefKind.Out ? "&" : "";
+				parameters.Add(prefix + TypeName(parameter.Type, syntax) + refSuffix + " " + parameter.Name);
 			}
 
 			DataFlowAnalysis? flow = model.AnalyzeDataFlow(lambda);
@@ -1935,20 +1937,69 @@ public static partial class CSharpTranspiler
 			return result;
 		}
 
-		private string Argument(ArgumentSyntax argument)
+		private string Arguments(SeparatedSyntaxList<ArgumentSyntax> arguments, IMethodSymbol? method)
+		{
+			if (arguments.Count == 0)
+			{
+				return "";
+			}
+
+			List<string> rendered = new(arguments.Count);
+			for (int index = 0; index < arguments.Count; ++index)
+			{
+				ArgumentSyntax argument = arguments[index];
+				ITypeSymbol? targetType = TargetParameterType(method, argument, index);
+				rendered.Add(Argument(argument, targetType));
+			}
+
+			return string.Join(", ", rendered);
+		}
+
+		private ITypeSymbol? TargetParameterType(IMethodSymbol? method, ArgumentSyntax argument, int index)
+		{
+			if (method is null || method.Parameters.Length == 0)
+			{
+				return null;
+			}
+
+			if (index < method.Parameters.Length)
+			{
+				IParameterSymbol parameter = method.Parameters[index];
+				if (parameter.IsParams && parameter.Type is IArrayTypeSymbol paramsArray)
+				{
+					ITypeSymbol? expressionType = model.GetTypeInfo(argument.Expression).Type;
+					if (expressionType is not IArrayTypeSymbol)
+					{
+						return paramsArray.ElementType;
+					}
+				}
+
+				return parameter.Type;
+			}
+
+			IParameterSymbol last = method.Parameters[^1];
+			return last.IsParams && last.Type is IArrayTypeSymbol tailParams ? tailParams.ElementType : null;
+		}
+
+		private string Argument(ArgumentSyntax argument, ITypeSymbol? targetType = null)
 		{
 			if (argument.NameColon is not null)
 			{
 				Fail(argument, "named argument");
 			}
 
-			string prefix = argument.RefKindKeyword.Kind() switch
+			SyntaxKind refKind = argument.RefKindKeyword.Kind();
+			if (refKind is SyntaxKind.RefKeyword or SyntaxKind.OutKeyword)
 			{
-				SyntaxKind.RefKeyword or SyntaxKind.OutKeyword => "ref ",
-				SyntaxKind.InKeyword => "in ",
-				_ => ""
-			};
-			return prefix + Expression(argument.Expression);
+				return "&" + Expression(argument.Expression);
+			}
+
+			if (refKind == SyntaxKind.InKeyword)
+			{
+				return "in " + Expression(argument.Expression);
+			}
+
+			return ConvertArgumentExpression(argument.Expression, targetType);
 		}
 
 		private string NumericLiteral(LiteralExpressionSyntax literal)
@@ -1987,7 +2038,7 @@ public static partial class CSharpTranspiler
 				return ConsoleInvocation(invocation, method);
 			}
 
-			string arguments = string.Join(", ", invocation.ArgumentList.Arguments.Select(Argument));
+			string arguments = Arguments(invocation.ArgumentList.Arguments, method);
 			if (method is not null && IsEntryPoint(method))
 			{
 				return "main(" + arguments + ")";

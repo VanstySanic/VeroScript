@@ -49,7 +49,7 @@ int a = increment(41);
 int b = square(5);
 ```
 
-当函数类型包含引用参数时，调用点必须显式写出引用标记。公共示例推荐使用 `T&` 和 `&expression`；`ref T` 与 `ref expression` 仍是兼容写法：
+当函数类型包含引用参数时，调用会自动绑定引用（也可使用显式 `&expression` 标记进行消歧）：
 
 ```VeroScript
 void add_to(int& value, int amount)
@@ -59,7 +59,7 @@ void add_to(int& value, int amount)
 
 function(int&, int) -> void mutate = add_to;
 int value = 40;
-mutate(&value, 2);
+mutate(value, 2);
 ```
 
 ## 按值捕获
@@ -201,4 +201,4 @@ void capture_example()
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/language-basics/lambdas.md) · [fr-FR](../../fr-FR/language-basics/lambdas.md) · [ja-JP](../../ja-JP/language-basics/lambdas.md) · [ko-KR](../../ko-KR/language-basics/lambdas.md) · [zh-CN](lambdas.md) · [zh-TW](../../zh-TW/language-basics/lambdas.md)
+语言: [en-US](../../en-US/language-basics/lambdas.md) · [de-DE](../../de-DE/language-basics/lambdas.md) · [es-ES](../../es-ES/language-basics/lambdas.md) · [fr-FR](../../fr-FR/language-basics/lambdas.md) · [it-IT](../../it-IT/language-basics/lambdas.md) · [ja-JP](../../ja-JP/language-basics/lambdas.md) · [ko-KR](../../ko-KR/language-basics/lambdas.md) · [pt-BR](../../pt-BR/language-basics/lambdas.md) · [ru-RU](../../ru-RU/language-basics/lambdas.md) · [zh-CN](lambdas.md) · [zh-TW](../../zh-TW/language-basics/lambdas.md)

@@ -16,4 +16,4 @@ Android/iOS 앱에서 대상에 맞는 모바일 SDK를 사용합니다. 앱에�
 
 [튜토리얼](../index.md)
 
-언어: [en-US](../../en-US/toolchain/19-mobile-embedding.md) · [fr-FR](../../fr-FR/toolchain/19-mobile-embedding.md) · [ja-JP](../../ja-JP/toolchain/19-mobile-embedding.md) · [ko-KR](19-mobile-embedding.md) · [zh-CN](../../zh-CN/toolchain/19-mobile-embedding.md) · [zh-TW](../../zh-TW/toolchain/19-mobile-embedding.md)
+언어: [en-US](../../en-US/toolchain/19-mobile-embedding.md) · [de-DE](../../de-DE/toolchain/19-mobile-embedding.md) · [es-ES](../../es-ES/toolchain/19-mobile-embedding.md) · [fr-FR](../../fr-FR/toolchain/19-mobile-embedding.md) · [it-IT](../../it-IT/toolchain/19-mobile-embedding.md) · [ja-JP](../../ja-JP/toolchain/19-mobile-embedding.md) · [ko-KR](19-mobile-embedding.md) · [pt-BR](../../pt-BR/toolchain/19-mobile-embedding.md) · [ru-RU](../../ru-RU/toolchain/19-mobile-embedding.md) · [zh-CN](../../zh-CN/toolchain/19-mobile-embedding.md) · [zh-TW](../../zh-TW/toolchain/19-mobile-embedding.md)

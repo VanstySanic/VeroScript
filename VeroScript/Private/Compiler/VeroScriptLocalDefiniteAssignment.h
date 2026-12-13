@@ -39,6 +39,7 @@ namespace VeroScript
 	{
 		std::unordered_map<const FAssignExpr*, ELocalAssignmentKind> AssignmentKinds;
 		std::unordered_set<const FVarDeclStmt*> VariablesNeedingInitFlag;
+		bool bNormalExitReachable = true;
 		bool bHasError = false;
 		FScriptError Error;
 	};

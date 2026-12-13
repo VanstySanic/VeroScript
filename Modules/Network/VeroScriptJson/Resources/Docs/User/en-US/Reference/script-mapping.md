@@ -2,7 +2,7 @@
 
 `VS::Json::converter<T>` converts script objects in an active VM and generates input/output Schema. Register the native extension, then pass its bindings, processors, dependencies and Owners into the module environment before compiling. The project owner declares the `json` provider dependency. A catalog alone cannot install the compile processor. Native C++ mapping is independent.
 
-`write(ref value)` takes const ref explicitly. `write_with_options/read_with_options/try_write/try_read` and their options forms share the contract: ordinary failure returns false with VS::Json::error and unchanged output; success clears error. Cancellation, timeout and unrecoverable VM failures still terminate execution.
+`write(value)` takes a read-only reference (`const T&`). `write_with_options/read_with_options/try_write/try_read` and their options forms share the contract: ordinary failure returns false with VS::Json::error and unchanged output; success clears error. Cancellation, timeout and unrecoverable VM failures still terminate execution.
 
 Scalar bool/integer/finite-float/string values retain JSON types and checked ranges without integer-to-double conversion. Enums use member names, optionally JsonName. Arrays/deques/queues/stacks/priority queues use values() order, stacks bottom-to-top. Sets reject duplicates; multisets retain multiplicity. String-key map/ordered_map use objects; other maps and all multimaps require key_value_pairs arrays. Public struct/class instance fields are mapped, classes may be null, and VS::Json::value is unchanged. Hash-container order follows its contract; use ordered containers for insertion order. Special host/function types need explicit converters.
 
@@ -37,7 +37,7 @@ public:
 int main()
 {
 	Record source = Record();
-	VS::Json::value document = VS::Json::converter<Record>::write(ref source);
+	VS::Json::value document = VS::Json::converter<Record>::write(source);
 	Record result = VS::Json::converter<Record>::read(document);
 	VS::Json::schema shape = VS::Json::compile_schema(VS::Json::converter<Record>::schema());
 	assert(result.id == 7 && shape.is_valid(document));
@@ -57,4 +57,4 @@ static VS::Json::value schema(VS::Json::mapping_context context);
 
 [JSON](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/en-US/index.md)
 
-[en-US](script-mapping.md) · [fr-FR](../../fr-FR/Reference/script-mapping.md) · [ja-JP](../../ja-JP/Reference/script-mapping.md) · [ko-KR](../../ko-KR/Reference/script-mapping.md) · [zh-CN](../../zh-CN/Reference/script-mapping.md) · [zh-TW](../../zh-TW/Reference/script-mapping.md)
+[en-US](script-mapping.md) · [de-DE](../../de-DE/Reference/script-mapping.md) · [es-ES](../../es-ES/Reference/script-mapping.md) · [fr-FR](../../fr-FR/Reference/script-mapping.md) · [it-IT](../../it-IT/Reference/script-mapping.md) · [ja-JP](../../ja-JP/Reference/script-mapping.md) · [ko-KR](../../ko-KR/Reference/script-mapping.md) · [pt-BR](../../pt-BR/Reference/script-mapping.md) · [ru-RU](../../ru-RU/Reference/script-mapping.md) · [zh-CN](../../zh-CN/Reference/script-mapping.md) · [zh-TW](../../zh-TW/Reference/script-mapping.md)

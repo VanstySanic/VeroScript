@@ -16,8 +16,8 @@ veroscript --vm-backend=./custom-vm script.vs
 기존 CMake 호스트 대상 `app`에서 호환되는 두 SDK 패키지를 찾고 두 대상을 링크합니다. 실행 전 각 원시 VM을 명시적으로 설정하세요. 링크만으로는 선택되지 않습니다. C++ Session/Engine은 `FEngineConfig` 또는 대응 선택 API를 사용합니다.
 
 ```cmake
-find_package(VeroScript 0.6.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptBytecodeVm 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScript 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptBytecodeVm 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScript VeroScript::VeroScriptBytecodeVm)
 ```
@@ -48,4 +48,4 @@ VeroScript::BytecodeVm::Configure(vm);
 
 [User](../../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

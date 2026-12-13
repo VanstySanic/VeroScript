@@ -166,6 +166,57 @@ int main()
 
 An abstract class can declare a pure virtual method such as `virtual int value() const = 0;`. A class with an unimplemented pure virtual slot cannot be instantiated. A virtual destructor ensures the correct destruction path when a derived object is destroyed through a base-class identity.
 
+### Explicit ancestor method calls
+
+To bypass dynamic dispatch for one call and invoke a specific ancestor's implementation, qualify the method name with the target ancestor type using `::`:
+
+```VeroScript
+class A
+{
+public:
+	virtual int value() const
+	{
+		return 1;
+	}
+};
+
+class B : public A
+{
+public:
+	int value() const override
+	{
+		return A::value() + 10;
+	}
+};
+
+class C : public B
+{
+public:
+	int fromA() const
+	{
+		return A::value(); // 1 (skips B)
+	}
+
+	int fromSuper() const
+	{
+		return Super::value(); // 11 (immediate base B)
+	}
+};
+
+int main()
+{
+	C item = C();
+	print(item.A::value()); // 1
+	print(item.B::value()); // 11
+	return 0;
+}
+```
+
+- Inside an instance method, `A::f()` and `this.A::f()` invoke `A`'s implementation on the current object. Outside, use `obj.A::f()` (or qualified/generic ancestor names such as `obj.N::Base<int>::f()`).
+- Unlike `Super::f()`, which always targets the immediate base class, explicit ancestor qualification can target any reachable direct or indirect base class, or disambiguate multiple inheritance (`Left::f()` vs `Right::f()`).
+- Only the qualified call itself is statically bound; ordinary virtual calls made inside the chosen base method still dispatch dynamically on the actual object.
+- If a derived type also declares a field with the same name as an ancestor type `A`, `obj.A.f()` accesses the field while `obj.A::f()` is diagnosed as a conflict; introduce a type alias (`using ParentA = A;`) and write `obj.ParentA::f()` to select the ancestor implementation.
+
 The complete rules for interfaces, inheritance access, and multiple inheritance are covered in the [Interfaces](interfaces.md) documentation.
 
 ## Destructors
@@ -226,4 +277,4 @@ Direct or mutual recursive struct fields stored by value remain invalid. Cyclic 
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](classes.md) · [fr-FR](../../fr-FR/language-basics/classes.md) · [ja-JP](../../ja-JP/language-basics/classes.md) · [ko-KR](../../ko-KR/language-basics/classes.md) · [zh-CN](../../zh-CN/language-basics/classes.md) · [zh-TW](../../zh-TW/language-basics/classes.md)
+Language: [en-US](classes.md) · [de-DE](../../de-DE/language-basics/classes.md) · [es-ES](../../es-ES/language-basics/classes.md) · [fr-FR](../../fr-FR/language-basics/classes.md) · [it-IT](../../it-IT/language-basics/classes.md) · [ja-JP](../../ja-JP/language-basics/classes.md) · [ko-KR](../../ko-KR/language-basics/classes.md) · [pt-BR](../../pt-BR/language-basics/classes.md) · [ru-RU](../../ru-RU/language-basics/classes.md) · [zh-CN](../../zh-CN/language-basics/classes.md) · [zh-TW](../../zh-TW/language-basics/classes.md)

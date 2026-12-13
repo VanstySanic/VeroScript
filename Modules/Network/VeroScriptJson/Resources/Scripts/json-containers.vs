@@ -8,7 +8,7 @@ namespace VS::Json::Internal
 	bool mapping_encode(const set<T>& input, VS::Json::value & output, VS::Json::mapping_context context, JsonGuard guard = 0)
 	{
 		array<T> items = input.values();
-		return VS::Json::Internal::mapping_encode<int>(ref items, ref output, context);
+		return VS::Json::Internal::mapping_encode<int>(&items, &output, context);
 	}
 }
 // @json-declaration:members
@@ -35,7 +35,7 @@ namespace VS::Json::Internal
 			}
 			T holder = VS::Json::Internal::mapping_initial<int>(type<T>(), input.at(index), context);
 			context.use_fresh(type<T>().qualified_name);
-			if (!VS::Json::Internal::mapping_decode<int>(input.at(index), ref holder, context))
+			if (!VS::Json::Internal::mapping_decode<int>(input.at(index), &holder, context))
 			{
 				context.pop();
 				context.leave();
@@ -76,7 +76,7 @@ namespace VS::Json::Internal
 	bool mapping_encode(const multiset<T>& input, VS::Json::value & output, VS::Json::mapping_context context, JsonGuard guard = 0)
 	{
 		array<T> items = input.values();
-		return VS::Json::Internal::mapping_encode<int>(ref items, ref output, context);
+		return VS::Json::Internal::mapping_encode<int>(&items, &output, context);
 	}
 }
 // @json-declaration:members
@@ -103,7 +103,7 @@ namespace VS::Json::Internal
 			}
 			T holder = VS::Json::Internal::mapping_initial<int>(type<T>(), input.at(index), context);
 			context.use_fresh(type<T>().qualified_name);
-			if (!VS::Json::Internal::mapping_decode<int>(input.at(index), ref holder, context))
+			if (!VS::Json::Internal::mapping_decode<int>(input.at(index), &holder, context))
 			{
 				context.pop();
 				context.leave();
@@ -136,7 +136,7 @@ namespace VS::Json::Internal
 	bool mapping_encode(const ordered_multiset<T>& input, VS::Json::value & output, VS::Json::mapping_context context, JsonGuard guard = 0)
 	{
 		array<T> items = input.values();
-		return VS::Json::Internal::mapping_encode<int>(ref items, ref output, context);
+		return VS::Json::Internal::mapping_encode<int>(&items, &output, context);
 	}
 }
 // @json-declaration:members
@@ -163,7 +163,7 @@ namespace VS::Json::Internal
 			}
 			T holder = VS::Json::Internal::mapping_initial<int>(type<T>(), input.at(index), context);
 			context.use_fresh(type<T>().qualified_name);
-			if (!VS::Json::Internal::mapping_decode<int>(input.at(index), ref holder, context))
+			if (!VS::Json::Internal::mapping_decode<int>(input.at(index), &holder, context))
 			{
 				context.pop();
 				context.leave();
@@ -196,7 +196,7 @@ namespace VS::Json::Internal
 	bool mapping_encode(const queue<T>& input, VS::Json::value & output, VS::Json::mapping_context context, JsonGuard guard = 0)
 	{
 		array<T> items = input.values();
-		return VS::Json::Internal::mapping_encode<int>(ref items, ref output, context);
+		return VS::Json::Internal::mapping_encode<int>(&items, &output, context);
 	}
 }
 // @json-declaration:members
@@ -223,7 +223,7 @@ namespace VS::Json::Internal
 			}
 			T holder = VS::Json::Internal::mapping_initial<int>(type<T>(), input.at(index), context);
 			context.use_fresh(type<T>().qualified_name);
-			if (!VS::Json::Internal::mapping_decode<int>(input.at(index), ref holder, context))
+			if (!VS::Json::Internal::mapping_decode<int>(input.at(index), &holder, context))
 			{
 				context.pop();
 				context.leave();
@@ -256,7 +256,7 @@ namespace VS::Json::Internal
 	bool mapping_encode(const stack<T>& input, VS::Json::value & output, VS::Json::mapping_context context, JsonGuard guard = 0)
 	{
 		array<T> items = input.values();
-		return VS::Json::Internal::mapping_encode<int>(ref items, ref output, context);
+		return VS::Json::Internal::mapping_encode<int>(&items, &output, context);
 	}
 }
 // @json-declaration:members
@@ -283,7 +283,7 @@ namespace VS::Json::Internal
 			}
 			T holder = VS::Json::Internal::mapping_initial<int>(type<T>(), input.at(index), context);
 			context.use_fresh(type<T>().qualified_name);
-			if (!VS::Json::Internal::mapping_decode<int>(input.at(index), ref holder, context))
+			if (!VS::Json::Internal::mapping_decode<int>(input.at(index), &holder, context))
 			{
 				context.pop();
 				context.leave();
@@ -316,7 +316,7 @@ namespace VS::Json::Internal
 	bool mapping_encode(const priority_queue<T>& input, VS::Json::value & output, VS::Json::mapping_context context, JsonGuard guard = 0)
 	{
 		array<T> items = input.values();
-		return VS::Json::Internal::mapping_encode<int>(ref items, ref output, context);
+		return VS::Json::Internal::mapping_encode<int>(&items, &output, context);
 	}
 }
 // @json-declaration:members
@@ -343,7 +343,7 @@ namespace VS::Json::Internal
 			}
 			T holder = VS::Json::Internal::mapping_initial<int>(type<T>(), input.at(index), context);
 			context.use_fresh(type<T>().qualified_name);
-			if (!VS::Json::Internal::mapping_decode<int>(input.at(index), ref holder, context))
+			if (!VS::Json::Internal::mapping_decode<int>(input.at(index), &holder, context))
 			{
 				context.pop();
 				context.leave();
@@ -376,7 +376,7 @@ namespace VS::Json::Internal
 	bool mapping_encode(const deque<T>& input, VS::Json::value & output, VS::Json::mapping_context context, JsonGuard guard = 0)
 	{
 		array<T> items = input.values();
-		return VS::Json::Internal::mapping_encode<int>(ref items, ref output, context);
+		return VS::Json::Internal::mapping_encode<int>(&items, &output, context);
 	}
 }
 // @json-declaration:members
@@ -403,7 +403,7 @@ namespace VS::Json::Internal
 			}
 			T holder = VS::Json::Internal::mapping_initial<int>(type<T>(), input.at(index), context);
 			context.use_fresh(type<T>().qualified_name);
-			if (!VS::Json::Internal::mapping_decode<int>(input.at(index), ref holder, context))
+			if (!VS::Json::Internal::mapping_decode<int>(input.at(index), &holder, context))
 			{
 				context.pop();
 				context.leave();
@@ -460,7 +460,7 @@ namespace VS::Json::Internal
 				context.leave();
 				return false;
 			}
-			bool success = VS::Json::Internal::mapping_encode<int>(ref key, ref encoded_key, context);
+			bool success = VS::Json::Internal::mapping_encode<int>(&key, &encoded_key, context);
 			if (pairs)
 			{
 				context.pop();
@@ -473,7 +473,7 @@ namespace VS::Json::Internal
 			}
 			if (success)
 			{
-				success = VS::Json::Internal::mapping_encode<int>(ref item, ref encoded_item, context);
+				success = VS::Json::Internal::mapping_encode<int>(&item, &encoded_item, context);
 				if (pairs)
 				{
 					context.pop();
@@ -570,7 +570,7 @@ namespace VS::Json::Internal
 			}
 			K key = VS::Json::Internal::mapping_initial<int>(type<K>(), key_input, context);
 			context.use_fresh(type<K>().qualified_name);
-			success = VS::Json::Internal::mapping_decode<int>(key_input, ref key, context);
+			success = VS::Json::Internal::mapping_decode<int>(key_input, &key, context);
 			if (pairs)
 			{
 				context.pop();
@@ -603,7 +603,7 @@ namespace VS::Json::Internal
 			}
 			V item = VS::Json::Internal::mapping_initial<int>(type<V>(), item_input, context);
 			context.use_fresh(type<V>().qualified_name);
-			success = VS::Json::Internal::mapping_decode<int>(item_input, ref item, context);
+			success = VS::Json::Internal::mapping_decode<int>(item_input, &item, context);
 			if (pairs)
 			{
 				context.pop();
@@ -689,7 +689,7 @@ namespace VS::Json::Internal
 				context.leave();
 				return false;
 			}
-			bool success = VS::Json::Internal::mapping_encode<int>(ref key, ref encoded_key, context);
+			bool success = VS::Json::Internal::mapping_encode<int>(&key, &encoded_key, context);
 			if (pairs)
 			{
 				context.pop();
@@ -702,7 +702,7 @@ namespace VS::Json::Internal
 			}
 			if (success)
 			{
-				success = VS::Json::Internal::mapping_encode<int>(ref item, ref encoded_item, context);
+				success = VS::Json::Internal::mapping_encode<int>(&item, &encoded_item, context);
 				if (pairs)
 				{
 					context.pop();
@@ -799,7 +799,7 @@ namespace VS::Json::Internal
 			}
 			K key = VS::Json::Internal::mapping_initial<int>(type<K>(), key_input, context);
 			context.use_fresh(type<K>().qualified_name);
-			success = VS::Json::Internal::mapping_decode<int>(key_input, ref key, context);
+			success = VS::Json::Internal::mapping_decode<int>(key_input, &key, context);
 			if (pairs)
 			{
 				context.pop();
@@ -832,7 +832,7 @@ namespace VS::Json::Internal
 			}
 			V item = VS::Json::Internal::mapping_initial<int>(type<V>(), item_input, context);
 			context.use_fresh(type<V>().qualified_name);
-			success = VS::Json::Internal::mapping_decode<int>(item_input, ref item, context);
+			success = VS::Json::Internal::mapping_decode<int>(item_input, &item, context);
 			if (pairs)
 			{
 				context.pop();
@@ -919,7 +919,7 @@ namespace VS::Json::Internal
 					context.leave();
 					return false;
 				}
-				bool success = VS::Json::Internal::mapping_encode<int>(ref key, ref encoded_key, context);
+				bool success = VS::Json::Internal::mapping_encode<int>(&key, &encoded_key, context);
 				if (pairs)
 				{
 					context.pop();
@@ -932,7 +932,7 @@ namespace VS::Json::Internal
 				}
 				if (success)
 				{
-					success = VS::Json::Internal::mapping_encode<int>(ref item, ref encoded_item, context);
+					success = VS::Json::Internal::mapping_encode<int>(&item, &encoded_item, context);
 					if (pairs)
 					{
 						context.pop();
@@ -1030,7 +1030,7 @@ namespace VS::Json::Internal
 			}
 			K key = VS::Json::Internal::mapping_initial<int>(type<K>(), key_input, context);
 			context.use_fresh(type<K>().qualified_name);
-			success = VS::Json::Internal::mapping_decode<int>(key_input, ref key, context);
+			success = VS::Json::Internal::mapping_decode<int>(key_input, &key, context);
 			if (pairs)
 			{
 				context.pop();
@@ -1063,7 +1063,7 @@ namespace VS::Json::Internal
 			}
 			V item = VS::Json::Internal::mapping_initial<int>(type<V>(), item_input, context);
 			context.use_fresh(type<V>().qualified_name);
-			success = VS::Json::Internal::mapping_decode<int>(item_input, ref item, context);
+			success = VS::Json::Internal::mapping_decode<int>(item_input, &item, context);
 			if (pairs)
 			{
 				context.pop();
@@ -1143,7 +1143,7 @@ namespace VS::Json::Internal
 					context.leave();
 					return false;
 				}
-				bool success = VS::Json::Internal::mapping_encode<int>(ref key, ref encoded_key, context);
+				bool success = VS::Json::Internal::mapping_encode<int>(&key, &encoded_key, context);
 				if (pairs)
 				{
 					context.pop();
@@ -1156,7 +1156,7 @@ namespace VS::Json::Internal
 				}
 				if (success)
 				{
-					success = VS::Json::Internal::mapping_encode<int>(ref item, ref encoded_item, context);
+					success = VS::Json::Internal::mapping_encode<int>(&item, &encoded_item, context);
 					if (pairs)
 					{
 						context.pop();
@@ -1254,7 +1254,7 @@ namespace VS::Json::Internal
 			}
 			K key = VS::Json::Internal::mapping_initial<int>(type<K>(), key_input, context);
 			context.use_fresh(type<K>().qualified_name);
-			success = VS::Json::Internal::mapping_decode<int>(key_input, ref key, context);
+			success = VS::Json::Internal::mapping_decode<int>(key_input, &key, context);
 			if (pairs)
 			{
 				context.pop();
@@ -1287,7 +1287,7 @@ namespace VS::Json::Internal
 			}
 			V item = VS::Json::Internal::mapping_initial<int>(type<V>(), item_input, context);
 			context.use_fresh(type<V>().qualified_name);
-			success = VS::Json::Internal::mapping_decode<int>(item_input, ref item, context);
+			success = VS::Json::Internal::mapping_decode<int>(item_input, &item, context);
 			if (pairs)
 			{
 				context.pop();

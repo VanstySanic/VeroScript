@@ -211,7 +211,7 @@ namespace VeroScript
 		// delegate<R[,A[,B]]> / multicast_delegate[[A[,B]]] (delegate.vs).
 		// Soft-listed so generic type apps parse even when soft injection is deferred.
 		// Soft-yield is by type-param arity only — non-generic `struct pair` can coexist.
-		return Name == "pair" || Name == "handle" || Name == "optional" || Name == "type" || Name == "field_info" || Name == "method_info" || Name == "module_info" || Name == "function_info" || Name == "global_info" || Name == "enum_member_info" || Name == "source_node_info" || Name == "annotation_info" || Name == "annotation_argument_info" || Name == "comment_info" || Name == "annotation_definition_info" || Name == "weak" || Name == "delegate" || Name == "multicast_delegate";
+		return Name == "pair" || Name == "std.pair" || Name == "handle" || Name == "std.handle" || Name == "optional" || Name == "type" || Name == "field_info" || Name == "method_info" || Name == "module_info" || Name == "function_info" || Name == "global_info" || Name == "enum_member_info" || Name == "source_node_info" || Name == "annotation_info" || Name == "annotation_argument_info" || Name == "comment_info" || Name == "annotation_definition_info" || Name == "weak" || Name == "delegate" || Name == "std.delegate" || Name == "multicast_delegate" || Name == "std.multicast_delegate";
 	}
 
 	bool VeroScriptParser::IsInterfaceName(const std::string_view Name) const
@@ -296,7 +296,7 @@ namespace VeroScript
 		}
 		// Soft builtins (arity-matched soft-yield): pair / handle / delegate / multicast_delegate
 		// stay parseable as type names even when a non-matching-arity user type shares the name.
-		if (Name == "pair" || Name == "handle" || Name == "delegate" || Name == "multicast_delegate")
+		if (Name == "pair" || Name == "std.pair" || Name == "handle" || Name == "std.handle" || Name == "delegate" || Name == "std.delegate" || Name == "multicast_delegate" || Name == "std.multicast_delegate")
 		{
 			return true;
 		}
@@ -664,6 +664,455 @@ namespace VeroScript
 	bool VeroScriptParser::ParseOptionalFunctionBounds(FFunctionDecl& Function)
 	{
 		return ParseOptionalWhereBounds(Function.TypeParams, Function.Bounds, "function");
+	}
+
+	bool VeroScriptParser::ParseOptionalRequiresClause(
+	    const bool bIsGeneric,
+	    FRequiresClause& OutClause,
+	    const char* const GenericKindNoun)
+	{
+		if (!(Check(ETokenKind::Identifier) && Peek().Lexeme == "requires"))
+		{
+			return true;
+		}
+		const std::size_t RequiresBegin = Current;
+		const FToken RequiresToken = Advance();
+		if (!bIsGeneric)
+		{
+			ReportErrorAt(
+			    RequiresToken,
+			    std::string("'requires' clause requires a generic ") + GenericKindNoun);
+			return false;
+		}
+		const std::size_t CondBegin = Current;
+		std::unique_ptr<FExpr> Condition;
+		if (MatchSymbol("("))
+		{
+			Condition = ParseExpression();
+			if (!Condition || bHasError)
+			{
+				if (!bHasError)
+				{
+					ReportErrorAt(Peek(), "expected boolean constant expression in 'requires' clause");
+				}
+				return false;
+			}
+			if (!MatchSymbol(")"))
+			{
+				ReportErrorAt(Peek(), "expected ')' after 'requires' condition");
+				return false;
+			}
+		}
+		else
+		{
+			// Paren-free form is allowed ONLY when the entire condition is a single concept reference:
+			// `requires Readable<T>` or `requires Rules::Addable<T>` or `requires ::Rules::Addable<T>`.
+			const FSourceLocation HeadLocation = Peek().Location;
+			bool bRootQualified = MatchSymbol("::");
+			if (!Match(ETokenKind::Identifier))
+			{
+				ReportErrorAt(Peek(), "parentheses are required around general 'requires' condition; parentheses may be omitted only for a single concept reference");
+				return false;
+			}
+			std::string FirstSegment(Previous().Lexeme);
+			std::unique_ptr<FExpr> RefExpr = std::make_unique<FIdentifierExpr>(bRootQualified ? "::" + FirstSegment : FirstSegment);
+			RefExpr->Location = HeadLocation;
+			while (MatchSymbol("::"))
+			{
+				const FSourceLocation SepLoc = Previous().Location;
+				if (!Match(ETokenKind::Identifier))
+				{
+					ReportErrorAt(Peek(), "expected concept name after '::' in 'requires' clause");
+					return false;
+				}
+				auto Member = std::make_unique<FMemberAccessExpr>(std::move(RefExpr), std::string(Previous().Lexeme));
+				Member->Separator = EMemberAccessSeparator::Scope;
+				Member->SeparatorLocation = SepLoc;
+				Member->Location = Previous().Location;
+				RefExpr = std::move(Member);
+			}
+			if (!MatchSymbol("<"))
+			{
+				ReportErrorAt(Peek(), "parentheses are required around general 'requires' condition; parentheses may be omitted only for a single concept reference");
+				return false;
+			}
+			std::vector<std::string> TypeArgs;
+			do
+			{
+				if (CheckSymbol(">") || CheckSymbol(">>"))
+				{
+					break;
+				}
+				TypeArgs.push_back(ParseExpressionTypeArgumentName());
+			}
+			while (!bHasError && MatchSymbol(","));
+			if (bHasError || !MatchCloseGeneric())
+			{
+				if (!bHasError)
+				{
+					ReportErrorAt(Peek(), "expected '>' after concept arguments in 'requires' clause");
+				}
+				return false;
+			}
+			if (RefExpr->Kind == EExprKind::Identifier)
+			{
+				auto& Ident = static_cast<FIdentifierExpr&>(*RefExpr);
+				Ident.TypeArgs = std::move(TypeArgs);
+				Ident.bExplicitTemplateArguments = true;
+			}
+			else if (RefExpr->Kind == EExprKind::MemberAccess)
+			{
+				auto& Member = static_cast<FMemberAccessExpr&>(*RefExpr);
+				Member.TypeArgs = std::move(TypeArgs);
+				Member.bExplicitTemplateArguments = true;
+			}
+			if (CheckSymbol("&&") || CheckSymbol("||") || CheckSymbol("==") || CheckSymbol("!=") || CheckSymbol("?"))
+			{
+				ReportErrorAt(Peek(), "parentheses are required around compound 'requires' condition");
+				return false;
+			}
+			Condition = std::move(RefExpr);
+		}
+		const std::size_t CondEnd = Current;
+		if (Condition && Condition->Kind == EExprKind::Requires)
+		{
+			ReportErrorAt(Condition->Location, "requires-expression is only allowed inside a concept definition");
+			return false;
+		}
+		OutClause.Condition = std::move(Condition);
+		OutClause.Location = RequiresToken.Location;
+		OutClause.ConditionSource.clear();
+		for (std::size_t I = CondBegin; I < CondEnd; ++I)
+		{
+			if (!OutClause.ConditionSource.empty())
+			{
+				OutClause.ConditionSource.push_back(' ');
+			}
+			OutClause.ConditionSource.append(Tokens[I].Lexeme);
+		}
+		if (!SourceText.empty() && CondEnd > RequiresBegin)
+		{
+			OutClause.SourceRange = CaptureSourceRange(RequiresBegin, CondEnd);
+		}
+		else
+		{
+			OutClause.SourceRange.Position.Begin = {std::string(FileLabel), RequiresToken.Location.Line, RequiresToken.Location.Column};
+			const FToken& EndTok = CondEnd > 0 ? Tokens[CondEnd - 1] : RequiresToken;
+			OutClause.SourceRange.Position.End = {std::string(FileLabel), EndTok.Location.Line, EndTok.Location.Column};
+		}
+		if (Check(ETokenKind::Keyword) && Peek().Lexeme == "where")
+		{
+			ReportErrorAt(Peek(), "'where' clause must precede 'requires' clause");
+			return false;
+		}
+		if (Check(ETokenKind::Identifier) && Peek().Lexeme == "requires")
+		{
+			ReportErrorAt(Peek(), "duplicate 'requires' clause");
+			return false;
+		}
+		return true;
+	}
+
+	bool VeroScriptParser::LooksLikeConceptDecl(const bool /*bHasTemplatePrefix*/) const
+	{
+		if (!(Check(ETokenKind::Identifier) && Peek().Lexeme == "concept"))
+		{
+			return false;
+		}
+		if (Current + 2 >= Tokens.size() || Tokens[Current + 1].Kind != ETokenKind::Identifier)
+		{
+			return false;
+		}
+		if (Tokens[Current + 2].Kind == ETokenKind::Symbol && Tokens[Current + 2].Lexeme == "=")
+		{
+			return true;
+		}
+		if (Tokens[Current + 2].Kind == ETokenKind::Symbol && Tokens[Current + 2].Lexeme == "<")
+		{
+			std::size_t Scan = Current + 3;
+			std::size_t Angles = 1;
+			std::size_t Parens = 0;
+			while (Scan < Tokens.size() && Angles > 0)
+			{
+				const auto Lex = Tokens[Scan].Lexeme;
+				if (Lex == "(") ++Parens;
+				else if (Lex == ")" && Parens > 0) --Parens;
+				else if (Parens == 0)
+				{
+					if (Lex == "<") ++Angles;
+					else if (Lex == ">") --Angles;
+					else if (Lex == ">>") Angles = Angles >= 2 ? Angles - 2 : 0;
+					else if (Lex == ";" || Lex == "{" || Lex == "}") return false;
+				}
+				++Scan;
+			}
+			return Angles == 0 && Scan < Tokens.size() && Tokens[Scan].Kind == ETokenKind::Symbol && Tokens[Scan].Lexeme == "=";
+		}
+		return false;
+	}
+
+	bool VeroScriptParser::ParseConceptDecl(
+	    const bool bExported,
+	    FDeclMeta&& DeclMeta,
+	    std::vector<std::string> PrefixTypeParams,
+	    std::vector<std::string> PrefixTypeParamDefaults,
+	    FTemplateParameterList PrefixTemplateParameters)
+	{
+		const std::size_t DeclBegin = Current;
+		const FSourceLocation Location = Peek().Location;
+		if (!Match(ETokenKind::Identifier) || Previous().Lexeme != "concept")
+		{
+			return false;
+		}
+		if (!Match(ETokenKind::Identifier))
+		{
+			ReportErrorAt(Peek(), "expected concept name");
+			return false;
+		}
+		const FToken NameToken = Previous();
+		const std::string QualifiedName = QualifyDeclName(std::string(NameToken.Lexeme));
+
+		FConceptDecl Concept;
+		Concept.Name = QualifiedName;
+		Concept.ModulePath.assign(FileLabel);
+		Concept.bExported = bExported;
+		Concept.DeclMeta = std::move(DeclMeta);
+		Concept.Location = Location;
+		Concept.TypeParams = std::move(PrefixTypeParams);
+		Concept.TypeParamDefaults = std::move(PrefixTypeParamDefaults);
+		Concept.TemplateParameters = std::move(PrefixTemplateParameters);
+
+		const bool bHasPrefix = !TemplateParameterNames(Concept).empty();
+		if (MatchSymbol("<"))
+		{
+			if (bHasPrefix)
+			{
+				ReportErrorAt(Previous(), "cannot combine a template<...> prefix with concept-name parameters");
+				return false;
+			}
+			if (!ParseTypeParameterList(Concept.TypeParams, Concept.TypeParamDefaults, &Concept.TemplateParameters))
+			{
+				return false;
+			}
+		}
+		if (TemplateParameterNames(Concept).empty())
+		{
+			ReportErrorAt(NameToken, "concept declaration requires at least one template parameter");
+			return false;
+		}
+		for (const auto& Param : Concept.TemplateParameters.GetParameters())
+		{
+			if (!Param.ConceptConstraintName.empty() || Param.bPendingShorthandDisambiguation)
+			{
+				ReportErrorAt(Param.Location, "concept-constrained template parameter shorthand is not supported on concept declarations");
+				return false;
+			}
+		}
+		if (!MatchSymbol("="))
+		{
+			ReportErrorAt(Peek(), "expected '=' in concept declaration");
+			return false;
+		}
+
+		// Activate concept template parameters while parsing the constraint expression.
+		const auto SavedTypeParams = ActiveTypeParams;
+		const auto SavedValueParams = ActiveValueParams;
+		struct FConceptScopeGuard
+		{
+			std::unordered_set<std::string>& TypeParamsRef;
+			std::unordered_map<std::string, FTemplateParameter>& ValueParamsRef;
+			const std::unordered_set<std::string>& SavedTypes;
+			const std::unordered_map<std::string, FTemplateParameter>& SavedValues;
+			~FConceptScopeGuard()
+			{
+				TypeParamsRef = SavedTypes;
+				ValueParamsRef = SavedValues;
+			}
+		} ScopeGuard{ActiveTypeParams, ActiveValueParams, SavedTypeParams, SavedValueParams};
+
+		for (const auto& Param : Concept.TemplateParameters.GetParameters())
+		{
+			if (Param.Kind == ETemplateParameterKind::Type)
+			{
+				ActiveTypeParams.insert(Param.Name);
+			}
+			else
+			{
+				ActiveValueParams[Param.Name] = Param;
+			}
+		}
+		for (const auto& Name : Concept.TypeParams)
+		{
+			ActiveTypeParams.insert(Name);
+		}
+
+		const std::size_t ExprBegin = Current;
+		Concept.Constraint = ParseExpression();
+		if (!Concept.Constraint || bHasError)
+		{
+			if (!bHasError)
+			{
+				ReportErrorAt(Peek(), "expected constraint expression in concept declaration");
+			}
+			return false;
+		}
+		const std::size_t ExprEnd = Current;
+		for (std::size_t I = ExprBegin; I < ExprEnd; ++I)
+		{
+			if (!Concept.ConstraintSource.empty())
+			{
+				Concept.ConstraintSource.push_back(' ');
+			}
+			Concept.ConstraintSource.append(Tokens[I].Lexeme);
+		}
+		if (!MatchSymbol(";"))
+		{
+			ReportErrorAt(Peek(), "expected ';' after concept declaration");
+			return false;
+		}
+		if (!SourceText.empty() && Current > DeclBegin)
+		{
+			Concept.SourceRange = CaptureSourceRange(DeclBegin, Current);
+		}
+		Concept.DeclarationContext = CaptureDeclarationContext();
+		ForwardConceptNames.insert(Concept.Name);
+		for (const auto& Existing : Program->Concepts)
+		{
+			if (Existing.ModulePath == Concept.ModulePath && Existing.Name == Concept.Name)
+			{
+				ReportErrorAt(NameToken, "duplicate concept declaration: " + Concept.Name);
+				return false;
+			}
+		}
+		Program->Concepts.push_back(std::move(Concept));
+		return true;
+	}
+
+	bool VeroScriptParser::IsKnownConceptName(const std::string_view Name) const
+	{
+		return ClassifyTemplateParamLead(Name).bMatchesConcept;
+	}
+
+	VeroScriptParser::FTemplateParamLeadClassification VeroScriptParser::ClassifyTemplateParamLead(
+	    const std::string_view LeadName) const
+	{
+		FTemplateParamLeadClassification Result;
+		if (LeadName.empty())
+		{
+			return Result;
+		}
+		std::string Normalized(LeadName);
+		bool bRootQualified = false;
+		if (Normalized.rfind("::", 0) == 0)
+		{
+			bRootQualified = true;
+			Normalized.erase(0, 2);
+		}
+		for (std::size_t Pos = 0; (Pos = Normalized.find("::", Pos)) != std::string::npos;)
+		{
+			Normalized.replace(Pos, 2, ".");
+			Pos += 1;
+		}
+
+		const auto HasConceptExact = [&](const std::string& FullName) -> bool
+		{
+			if (ForwardConceptNames.count(FullName) != 0)
+			{
+				return true;
+			}
+			if (Program)
+			{
+				for (const auto& C : Program->Concepts)
+				{
+					if (C.Name == FullName) return true;
+				}
+			}
+			if (ExternalTypeProgram)
+			{
+				for (const auto& C : ExternalTypeProgram->Concepts)
+				{
+					if (C.Name == FullName && C.bExported &&
+					    ParserDetail::IsDeclVisible(C.ModulePath, C.bExported, FileLabel, &VisibleModulePaths))
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		};
+		const auto HasTypeExact = [&](const std::string& FullName) -> bool
+		{
+			if (ForwardTypeNames.count(FullName) != 0 || HostTypeNames.count(FullName) != 0)
+			{
+				return true;
+			}
+			if (Program)
+			{
+				for (const auto& S : Program->Structs) if (S.Name == FullName) return true;
+				for (const auto& C : Program->Classes) if (C.Name == FullName) return true;
+				for (const auto& I : Program->Interfaces) if (I.Name == FullName) return true;
+				for (const auto& E : Program->Enums) if (E.Name == FullName) return true;
+				for (const auto& A : Program->TypeAliases) if (A.Name == FullName) return true;
+			}
+			if (ExternalTypeProgram)
+			{
+				for (const auto& S : ExternalTypeProgram->Structs) if (S.Name == FullName && S.bExported && ParserDetail::IsDeclVisible(S.ModulePath, S.bExported, FileLabel, &VisibleModulePaths)) return true;
+				for (const auto& C : ExternalTypeProgram->Classes) if (C.Name == FullName && C.bExported && ParserDetail::IsDeclVisible(C.ModulePath, C.bExported, FileLabel, &VisibleModulePaths)) return true;
+				for (const auto& I : ExternalTypeProgram->Interfaces) if (I.Name == FullName && I.bExported && ParserDetail::IsDeclVisible(I.ModulePath, I.bExported, FileLabel, &VisibleModulePaths)) return true;
+				for (const auto& E : ExternalTypeProgram->Enums) if (E.Name == FullName && E.bExported && ParserDetail::IsDeclVisible(E.ModulePath, E.bExported, FileLabel, &VisibleModulePaths)) return true;
+				for (const auto& A : ExternalTypeProgram->TypeAliases) if (A.Name == FullName && A.bExported && ParserDetail::IsDeclVisible(A.ModulePath, A.bExported, FileLabel, &VisibleModulePaths)) return true;
+			}
+			return false;
+		};
+
+		if (bRootQualified)
+		{
+			Result.bMatchesConcept = HasConceptExact(Normalized);
+			Result.bMatchesType = HasTypeExact(Normalized);
+			return Result;
+		}
+
+		// Walk enclosing namespaces from innermost to global; lexical shadowing stops at first hit.
+		std::string Scope = ActiveNamespacePrefix;
+		for (;;)
+		{
+			const std::string Candidate = Scope.empty() ? Normalized : (Scope + "." + Normalized);
+			const bool bC = HasConceptExact(Candidate);
+			const bool bT = HasTypeExact(Candidate);
+			if (bC || bT)
+			{
+				Result.bMatchesConcept = bC;
+				Result.bMatchesType = bT;
+				return Result;
+			}
+			if (Scope.empty())
+			{
+				break;
+			}
+			const std::size_t Dot = Scope.rfind('.');
+			Scope = Dot == std::string::npos ? std::string{} : Scope.substr(0, Dot);
+		}
+
+		// Check active lexical `using namespace ...;` directives at the same priority tier.
+		if (Program)
+		{
+			for (const auto& UsingNs : Program->UsingNamespaces)
+			{
+				if (UsingNs.ModulePath != FileLabel)
+				{
+					continue;
+				}
+				if (!UsingNs.ScopeNamespace.empty() && ActiveNamespacePrefix != UsingNs.ScopeNamespace &&
+				    ActiveNamespacePrefix.rfind(UsingNs.ScopeNamespace + ".", 0) != 0)
+				{
+					continue;
+				}
+				const std::string Candidate = UsingNs.NamespaceName + "." + Normalized;
+				if (HasConceptExact(Candidate)) Result.bMatchesConcept = true;
+				if (HasTypeExact(Candidate)) Result.bMatchesType = true;
+			}
+		}
+		return Result;
 	}
 
 	std::unique_ptr<FExpr> VeroScriptParser::ParseArrayInitializer(

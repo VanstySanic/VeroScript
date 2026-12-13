@@ -22,7 +22,7 @@ int current = Util::Seed;
 int next = Util::next_seed();
 ```
 
-Les noms qualifiés rendent explicite l’espace de noms propriétaire. Préférez `::` pour les membres de type, les membres enum et les membres statiques :
+Les noms qualifiés rendent explicite l’espace de noms propriétaire. Utilisez `::` pour les membres d'espace de noms, les membres de type, les membres enum et les membres statiques (`.` est réservé à l'accès sur valeur/instance) :
 
 ```VeroScript
 enum class State
@@ -112,7 +112,7 @@ std::print(std::format("selected: {}", selected.get()));
 ```
 
 Les écritures globales existantes telles que `array`, `optional`, `print` et `format` restent des alias de compatibilité. `std::` est résolu au moment de la compilation et n’ajoute aucune répartition VM ou JIT. Les fonctions de bibliothèque source telles que `std::sqrt` nécessitent toujours leur importation normale de module ; la qualification ne contourne pas `import`/`export`.
-L'espace de noms global `std` est réservé et ne peut pas être étendu par des scripts.
+L'espace de noms global `std` est réservé et ne peut pas être étendu par des scripts. Les formes explicites `std::` et `::std::` se résolvent directement vers les déclarations standard et restent isolées des types ou fonctions utilisateur portant le même nom court.
 
 Un espace de noms organise les noms mais ne modifie pas automatiquement leur statut d'exportation. Le fait qu'une déclaration soit visible en dehors de son module est toujours contrôlé par les règles `export` du module.
 
@@ -147,4 +147,4 @@ Utilisez des espaces de noms pour des limites de noms stables. Utilisez un modul
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/language-basics/namespaces.md) · [fr-FR](namespaces.md) · [ja-JP](../../ja-JP/language-basics/namespaces.md) · [ko-KR](../../ko-KR/language-basics/namespaces.md) · [zh-CN](../../zh-CN/language-basics/namespaces.md) · [zh-TW](../../zh-TW/language-basics/namespaces.md)
+Langue: [en-US](../../en-US/language-basics/namespaces.md) · [de-DE](../../de-DE/language-basics/namespaces.md) · [es-ES](../../es-ES/language-basics/namespaces.md) · [fr-FR](namespaces.md) · [it-IT](../../it-IT/language-basics/namespaces.md) · [ja-JP](../../ja-JP/language-basics/namespaces.md) · [ko-KR](../../ko-KR/language-basics/namespaces.md) · [pt-BR](../../pt-BR/language-basics/namespaces.md) · [ru-RU](../../ru-RU/language-basics/namespaces.md) · [zh-CN](../../zh-CN/language-basics/namespaces.md) · [zh-TW](../../zh-TW/language-basics/namespaces.md)

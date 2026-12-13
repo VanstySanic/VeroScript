@@ -1,0 +1,20 @@
+{
+  "network.invalid_argument": "Недопустимый аргумент: {0}",
+  "network.unsupported": "Неподдерживаемая операция: {0}",
+  "network.queue_full": "Очередь переполнена: {0}",
+  "network.cancelled": "Отменено: {0}",
+  "network.timed_out": "Превышено время ожидания: {0}",
+  "network.closed": "Закрыто: {0}",
+  "network.resolve": "Ошибка разрешения имени: {0}",
+  "network.connect": "Ошибка подключения: {0}",
+  "network.read": "Ошибка чтения: {0}",
+  "network.write": "Ошибка записи: {0}",
+  "network.protocol": "Ошибка протокола: {0}",
+  "network.limit": "Превышен лимит: {0}",
+  "network.state": "Недопустимое состояние: {0}",
+  "network.callback": "Ошибка обратного вызова: {0}",
+  "network.allocation": "Ошибка выделения памяти: {0}",
+  "network.internal": "Внутренняя ошибка: {0}",
+  "network.unknown": "Неизвестная ошибка: {0}",
+  "network.binding": "Привязка: {0}"
+}

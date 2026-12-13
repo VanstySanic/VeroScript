@@ -11,7 +11,7 @@ Runtime を更新・移動するときは、`Vm/` と対応するネイティブ
 
 ## 設定
 
-意味設定は検証される JSON オブジェクトです。`importPaths`、`implicitImportPaths`、`stdlibPath` または `stdlibSearchPaths`、`bindingCatalogPaths`、`defines`、`predefinedMacros`、`allowCircularImports`、`allowProjectWideAccess`、`lspTraceAnalysis`、`lspRequestTimeoutMs`、`lspAnalysisTimeoutMs`、`maxCompletionItems`、`maxWorkspaceSymbolResults`、`maxReferenceResults`、`maxWorkspaceFiles`、`maxWorkspaceFileBytes` を指定できます。カタログはシンボル情報のみで、実行コールバックはホスト登録が必要です。共有設定は `.idea/veroscript.xml`、Runtime パスは個人設定です。ツール言語は BCP 47、空なら IDE 言語です。UI は六言語を提供します。
+意味設定は検証される JSON オブジェクトです。`importPaths`、`implicitImportPaths`、`stdlibPath` または `stdlibSearchPaths`、`bindingCatalogPaths`、`defines`、`predefinedMacros`、`allowCircularImports`、`allowProjectWideAccess`、`lspTraceAnalysis`、`lspRequestTimeoutMs`、`lspAnalysisTimeoutMs`、`maxCompletionItems`、`maxWorkspaceSymbolResults`、`maxReferenceResults`、`maxWorkspaceFiles`、`maxWorkspaceFileBytes` を指定できます。カタログはシンボル情報のみで、実行コールバックはホスト登録が必要です。共有設定は `.idea/veroscript.xml`、Runtime パスは個人設定です。ツール言語は BCP 47、空なら IDE 言語です。UI は登録言語を提供します。
 
 ## 編集
 
@@ -91,4 +91,4 @@ attach/domain は任意の期待 ID を指定でき、ローカル Runtime/フ�
 
 [ユーザー文書](../../../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

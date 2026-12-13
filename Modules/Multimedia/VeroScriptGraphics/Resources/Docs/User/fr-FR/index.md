@@ -2,7 +2,7 @@
 
 <a id="graphics-service-contract"></a>
 
-Graphics expose avec VS::Graphics les périphériques, textures, échantillonneurs, géométries indexées et Renderer2D. Les contrats natifs ne contiennent aucun type SDL/Core. Le module et son contrat de service natif utilisent la même version 0.6.1. Recompilez ensemble hôtes et fournisseurs.
+Graphics expose avec VS::Graphics les périphériques, textures, échantillonneurs, géométries indexées et Renderer2D. Les contrats natifs ne contiennent aucun type SDL/Core. Le module et son contrat de service natif utilisent la même version 0.7.1. Recompilez ensemble hôtes et fournisseurs.
 
 Les requêtes de ressources, de capacités, de dimensions et de résultats de requêtes terminées (`GetDevice` et `GetPixels`) sont des méthodes const, utilisables dans une capture par valeur en lecture seule. Le dessin, les mises à jour, la progression ou l’annulation des requêtes et la fermeture des ressources nécessitent un récepteur modifiable. `GetError` fait également progresser sa requête ; utilisez `mutable` ou une capture par référence modifiable pour ces opérations.
 
@@ -39,7 +39,7 @@ Les surfaces SDL exigent la composition SDR_LINEAR pour un mélange linéaire co
 ## Utiliser le SDK natif installé
 
 ```cmake
-find_package(VeroScriptGraphics 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptGraphics 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Graphics)
 ```
 
@@ -77,4 +77,4 @@ Les huit doubles d’un sommet script doivent tenir dans un float fini ; les ind
 
 [VeroScript](../../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

@@ -40,7 +40,7 @@ JSON 错误会写入错误流。
 
 对已启用安装态 GUI 分析的项目，文档诊断在后台执行。准备结果通过校验后，切换近期使用的文档时可复用它来响应语义标记、跳转到定义、悬停、补全和签名帮助。文档、其输入或包环境发生变化时，受影响的准备结果可能失效并触发重新分析。
 
-在大型项目中，冷启动分析或大幅编辑后仍可能超出默认的语义着色预算；若请求超时（`-32001`），可在当前文档版本的后台分析完成后重试。重命名（`textDocument/rename`）会校验改名后的语义绑定并拒绝冲突重命名（`TOOL-01`）；工作区编辑采用带版本号的 `documentChanges`，并安全拒绝过期 `codeAction/resolve` 或已被磁盘改写的目标（`TOOL-03`）；`maxWorkspaceFiles` 仅统计关闭的磁盘文件，不占用已打开编辑缓冲区的配额（`TOOL-04`）。
+在大型项目中，冷启动分析或大幅编辑后仍可能超出默认的语义着色预算；若请求超时（`-32001`），可在当前文档版本的后台分析完成后重试。同版本请求共享精确的语义快照并执行严格的代际隔离，确保被取消或被替代的工作不会泄漏过期结果（`TOOL-01`）。重命名（`textDocument/rename`）会校验改名后的语义绑定、拒绝冲突重命名，并保持虚方法重写边关系，确保重命名既不会破坏既有重写，也不会意外引入新的重写分派（`TOOL-03`）。工作区编辑采用带版本号的 `documentChanges`，并安全拒绝过期 `codeAction/resolve` 或已被磁盘改写的目标。`maxWorkspaceFiles` 仅统计关闭的磁盘文件，不占用已打开编辑缓冲区的配额。
 
 关闭并重新打开同一 URI 会开始新的文档生命周期：即使版本号重新开始，旧语义 token 结果 ID 也会清除。携带旧 ID 的 delta 请求会收到完整 token 数据；后续请求应使用新返回的 `resultId`。
 
@@ -222,7 +222,8 @@ implementation 返回。
   `keyword`、`decorator`、`decoratorArgument`、`constant`、`label`、`string`、`number`
   、`comment` 和 `preprocessor`。词法基线还会分类语言／类型词、指令头和宏名称；它覆盖每个
   有效物理行且不会生成重叠的 LSP 范围，并在声明语义从不完整输入恢复时持续可用。
-- range formatting 会安全地扩展到完整物理行并保留外层代码块缩进。整文档、范围和输入时格式化都遵循
+- 成员补全与导航遵循严格的 `.` / `::` 规则：`obj.` 提供实例成员和可通过实例访问的静态成员；`Type::` 提供静态成员、嵌套类型、枚举值及可用的限定方法；`obj.Ancestor::` 提供可直接调用的祖先实例方法；`Super::` 提供可访问的直接基类字段与方法。补全、悬停、签名帮助、大纲、跳转定义、引用与重命名同时识别 `concept` 声明、`template<Concept T>` 简写、尾置 `requires (...)` 子句及两层 `const` 引用签名（`T&`、`T const&`、`const T&`、`const T const&`）。
+- range formatting 会安全地扩展到完整物理行并保留外层代码块缩进。格式化会原样保留参与 `#` 字符串化的宏参数的词法空白（`TOOL-02`）。整文档、范围和输入时格式化都遵循
   `insertSpaces`：设为 `false` 时每级缩进输出一个制表符；否则每级使用 `tabSize` 个空格（最多 16，
   缺失或无效时默认 4）。输入 `;`、`}` 或换行后可获得同样的局部编辑。
 - code action 在未被 `context.only` 排除时返回 `source.formatDocument`。只有能安全识别并删除
@@ -284,4 +285,4 @@ JSON-RPC `-32601`；当方法要求特定文档或位置而参数格式错误时
 
 [用户文档](index.md) · [VeroScript](../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../en-US/lsp.md) · [fr-FR](../fr-FR/lsp.md) · [ja-JP](../ja-JP/lsp.md) · [ko-KR](../ko-KR/lsp.md) · [zh-CN](lsp.md) · [zh-TW](../zh-TW/lsp.md)
+语言: [en-US](../en-US/lsp.md) · [de-DE](../de-DE/lsp.md) · [es-ES](../es-ES/lsp.md) · [fr-FR](../fr-FR/lsp.md) · [it-IT](../it-IT/lsp.md) · [ja-JP](../ja-JP/lsp.md) · [ko-KR](../ko-KR/lsp.md) · [pt-BR](../pt-BR/lsp.md) · [ru-RU](../ru-RU/lsp.md) · [zh-CN](lsp.md) · [zh-TW](../zh-TW/lsp.md)

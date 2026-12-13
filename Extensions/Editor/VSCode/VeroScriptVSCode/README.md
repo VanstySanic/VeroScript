@@ -8,7 +8,7 @@ Edit, run and debug VeroScript in desktop Visual Studio Code.
 - Completion, hover, signature help, navigation, diagnostics, semantic coloring and formatting through VeroScript LSP.
 - Run/check tasks, VM debugging, program-mode host attachment and supported live-domain attachment.
 - Separate language-service contexts for workspace folders, nested roots and standalone files.
-- UI translations for English, French, Japanese, Korean, Simplified Chinese and Traditional Chinese. Editor colors follow the selected VS Code theme.
+- UI translations for English, German, Spanish, French, Italian, Japanese, Korean, Portuguese, Russian, Simplified Chinese and Traditional Chinese. Editor colors follow the selected VS Code theme.
 
 Basic syntax coloring and snippets work without a Runtime. Language services, execution and debugging use separately installed native tools.
 
@@ -22,7 +22,7 @@ Basic syntax coloring and snippets work without a Runtime. Language services, ex
 ```veroscript
 void main()
 {
-	print("Hello, VeroScript!");
+	print("Hello, World!");
 }
 ```
 
@@ -57,7 +57,7 @@ Host APIs need a compatible host and matching binding catalogs. Metadata enables
 Install **VeroScript GUI** alongside this extension for `.vswml` and `.vswcss` editing, plus native GUI check, compile and preview tasks. Install and enable the matching `vs-gui` package in the project and install the native providers required for execution.
 
 The [documentation index](https://github.com/VanstySanic/VeroScript/blob/main/Extensions/Editor/VSCode/VeroScriptVSCode/Resources/Docs/README.md)
-provides user and developer guides in all six languages.
+provides user and developer guides in all 11 languages.
 
 ## License
 

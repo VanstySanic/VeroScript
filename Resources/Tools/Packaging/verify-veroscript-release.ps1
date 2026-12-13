@@ -8,6 +8,9 @@ param(
 	[ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '',
 	[ValidateSet('win-x64','win-x86','win-arm64','linux-x64','linux-arm64','macos-x64','macos-arm64','android','ios','any','wasm32')]
 	[string]$Target = 'win-x64',
+	[switch]$AllTargets,
+	[string[]]$ExpectPlan = @(),
+	[string]$SummaryReport = '',
 	[string]$PythonExecutable = '',
 	[switch]$RequireSignedInstallers,
 	[string]$SigningCertificateThumbprint = $env:VEROSCRIPT_SIGNING_CERTIFICATE_THUMBPRINT,
@@ -52,9 +55,40 @@ if ($LASTEXITCODE -ne 0)
 {
 	throw 'Python 3.11 or newer is required to audit a release.'
 }
+if ($AllTargets -and $PSBoundParameters.ContainsKey('Target'))
+{
+	throw '-AllTargets cannot be combined with -Target.'
+}
+if ($ExpectPlan.Count -gt 0 -and -not $AllTargets)
+{
+	throw '-ExpectPlan requires -AllTargets.'
+}
+if ($SummaryReport -and -not $AllTargets)
+{
+	throw '-SummaryReport requires -AllTargets.'
+}
+if ($AllTargets -and $RequireSignedInstallers)
+{
+	throw '-RequireSignedInstallers requires a single Windows -Target and cannot be combined with -AllTargets.'
+}
 $Collection = Test-Path -LiteralPath (Join-Path $Root 'release-index.json') -PathType Leaf
 $AuditArguments = @('--release-directory', $Root, '--repo-root', $RepoRoot)
-if ($Collection -or $PSBoundParameters.ContainsKey('Target'))
+if ($AllTargets)
+{
+	$AuditArguments += '--all-targets'
+	foreach ($PlanPath in $ExpectPlan)
+	{
+		if ($PlanPath)
+		{
+			$AuditArguments += @('--expect-plan', $PlanPath)
+		}
+	}
+	if ($SummaryReport)
+	{
+		$AuditArguments += @('--summary-report', $SummaryReport)
+	}
+}
+elseif ($Collection -or $PSBoundParameters.ContainsKey('Target'))
 {
 	$AuditArguments += @('--target', $Target)
 }
@@ -91,16 +125,25 @@ if ($LASTEXITCODE -ne 0)
 {
 	throw 'Release verification failed.'
 }
+if ($AllTargets)
+{
+	return
+}
 if ($Collection)
 {
 	$Index = Get-Content -LiteralPath (Join-Path $Root "indexes/$Target.json") -Raw -Encoding UTF8 | ConvertFrom-Json
-	foreach ($Business in $Index.businesses.PSObject.Properties)
+	$IndexedBusinesses = @($Index.businesses.PSObject.Properties)
+	if ($Version -and $IndexedBusinesses.Count -eq 0)
+	{
+		throw "Requested version $Version does not match an empty business index for $Target."
+	}
+	foreach ($Business in $IndexedBusinesses)
 	{
 		foreach ($Reference in $Business.Value.manifests)
 		{
 			if ($Version -and $Reference.version -ne $Version)
 			{
-				throw 'Requested version does not match an indexed business version.'
+				throw "Requested version $Version does not match indexed business $($Business.Name) ($($Reference.version)) for $Target."
 			}
 		}
 	}

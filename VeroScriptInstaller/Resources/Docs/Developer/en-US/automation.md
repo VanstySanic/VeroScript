@@ -13,9 +13,9 @@ $tool = '.\VeroScriptInstaller\Tool\VeroScriptInstaller.Tool.csproj'
 $bundle = 'D:\Bundles\runtime-installer-bundle'
 dotnet run --project $tool -c Release -- verify --bundle $bundle
 dotnet run --project $tool -c Release -- install --bundle $bundle --root 'D:\Apps\VeroScript' --components runtime
-dotnet run --project $tool -c Release -- install --bundle $bundle --root 'D:\Apps\VeroScriptMoved' --existing-record 'D:\Apps\VeroScript\Runtime\0.6.1\.veroscript-install.json' --components runtime
-dotnet run --project $tool -c Release -- repair --bundle $bundle --record 'D:\Apps\VeroScriptMoved\Runtime\0.6.1\.veroscript-install.json'
-dotnet run --project $tool -c Release -- uninstall --record 'D:\Apps\VeroScriptMoved\Runtime\0.6.1\.veroscript-install.json'
+dotnet run --project $tool -c Release -- install --bundle $bundle --root 'D:\Apps\VeroScriptMoved' --existing-record 'D:\Apps\VeroScript\Runtime\0.7.1\.veroscript-install.json' --components runtime
+dotnet run --project $tool -c Release -- repair --bundle $bundle --record 'D:\Apps\VeroScriptMoved\Runtime\0.7.1\.veroscript-install.json'
+dotnet run --project $tool -c Release -- uninstall --record 'D:\Apps\VeroScriptMoved\Runtime\0.7.1\.veroscript-install.json'
 ```
 
 `--add-to-path` is a value-less Tool switch and must be explicitly supplied when wanted. Omitting it during update or relocation clears the PATH entry owned by the previous installation. Downgrades are rejected by default; add `--allow-downgrade` only when genuinely required.
@@ -26,4 +26,4 @@ dotnet run --project $tool -c Release -- uninstall --record 'D:\Apps\VeroScriptM
 
 [Developer documentation](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/en-US/index.md)
 
-Language: [en-US](automation.md) · [fr-FR](../fr-FR/automation.md) · [ja-JP](../ja-JP/automation.md) · [ko-KR](../ko-KR/automation.md) · [zh-CN](../zh-CN/automation.md) · [zh-TW](../zh-TW/automation.md)
+Language: [en-US](automation.md) · [de-DE](../de-DE/automation.md) · [es-ES](../es-ES/automation.md) · [fr-FR](../fr-FR/automation.md) · [it-IT](../it-IT/automation.md) · [ja-JP](../ja-JP/automation.md) · [ko-KR](../ko-KR/automation.md) · [pt-BR](../pt-BR/automation.md) · [ru-RU](../ru-RU/automation.md) · [zh-CN](../zh-CN/automation.md) · [zh-TW](../zh-TW/automation.md)

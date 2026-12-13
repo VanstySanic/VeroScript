@@ -105,7 +105,7 @@ int main()
 			std::cerr << Errors.str();
 			return EXIT_FAILURE;
 		}
-		if (!Expect(Output.str() == "hello, VeroScript\n", "hello.vs output"))
+		if (!Expect(Output.str() == "Hello, World!\n", "hello.vs output"))
 		{
 			return EXIT_FAILURE;
 		}

@@ -1,0 +1,10 @@
+{
+  "OriginalFilesRetained": "Archivos originales conservados en {0}",
+  "Success": "VeroScript {0} se instaló correctamente.",
+  "UpdateSuccess": "VeroScript se actualizó a {0}; se conservaron los archivos propiedad del usuario.",
+  "UninstallReady": "Listo para eliminar esta instalación de VeroScript.",
+  "UninstallSuccess": "VeroScript se desinstaló correctamente.",
+  "UninstallCleanupPending": "VeroScript se desinstaló. La limpieza pendiente se reintentará al cerrar la ventana o al recuperar la instalación.",
+  "RepairReady": "Listo para verificar y reparar esta instalación de VeroScript.",
+  "RepairSuccess": "VeroScript {0} se reparó correctamente."
+}

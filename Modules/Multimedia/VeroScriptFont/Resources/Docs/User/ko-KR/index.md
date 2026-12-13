@@ -11,7 +11,7 @@ FTextLayout::Create(service,text,direction,error)의 첫 인수로 ITextLayoutSe
 ## SDK 및 통합
 
 ```cmake
-find_package(VeroScriptFont 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptFont 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Font)
 ```
 
@@ -37,4 +37,4 @@ ShapeLine은 보이는 각 클러스터의 마지막 글리프에서 자간을 �
 
 [VeroScript](../../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

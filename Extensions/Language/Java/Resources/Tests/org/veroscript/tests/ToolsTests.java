@@ -81,7 +81,7 @@ public final class ToolsTests {
 				public static byte[] bytes(byte[] x) { return x; }
 			}
 			""";
-		String hostScript = "int main(){demo::Counter c=demo::Counter(4);return c.add(3)==7 && demo::Counter.twice(21i64)==42i64"
+		String hostScript = "int main(){demo::Counter c=demo::Counter(4);return c.add(3)==7 && demo::Counter::twice(21i64)==42i64"
 			+ " && c.inherited(41)==42 && c." + ScriptNames.name("加$") + "(35)==42 ? 0 : 1;}";
 		try (var compilation = analyze("demo/Counter.java", sourceHost)) {
 			var generated = JavaBindGen.generate(compilation.model(), "generated", "CounterBindings");
@@ -178,17 +178,17 @@ public final class ToolsTests {
 			JavaHost registration = JavaHost.register(session, Host.class, Choice.class, Closed.class, Data.class);
 			String name = JavaHost.scriptName(Host.class);
 			String source = "int main(){" + name + " h=" + name + "(4); if(h.add(3)!=7)return 1; h.value=9; if(h.value!=9)return 2;"
-				+ "if(" + name + ".twice(21i64)!=42)return 3; if(" + name + ".ANSWER!=42)return 4;"
-				+ "if(" + name + ".sum(array<int>{2,3,5})!=10)return 5;"
-				+ "array<int> a=" + name + ".reverse(array<int>{1,2,3}); if(a[0]!=3)return 6;"
-				+ "int x=10;" + name + ".increment(ref x);if(x!=11)return 7;"
-				+ "if(" + name + ".echo(\"你好🌍\")!=\"你好🌍\")return 8;"
-				+ "map<string,int> m=" + name + ".map(map<string,int>{\"x\":3});if(m[\"x\"]!=3)return 9;"
-				+ "set<int> s=" + name + ".set(set<int>{1,2});if(len(s)!=2)return 10;"
+				+ "if(" + name + "::twice(21i64)!=42)return 3; if(" + name + "::ANSWER!=42)return 4;"
+				+ "if(" + name + "::sum(array<int>{2,3,5})!=10)return 5;"
+				+ "array<int> a=" + name + "::reverse(array<int>{1,2,3}); if(a[0]!=3)return 6;"
+				+ "int x=10;" + name + "::increment(&x);if(x!=11)return 7;"
+				+ "if(" + name + "::echo(\"你好🌍\")!=\"你好🌍\")return 8;"
+				+ "map<string,int> m=" + name + "::map(map<string,int>{\"x\":3});if(m[\"x\"]!=3)return 9;"
+				+ "set<int> s=" + name + "::set(set<int>{1,2});if(len(s)!=2)return 10;"
 				+ JavaHost.scriptName(Closed.class) + " c=" + JavaHost.scriptName(Closed.class) + "();if(c.echo(42)!=42)return 11;"
 				+ JavaHost.scriptName(Data.class) + " d=" + JavaHost.scriptName(Data.class) + "(5,\"record\");if(d.number()!=5)return 12;"
 				+ "if(cast<int>(" + JavaHost.scriptName(Choice.class) + "::THIRD)!=2)return 13;"
-				+ "if(" + name + ".first(array<array<int>>{array<int>{42}})!=42)return 14;return 0;}";
+				+ "if(" + name + "::first(array<array<int>>{array<int>{42}})!=42)return 14;return 0;}";
 			var loaded = session.loadSource(source); check(loaded.success(), loaded + "\n" + source); check(session.run().orThrow().exitCode() == 0, "generated host behavior");
 			check(session.bindingsJson().contains("twice"), "host metadata exported");
 			check(!session.bindingsJson().contains("javaOnly"), "live binding honors ScriptIgnore");
@@ -197,7 +197,7 @@ public final class ToolsTests {
 				+ ScriptNames.name("累加$") + "(2)==42 ? 0 : 1;}").orThrow();
 			check(session.run().orThrow().exitCode() == 0, "Java member names map to valid script symbols");
 			session.loadSource(name + " advanceBound(" + name + " value){"
-				+ name + " copy=value.self();if(copy!=value)return nullptr;copy.add(2);return " + name + ".identity(copy);}").orThrow();
+				+ name + " copy=value.self();if(copy!=value)return nullptr;copy.add(2);return " + name + "::identity(copy);}").orThrow();
 			Host existing = new Host(40);
 			try (Value bound = registration.bind(Host.class, existing); Value result = session.call("advanceBound", bound)) {
 				check(result.getHostObject() == existing && existing.value == 42, "existing instance and return aliases preserve identity");
@@ -206,9 +206,9 @@ public final class ToolsTests {
 				value.setInt64(1L << 42); session.variant(boxed, "int64", value);
 				check(boxed.variantType().equals("int64"), "variant concrete type");
 			}
-			session.loadSource("int main(){variant x=42i64;variant y=" + name + ".object(x);return cast<int64>(y)==42i64 ? 0 : 1;}").orThrow();
+			session.loadSource("int main(){variant x=42i64;variant y=" + name + "::object(x);return cast<int64>(y)==42i64 ? 0 : 1;}").orThrow();
 			check(session.run().orThrow().exitCode() == 0, "Object variant round trip");
-			session.loadSource("int main(){return " + name + ".fail();}").orThrow(); check(!session.run().success(), "Java exception becomes script error");
+			session.loadSource("int main(){return " + name + "::fail();}").orThrow(); check(!session.run().success(), "Java exception becomes script error");
 		}
 	}
 	private static void staticInitializers() throws Exception {
@@ -294,7 +294,7 @@ public final class ToolsTests {
 			var generated = JavaTranspiler.generate(compilation, "");
 			check(generated.success(), generated.diagnostics().toString());
 			try (Session session = new Session()) {
-				session.loadSource(generated.source() + "\nint main(){return ArraysAndEnums.test();}").orThrow();
+				session.loadSource(generated.source() + "\nint main(){return ArraysAndEnums::test();}").orThrow();
 				check(session.run().orThrow().exitCode() == 0, "primitive array defaults, for-each, enums and narrowing");
 			}
 		}
@@ -304,7 +304,7 @@ public final class ToolsTests {
 			check(emitted.success(), emitted.diagnostics().toString());
 			try (Session session = new Session()) {
 				JavaHost.register(session, Host.class);
-				session.loadSource(emitted.source() + "\nint main(){return Client.test()==7 ? 0 : 1;}").orThrow();
+				session.loadSource(emitted.source() + "\nint main(){return Client::test()==7 ? 0 : 1;}").orThrow();
 				check(session.run().orThrow().exitCode() == 0, "transpiler and live Java host interoperate");
 			}
 		}
@@ -317,7 +317,7 @@ public final class ToolsTests {
 		try (var compilation = analyze("Arithmetic.java", arithmetic)) {
 			var emitted = JavaTranspiler.generate(compilation, ""); check(emitted.success(), emitted.diagnostics().toString());
 			try (Session session = new Session()) {
-				var loaded = session.loadSource(emitted.source() + "\nint main(){return Arithmetic.test();}"); check(loaded.success(), loaded.toString());
+				var loaded = session.loadSource(emitted.source() + "\nint main(){return Arithmetic::test();}"); check(loaded.success(), loaded.toString());
 				var run = session.run().orThrow(); check(run.exitCode() == 0, "Java integer overflow semantics: " + run);
 			}
 		}
@@ -326,7 +326,7 @@ public final class ToolsTests {
 			var emitted = JavaTranspiler.generate(compilation, ""); check(emitted.success(), emitted.diagnostics().toString());
 			check(!emitted.mappings().isEmpty(), "source map emitted");
 			try (Session session = new Session()) {
-				session.loadSource(emitted.source() + "\nint main(){return sample::Calc.test()==15 ? 0 : 1;}", "transpiled.vs").orThrow();
+				session.loadSource(emitted.source() + "\nint main(){return sample::Calc::test()==15 ? 0 : 1;}", "transpiled.vs").orThrow();
 				check(session.run().orThrow().exitCode() == 0, "Java body executes with Core");
 			}
 		}
@@ -351,6 +351,7 @@ public final class ToolsTests {
 			check(emitted.diagnostics().get(0).location().line() > 0, "unsupported feature has source location");
 		}
 		check(!ScriptNames.name("null").equals("null"), "reserved VeroScript null literal is escaped");
+		check(ScriptNames.name("ref").equals("ref"), "ref is a valid VeroScript identifier");
 		try (var compilation = analyze("DefiniteAssignment.java", """
 			public class DefiniteAssignment {
 				public static int pick(boolean flag) {
@@ -367,7 +368,7 @@ public final class ToolsTests {
 			var emitted = JavaTranspiler.generate(compilation, "");
 			check(emitted.success(), emitted.diagnostics().toString());
 			try (Session session = new Session()) {
-				session.loadSource(emitted.source() + "\nint main(){return DefiniteAssignment.pick(true) == 42 && DefiniteAssignment.pick(false) == 12 ? 0 : 1;}").orThrow();
+				session.loadSource(emitted.source() + "\nint main(){return DefiniteAssignment::pick(true) == 42 && DefiniteAssignment::pick(false) == 12 ? 0 : 1;}").orThrow();
 				check(session.run().orThrow().exitCode() == 0, "transpiler emits valid W1 definite-assignment locals");
 			}
 		}
@@ -375,6 +376,7 @@ public final class ToolsTests {
 			check(!unassigned.model().success(), "unassigned Java local read is rejected");
 		}
 		nullableStrings();
+		numericPromotionCompoundAndEnum();
 	}
 	private static void nullableStrings() throws Exception {
 		record Case(String name, String source, int expectedLine) {}
@@ -419,6 +421,95 @@ public final class ToolsTests {
 			var emitted = JavaTranspiler.generate(compilation, "");
 			check(emitted.success() && !emitted.source().isEmpty() && !emitted.mappings().isEmpty(),
 				"ordinary strings and nullable classes remain supported: " + emitted.diagnostics());
+		}
+	}
+	private static void numericPromotionCompoundAndEnum() throws Exception {
+		try (var compilation = analyze("NumericPromotion.java", """
+			public class NumericPromotion {
+				static int ticks = 0;
+				static int bumpInt(int value) { ticks += 1; return value; }
+				static float bumpFloat(float value) { ticks += 10; return value; }
+				public static int test() {
+					int ix = 16777217;
+					float fy = 16777216f;
+					if (!(ix == fy) || (ix != fy) || (ix > fy) || (ix < fy) || !(ix >= fy) || !(ix <= fy)) return 1;
+					if (!(fy == ix) || (fy != ix) || (fy > ix) || (fy < ix) || !(fy >= ix) || !(fy <= ix)) return 2;
+					if ((ix - fy) != 0f) return 3;
+					int iz = 16777218;
+					if ((iz == fy) || !(iz > fy) || !(fy < iz)) return 4;
+					long lx = 16777217L;
+					if (!(lx == fy) || (lx > fy) || !(fy == lx) || (lx != fy)) return 5;
+					long lbig = 9007199254740993L;
+					double dbig = 9007199254740992.0;
+					if (!(lbig == dbig) || (lbig > dbig) || !(dbig == lbig)) return 6;
+					boolean b = true;
+					if (!(b == true) || (b != true)) return 7;
+					ticks = 0;
+					boolean eq = bumpInt(16777217) == bumpFloat(16777216f);
+					if (!eq || ticks != 11) return 8;
+					return 0;
+				}
+			}
+			""")) {
+			var emitted = JavaTranspiler.generate(compilation, "");
+			check(emitted.success(), emitted.diagnostics().toString());
+			try (Session session = new Session()) {
+				session.loadSource(emitted.source() + "\nint main(){return NumericPromotion::test();}").orThrow();
+				check(session.run().orThrow().exitCode() == 0, "Java binary numeric promotion in comparisons");
+			}
+		}
+		try (var compilation = analyze("NarrowCompound.java", """
+			public class NarrowCompound {
+				public static int test() {
+					byte b1 = 2; byte b2 = 1; b1 += b2;
+					if ((int)b1 != 3) return 1;
+					byte bWrap = 127; bWrap += b2;
+					if ((int)bWrap != -128) return 2;
+					byte bShift = 64; bShift <<= 1;
+					if ((int)bShift != -128) return 3;
+					short s1 = 2; short s2 = 1; s1 += s2;
+					if ((int)s1 != 3) return 4;
+					short sWrap = 32767; sWrap += s2;
+					if ((int)sWrap != -32768) return 5;
+					short sShift = 2; sShift <<= 3;
+					if ((int)sShift != 16) return 6;
+					char c1 = 65; char c2 = 1; c1 += c2;
+					if ((int)c1 != 66) return 7;
+					char cWrap = 65535; cWrap += c2;
+					if ((int)cWrap != 0) return 8;
+					int i1 = 2; int i2 = 1; i1 += i2;
+					if (i1 != 3) return 9;
+					return 0;
+				}
+			}
+			""")) {
+			var emitted = JavaTranspiler.generate(compilation, "");
+			check(emitted.success(), emitted.diagnostics().toString());
+			try (Session session = new Session()) {
+				session.loadSource(emitted.source() + "\nint main(){return NarrowCompound::test();}").orThrow();
+				check(session.run().orThrow().exitCode() == 0, "Java narrow integer compound assignment and shifts");
+			}
+		}
+		try (var compilation = analyze("EnumReceiver.java", """
+			enum Fruit { Apple, Pear }
+			public class EnumReceiver {
+				static Fruit select() { System.out.println(7); return Fruit.Pear; }
+				public static void main(String[] args) {
+					Fruit local = Fruit.Pear;
+					System.out.println(select().Apple == Fruit.Apple);
+					System.out.println(local.Apple == Fruit.Apple);
+					System.out.println(Fruit.Apple == Fruit.Apple);
+				}
+			}
+			""")) {
+			var emitted = JavaTranspiler.generate(compilation, "EnumReceiver");
+			check(emitted.success(), emitted.diagnostics().toString());
+			List<String> output = new java.util.ArrayList<>();
+			try (Session session = new Session(new Session.Options(output::add, null))) {
+				session.loadSource(emitted.source()).orThrow();
+				session.run().orThrow();
+				check(output.equals(List.of("7", "true", "true", "true")), "enum value receiver preserves side effects: " + output);
+			}
 		}
 	}
 	private static void removeTemporary(Path root) throws Exception {

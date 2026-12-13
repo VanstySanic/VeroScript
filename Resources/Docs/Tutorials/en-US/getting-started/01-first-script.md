@@ -16,7 +16,7 @@ Create `hello.vs` in your working directory:
 ```VeroScript
 int main()
 {
-	print("hello, VeroScript");
+	print("Hello, World!");
 	return 0;
 }
 ```
@@ -35,7 +35,7 @@ veroscript hello.vs
 The output should look like:
 
 ```text
-hello, VeroScript
+Hello, World!
 ```
 
 `--check` compiles the file and reports problems without executing `main`. Use it first during development, then run the script after the check succeeds.
@@ -48,7 +48,7 @@ Change the script to:
 int main()
 {
 	string name = "Ada";
-	print("hello, " + name);
+	print("Hello, " + name + "!");
 	return 0;
 }
 ```
@@ -56,7 +56,7 @@ int main()
 You should now see:
 
 ```text
-hello, Ada
+Hello, Ada!
 ```
 
 `string name` declares a string variable. The `+` operator concatenates the two strings.
@@ -83,4 +83,4 @@ The complete minimal example is [`examples/hello.vs`](../../../../../VeroScript/
 
 [Tutorials](../index.md)
 
-Language: [en-US](01-first-script.md) · [fr-FR](../../fr-FR/getting-started/01-first-script.md) · [ja-JP](../../ja-JP/getting-started/01-first-script.md) · [ko-KR](../../ko-KR/getting-started/01-first-script.md) · [zh-CN](../../zh-CN/getting-started/01-first-script.md) · [zh-TW](../../zh-TW/getting-started/01-first-script.md)
+Language: [en-US](01-first-script.md) · [de-DE](../../de-DE/getting-started/01-first-script.md) · [es-ES](../../es-ES/getting-started/01-first-script.md) · [fr-FR](../../fr-FR/getting-started/01-first-script.md) · [it-IT](../../it-IT/getting-started/01-first-script.md) · [ja-JP](../../ja-JP/getting-started/01-first-script.md) · [ko-KR](../../ko-KR/getting-started/01-first-script.md) · [pt-BR](../../pt-BR/getting-started/01-first-script.md) · [ru-RU](../../ru-RU/getting-started/01-first-script.md) · [zh-CN](../../zh-CN/getting-started/01-first-script.md) · [zh-TW](../../zh-TW/getting-started/01-first-script.md)

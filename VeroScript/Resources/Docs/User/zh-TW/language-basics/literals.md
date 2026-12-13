@@ -118,4 +118,4 @@ int main()
 
 [使用者文件](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../../en-US/language-basics/literals.md) · [fr-FR](../../fr-FR/language-basics/literals.md) · [ja-JP](../../ja-JP/language-basics/literals.md) · [ko-KR](../../ko-KR/language-basics/literals.md) · [zh-CN](../../zh-CN/language-basics/literals.md) · [zh-TW](literals.md)
+語言: [en-US](../../en-US/language-basics/literals.md) · [de-DE](../../de-DE/language-basics/literals.md) · [es-ES](../../es-ES/language-basics/literals.md) · [fr-FR](../../fr-FR/language-basics/literals.md) · [it-IT](../../it-IT/language-basics/literals.md) · [ja-JP](../../ja-JP/language-basics/literals.md) · [ko-KR](../../ko-KR/language-basics/literals.md) · [pt-BR](../../pt-BR/language-basics/literals.md) · [ru-RU](../../ru-RU/language-basics/literals.md) · [zh-CN](../../zh-CN/language-basics/literals.md) · [zh-TW](literals.md)

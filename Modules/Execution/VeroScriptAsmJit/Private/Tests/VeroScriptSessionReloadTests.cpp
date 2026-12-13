@@ -92,9 +92,9 @@ namespace
 		VeroScriptSession Session(Host);
 		Configure(Session, Backend);
 		Check(Session.LoadSource("class Cell{public:int value=0;int Read(){return value;}"
-			"void Set(ref int n){value=n;n+=1;}};Cell cell=Cell();"
+			"void Set(int& n){value=n;n+=1;}};Cell cell=Cell();"
 			"int update(int n){cell.value=n;return cell.Read();}"
-			"int update_ref(ref int n){cell.Set(ref n);return n;}void main(){}", "observable-jit.vs"), "load observable");
+			"int update_ref(int& n){cell.Set(&n);return n;}void main(){}", "observable-jit.vs"), "load observable");
 		Check(Session.Run(), "initialize observable");
 		std::vector<std::string> Events;
 		Session.SetMutationCallback([&](const FMutationEvent& Event)
@@ -153,7 +153,7 @@ namespace
 		const auto Source = [](const bool bWithHook)
 		{
 			return std::string("struct Item{int value=7;") +
-			    (bWithHook ? "Item()=default;Item(const ref Item other){value=other.value+100;}" : "") +
+			    (bWithHook ? "Item()=default;Item(const Item& other){value=other.value+100;}" : "") +
 			    "};struct Options{Item child;};Options input=Options();"
 			    "int set_input(){input.child.value=13;return input.child.value;}"
 			    "int consume(Options value){int saved=value.child.value;value.child.value=0;return saved;}"

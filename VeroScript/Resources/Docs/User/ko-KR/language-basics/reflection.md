@@ -101,7 +101,7 @@ print(method.parameter_is_const(0));
 | `metadata_count()`, `metadata_key(i)`, `metadata_value(i)` | 메서드 선언에 대한 메타데이터를 쿼리합니다. |
 | `has_metadata(key)`, `metadata(key)`, `has_annotation(name)` | 메소드 메타데이터 및 주석을 이름별로 조회합니다. |
 
-`parameter_type(i)`은 `ref` 또는 `const ref`를 제거한 후 기본 유형을 반환합니다. 전체 매개변수 의미 체계를 재구성하려면 `parameter_is_ref(i)` 및 `parameter_is_const(i)`도 검사하세요.
+`parameter_type(i)`는 후행 `&`를 제거한 대상 타입을 반환합니다(예를 들어 `C&`, `C const&`, `const C&`, `const C const&`는 `parameter_is_ref(i)`를 모두 `true`로, `parameter_type(i)`를 각각 `C`, `C`, `const C`, `const C`로, `parameter_is_const(i)`를 각각 `false`, `true`, `false`, `true`로 보고합니다). `parameter_is_const(i)`는 슬롯의 `const` 여부를 보고하므로, 클래스 대상이 읽기 전용인지 확인하려면 `parameter_type(i)`도 함께 검사하세요.
 
 ## 실행 가능한 리플렉션
 
@@ -118,9 +118,9 @@ int doubled = twice.invoke_static<int>(21);
 
 공개 스크립트 인스턴스 필드와 스크립트 클래스 또는 인터페이스에 선언된 공개 메서드를 실행할 수 있습니다. 추상 인터페이스 메서드는 수신 객체의 구현으로 연결되며, 본문이 있는 공개 인터페이스 메서드와 공개 정적 인터페이스 메서드도 호출할 수 있습니다. 가상 메서드는 동적 디스패치를 사용하고 구조체 필드 쓰기는 원본 객체를 갱신합니다. 무효, 위조, 만료, 다른 프로그램 소유 또는 접근 불가 설명자는 런타임 오류가 됩니다. 비공개 멤버, 호스트 멤버, 정적 필드, 생성자/소멸자, 삭제된 메서드는 조회만 가능합니다. C++, Python, C# AOT는 현재 실행 가능한 리플렉션을 컴파일 시 거부합니다. 이전 개발 빌드의 바이트코드 패키지와의 호환성은 지원하지 않습니다. 현재 컴파일러로 소스에서 다시 빌드하세요. [전체 예제](../../../../Scripts/examples/reflection_executable.vs)를 참조하세요.
 
-`invoke`와 `invoke_static`은 참조 매개변수와 참조 반환을 지원합니다. 참조 인수는 `&value` 또는 `ref value`로 명시하고 타입이 정확히 일치해야 합니다. 쓰기 가능한 참조는 읽기 전용 저장소에 바인딩할 수 없습니다. 반환 타입은 `invoke<int&>(receiver, ...)` 또는 `invoke<const int&>(receiver, ...)`로 지정하며 정적 호출도 같습니다. 반환 참조는 별칭과 const 속성을 유지하고 값으로 읽으면 역참조합니다. 일반 호출과 같은 관리형 참조 셀을 사용하며 복사로 쓰기 반영을 흉내 내지 않습니다. 모든 인수를 검사한 뒤 메서드에 진입하며 예외 이전의 변경은 일반 호출 규칙을 따릅니다.
+`invoke`와 `invoke_static`은 참조 매개변수와 참조 반환을 지원합니다. 참조 인수는 `&value`로 명시하고 타입이 정확히 일치해야 합니다. 쓰기 가능한 참조는 읽기 전용 저장소에 바인딩할 수 없습니다. 반환 타입은 `invoke<int&>(receiver, ...)` 또는 `invoke<const int&>(receiver, ...)`로 지정하며 정적 호출도 같습니다. 반환 참조는 별칭과 const 속성을 유지하고 값으로 읽으면 역참조합니다. 일반 호출과 같은 관리형 참조 셀을 사용하며 복사로 쓰기 반영을 흉내 내지 않습니다. 모든 인수를 검사한 뒤 메서드에 진입하며 예외 이전의 변경은 일반 호출 규칙을 따릅니다.
 
-참조 반환값을 다른 참조 인수로 전달하려면 먼저 지역 참조에 바인딩한 뒤 `&alias` 또는 `ref alias`를 전달하세요.
+참조 반환값을 다른 참조 인수로 전달하려면 먼저 지역 참조에 바인딩한 뒤 `&alias`를 전달하세요.
 
 객체 인수는 호출 지점의 정적 타입으로도 검사합니다. 유효한 업캐스트와 null 핸들은 허용하지만, 암시적 다운캐스트는 메서드 본문 실행 전에 거부합니다. 다운캐스트가 필요하면 먼저 명시적으로 `cast<T>`를 사용하세요. `set<V>`는 소스 타입을 `V`에 대입할 수 있는지 컴파일 시 검사합니다. `void` 식은 인수로 사용할 수 없습니다.
 
@@ -132,7 +132,7 @@ int doubled = twice.invoke_static<int>(21);
 
 `module_info()`은 항목 모듈에서 볼 수 있는 선언을 노출합니다. `function_count()`, `global_count()` 및 `type_count()`을 경계로 사용한 다음 `function_info(i)` 또는 `global_info(i)`를 구성합니다. `type_name(i)`은 표시되는 각 스크립트 유형 이름을 반환합니다. 가져온 개인 선언은 노출되지 않습니다. 입력 모듈 개인 선언 및 내보낸 가져온 선언은 일반 가져오기/내보내기 규칙에 따라 계속 표시됩니다.
 
-`function_info`은 이름, 안정적인 링크 이름, 모듈 경로, 반환 및 매개변수 서명, `ref`/`const` 플래그, 삭제/내보낸 플래그 및 선언 메타데이터를 보고합니다. `global_info`은 이름, 링크 이름, 모듈 경로, 선언/런타임 유형, const/내보낸 플래그 및 선언 메타데이터를 보고합니다. 정적 데이터 멤버는 필드로 유지되며 `global_info`에서 중복되지 않습니다.
+`function_info`은 이름, 안정적인 링크 이름, 모듈 경로, 반환 및 매개변수 서명, 참조/`const` 플래그, 삭제/내보낸 플래그 및 선언 메타데이터를 보고합니다. `global_info`은 이름, 링크 이름, 모듈 경로, 선언/런타임 유형, const/내보낸 플래그 및 선언 메타데이터를 보고합니다. 정적 데이터 멤버는 필드로 유지되며 `global_info`에서 중복되지 않습니다.
 
 열거형 `E`의 경우 `enum_member_info<E>(type<E>().qualified_name, i)`을 구성하여 열거자 이름, 전체 `int64` 값 및 선언 메타데이터를 검사합니다. 이는 `type<E>`에서 이미 사용할 수 있는 압축 열거형 쿼리를 보완합니다.
 
@@ -301,4 +301,4 @@ int main()
 
 [사용자 문서](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../../en-US/language-basics/reflection.md) · [fr-FR](../../fr-FR/language-basics/reflection.md) · [ja-JP](../../ja-JP/language-basics/reflection.md) · [ko-KR](reflection.md) · [zh-CN](../../zh-CN/language-basics/reflection.md) · [zh-TW](../../zh-TW/language-basics/reflection.md)
+언어: [en-US](../../en-US/language-basics/reflection.md) · [de-DE](../../de-DE/language-basics/reflection.md) · [es-ES](../../es-ES/language-basics/reflection.md) · [fr-FR](../../fr-FR/language-basics/reflection.md) · [it-IT](../../it-IT/language-basics/reflection.md) · [ja-JP](../../ja-JP/language-basics/reflection.md) · [ko-KR](reflection.md) · [pt-BR](../../pt-BR/language-basics/reflection.md) · [ru-RU](../../ru-RU/language-basics/reflection.md) · [zh-CN](../../zh-CN/language-basics/reflection.md) · [zh-TW](../../zh-TW/language-basics/reflection.md)

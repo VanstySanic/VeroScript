@@ -32,4 +32,4 @@ Cpp는 Tooling에 의존하지 않습니다. Tooling은 도메인 레지스트�
 
 [개발자 문서](index.md) · [VeroScript](../../../../../../../Resources/Docs/Developer/ko-KR/index.md)
 
-언어: [en-US](../en-US/architecture.md) · [fr-FR](../fr-FR/architecture.md) · [ja-JP](../ja-JP/architecture.md) · [ko-KR](architecture.md) · [zh-CN](../zh-CN/architecture.md) · [zh-TW](../zh-TW/architecture.md)
+언어: [en-US](../en-US/architecture.md) · [de-DE](../de-DE/architecture.md) · [es-ES](../es-ES/architecture.md) · [fr-FR](../fr-FR/architecture.md) · [it-IT](../it-IT/architecture.md) · [ja-JP](../ja-JP/architecture.md) · [ko-KR](architecture.md) · [pt-BR](../pt-BR/architecture.md) · [ru-RU](../ru-RU/architecture.md) · [zh-CN](../zh-CN/architecture.md) · [zh-TW](../zh-TW/architecture.md)

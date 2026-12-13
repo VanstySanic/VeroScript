@@ -70,11 +70,13 @@ fn function
 if else while do for switch case default return break continue fallthrough goto
 try catch finally throw struct class interface enum
 import export using typedef namespace friend
-new delete this const ref static explicit
+new delete this const constexpr static explicit
 public protected private virtual override final
 where operator template in
-true false nullptr
+true false null nullptr
 ```
+
+`null` et `nullptr` sont des littéraux réservés ayant une sémantique de handle nul identique. `concept`, `requires` et `mutable` sont des mots-clés contextuels : ils portent une signification définie par le langage dans les déclarations de concepts, les contraintes de modèles et les déclarations de champs respectivement, tout en restant utilisables comme identifiants ordinaires ailleurs. L'ancien mot-clé `ref` a été supprimé en 0.7.1 au profit de `T&` et `&x`.
 
 L'ensemble de mots-clés fait partie de la grammaire du langage. Un nouveau mot-clé peut rendre indisponible un identifiant par ailleurs valide, le code de la bibliothèque doit donc éviter d'utiliser des mots-clés comme noms publics.
 
@@ -82,7 +84,7 @@ L'ensemble de mots-clés fait partie de la grammaire du langage. Un nouveau mot-
 
 ## Groupes de déclarations de même type et chaînes brutes
 
-Les déclarations globales, d'espace de noms et locales peuvent introduire plusieurs variables lorsqu'elles partagent un type complet initial et les mêmes qualificatifs `const` / `ref` valides à cet emplacement. Les initialiseurs sont évalués et les noms deviennent visibles de gauche à droite :
+Les déclarations globales, d'espace de noms et locales peuvent introduire plusieurs variables lorsqu'elles partagent un type complet initial et les mêmes qualificatifs `const` / `&` valides à cet emplacement. Les initialiseurs sont évalués et les noms deviennent visibles de gauche à droite :
 
 ```VeroScript
 const int first = 1, second = first + 1;
@@ -104,6 +106,20 @@ second line";
 
 Le premier `"` suivant ferme le littéral ; le texte brut ne peut donc pas contenir de guillemet. Il n'existe ni chaînes brutes larges, ni délimiteurs personnalisés, ni interpolation de chaîne.
 
+## Formes syntaxiques équivalentes préservées
+
+VeroScript préserve intentionnellement un petit ensemble d'écritures source équivalentes qui correspondent à une sémantique et à des types d'exécution identiques :
+
+| Formes équivalentes | Remarques |
+| --- | --- |
+| `typedef` et `using` | Tous deux déclarent des alias de types ordinaires, génériques et exportés sans créer de second type d'exécution. |
+| `function` et `fn` | Écritures équivalentes de type de fonction ; interchangeables entre valeurs, fermetures, délégués et surcharges. |
+| `handle<T>` et `shared<T>` | Écritures standard équivalentes de boîte partagée lorsqu'elles sont liées au type wrapper standard. |
+| `null` et `nullptr` | Littéraux de handle nul équivalents. |
+| `int main()` et `void main()` | Tous deux sont des points d'entrée valides ; `int main()` retourne implicitement `0` si l'exécution atteint la fin sans `return` explicite. |
+| `template<T>` et `<T>` après le nom | En-têtes de paramètres de modèle équivalents pour les fonctions, méthodes, classes, structures, interfaces et concepts. |
+| `where` | Préservé pour les bornes de conformité d'interface (`where T : IReader`), aux côtés des clauses finales `requires (...)` et des contraintes `concept`. |
+
 ## Limites syntaxiques volontaires
 
 VeroScript refuse l'instruction vide isolée `;` ; utilisez `{}` pour un corps volontairement vide. Il ne prend pas en charge les expressions virgule générales, les arguments nommés comme `f(value: 1)`, les types de retour `auto` déduits, les liaisons structurées ni les opérateurs de disposition C++ comme `sizeof` et `alignof`. Utilisez les groupes uniquement pour les déclarations de même type, des retours explicites et les API du langage ou des conteneurs.
@@ -124,4 +140,4 @@ générées très profondes.
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/language-basics/basic-syntax.md) · [fr-FR](basic-syntax.md) · [ja-JP](../../ja-JP/language-basics/basic-syntax.md) · [ko-KR](../../ko-KR/language-basics/basic-syntax.md) · [zh-CN](../../zh-CN/language-basics/basic-syntax.md) · [zh-TW](../../zh-TW/language-basics/basic-syntax.md)
+Langue: [en-US](../../en-US/language-basics/basic-syntax.md) · [de-DE](../../de-DE/language-basics/basic-syntax.md) · [es-ES](../../es-ES/language-basics/basic-syntax.md) · [fr-FR](basic-syntax.md) · [it-IT](../../it-IT/language-basics/basic-syntax.md) · [ja-JP](../../ja-JP/language-basics/basic-syntax.md) · [ko-KR](../../ko-KR/language-basics/basic-syntax.md) · [pt-BR](../../pt-BR/language-basics/basic-syntax.md) · [ru-RU](../../ru-RU/language-basics/basic-syntax.md) · [zh-CN](../../zh-CN/language-basics/basic-syntax.md) · [zh-TW](../../zh-TW/language-basics/basic-syntax.md)

@@ -490,7 +490,7 @@ void main() {
 
 		const FCompileResult KeyCompile = VeroScriptCompile::CompileSource(
 			R"(
-void bump(ref int value) {
+void bump(int& value) {
 	value += 1;
 }
 void main() {
@@ -506,7 +506,7 @@ void main() {
 	print(len(m.keys()));
 	print(len(m.values()));
 	print(len(m.entries()));
-	bump(ref m[b]);
+	bump(&m[b]);
 	print(m[b]);
 	set<Counter> s = set<Counter>();
 	s.add(a);
@@ -602,8 +602,8 @@ void main() {
 		const FCompileResult EnumCompile = VeroScriptCompile::CompileSource(
 			R"(
 void main() {
-	Color c = Color.Green;
-	int n = Color.Red + Color.Blue;
+	Color c = Color::Green;
+	int n = Color::Red + Color::Blue;
 }
 )",
 			"<host_enum>",
@@ -1200,15 +1200,15 @@ void main() {
 			R"(
 class StaticMathUser : HostMath {
 public:
-	int inspectBase(StaticHostBox box) { return Super.inspect(box, 2); }
+	int inspectBase(StaticHostBox box) { return Super::inspect(box, 2); }
 }
 
 void main() {
-	expect_eq(HostMath.add(2, 3), 5);
+	expect_eq(HostMath::add(2, 3), 5);
 	expect_eq(HostMath::Answer, 42);
 	StaticHostBox box = StaticHostBox(7);
-	expect_eq(HostMath.inspect(box, 5), 12);
-	expect_eq(HostMath.accept_null(nullptr), 1);
+	expect_eq(HostMath::inspect(box, 5), 12);
+	expect_eq(HostMath::accept_null(nullptr), 1);
 	expect_eq(box.get(), 7);
 }
 )",
@@ -1246,8 +1246,8 @@ void main() {
 			R"(
 void main() {
 	StaticHostBox box = StaticHostBox(9);
-	HostMath.inspect(box, 1);
-	HostMath.inspect(box, 1);
+	HostMath::inspect(box, 1);
+	HostMath::inspect(box, 1);
 }
 )",
 			"<host_static_object_validation>",
@@ -1288,10 +1288,10 @@ void main() {
 			R"(
 class LegacyMath {}
 class Reader<T> { public: T pad;
-    int read() { int n = T.add(4, 5); return n; }
+    int read() { int n = T::add(4, 5); return n; }
 };
 void main() {
-    int n = LegacyMath.add(2, 3); print(n);
+    int n = LegacyMath::add(2, 3); print(n);
     Reader<LegacyMath> reader = Reader<LegacyMath>(); print(reader.read());
 }
 )",

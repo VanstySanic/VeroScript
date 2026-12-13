@@ -183,6 +183,10 @@ namespace VeroScript
 		{
 			Map->ObjectEntries.emplace();
 		}
+		else if (IsScriptStructKeyType(KeyType))
+		{
+			Map->StructEntries.emplace();
+		}
 		return Map;
 	}
 
@@ -201,6 +205,10 @@ namespace VeroScript
 		if (IsScriptObjectKeyType(ElementType))
 		{
 			Set->ObjectElements.emplace();
+		}
+		else if (IsScriptStructKeyType(ElementType))
+		{
+			Set->StructElements.emplace();
 		}
 		return Set;
 	}
@@ -289,6 +297,10 @@ namespace VeroScript
 		if (IsScriptObjectKeyType(KeyType))
 		{
 			OrderedMap->ObjectEntries.emplace();
+		}
+		else if (IsScriptStructKeyType(KeyType))
+		{
+			OrderedMap->StructEntries.emplace();
 		}
 		return OrderedMap;
 	}

@@ -1239,7 +1239,7 @@ int main()
 		return EXIT_FAILURE;
 	}
 
-	// Different param shape (ref vs by-value) is a distinct overload — not shadowing.
+	// Different param shape (vs& by-value) is a distinct overload — not shadowing.
 	if (!Expect(
 			Run(
 				"interface I {\n"
@@ -1247,23 +1247,23 @@ int main()
 				"}\n"
 				"class C : public I{\n"
 				"    public:\n"
-				"    void f(ref int x) { print(\"ref\"); }\n"
+				"    void f(int& x) { print(\"ref\"); }\n"
 				"}\n"
 				"void main() {\n"
 				"    int n = 1;\n"
 				"    I i = C();\n"
 				"    i.f(n);\n"
 				"    C c = C();\n"
-				"    c.f(ref n);\n"
+				"    c.f(&n);\n"
 				"}\n",
 				Output,
 					&Error),
-			"ref overload is not non-virtual shadow"))
+			"overload& is not non-virtual shadow"))
 	{
 		std::cerr << Error << '\n';
 		return EXIT_FAILURE;
 	}
-	if (!Expect(Output == "default\nref\n", "ref overload is not non-virtual shadow output"))
+	if (!Expect(Output == "default\nref\n", "overload& is not non-virtual shadow output"))
 	{
 		std::cerr << "got: [" << Output << "]\n";
 		return EXIT_FAILURE;

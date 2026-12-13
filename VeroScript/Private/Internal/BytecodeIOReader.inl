@@ -353,7 +353,7 @@
 				}
 				TypeDesc.Fields.push_back(std::move(Field));
 			}
-			if (!Detail::CanReadBytes(Size, Offset, 10))
+			if (!Detail::CanReadBytes(Size, Offset, 18))
 			{
 				OutError = "unexpected end of bytecode while reading type destructor metadata";
 				return nullptr;
@@ -364,6 +364,10 @@
 			Offset += 2;
 			TypeDesc.CopyConstructorIndex = Bytecode::ReadU16LE(Data + Offset);
 			Offset += 2;
+			TypeDesc.KeyHashFunctionIndex = Bytecode::ReadU32LE(Data + Offset);
+			Offset += 4;
+			TypeDesc.KeyEqualsFunctionIndex = Bytecode::ReadU32LE(Data + Offset);
+			Offset += 4;
 			if (Data[Offset] > 1u)
 			{
 				OutError = "invalid type destructor virtual flag";
@@ -1455,6 +1459,16 @@
 			if (TypeDesc.DestructorFunctionIndex != static_cast<std::uint16_t>(-1) && TypeDesc.DestructorFunctionIndex >= Module->Functions.size())
 			{
 				OutError = "destructor function index out of range";
+				return nullptr;
+			}
+			if (TypeDesc.KeyHashFunctionIndex != ~0u && TypeDesc.KeyHashFunctionIndex >= Module->Functions.size())
+			{
+				OutError = "key hash function index out of range";
+				return nullptr;
+			}
+			if (TypeDesc.KeyEqualsFunctionIndex != ~0u && TypeDesc.KeyEqualsFunctionIndex >= Module->Functions.size())
+			{
+				OutError = "key equals function index out of range";
 				return nullptr;
 			}
 		}

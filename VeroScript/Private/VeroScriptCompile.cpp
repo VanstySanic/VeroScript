@@ -23,6 +23,7 @@
 #include <mutex>
 #include <unordered_set>
 #include <algorithm>
+#include <chrono>
 #include <optional>
 
 namespace VeroScript
@@ -39,13 +40,22 @@ namespace VeroScript
 				FCompileInputSnapshot InputSnapshot;
 			};
 
-			explicit FReuseSessionState(std::size_t InMaxPreparedEntries)
-			    : AnalysisSession(std::make_shared<FModuleAnalysisSession>()),
-			      EmissionCache(std::make_shared<FCompileEmissionCache>()),
-			      MaxPreparedEntries(InMaxPreparedEntries ? InMaxPreparedEntries : 1)
+			explicit FReuseSessionState(const FCompileReuseSessionOptions& InOptions)
+			    : SessionOptions(InOptions),
+			      AnalysisSession(std::make_shared<FModuleAnalysisSession>(
+			          FModuleAnalysisSessionOptions{
+			              InOptions.MaxDeferredFragments,
+			              InOptions.MaxDeferredFragmentBytes,
+			              InOptions.MaxDeferredSingleEntryBytes})),
+			      EmissionCache(std::make_shared<FCompileEmissionCache>(
+			          InOptions.MaxEmissionEntries,
+			          InOptions.MaxEmissionBytes,
+			          InOptions.MaxEmissionSingleEntryBytes)),
+			      MaxPreparedEntries(InOptions.MaxPreparedEntries ? InOptions.MaxPreparedEntries : 1)
 			{
 			}
 
+			FCompileReuseSessionOptions SessionOptions;
 			std::shared_ptr<FModuleAnalysisSession> AnalysisSession;
 			std::shared_ptr<FCompileEmissionCache> EmissionCache;
 			std::string LoadedDiskCacheDir;
@@ -55,13 +65,15 @@ namespace VeroScript
 			std::list<std::shared_ptr<const FCachedPrepared>> Lru;
 			std::unordered_map<std::string, std::list<std::shared_ptr<const FCachedPrepared>>::iterator> Index;
 			FCompileReuseStatistics Stats;
+			std::vector<std::string> LastReusedFunctionNames;
+			std::vector<std::string> LastEmittedFunctionNames;
 		};
 	}
 
 	struct FCompileReuseSession::FImpl
 	{
-		explicit FImpl(std::size_t InMaxPreparedEntries)
-		    : State(InMaxPreparedEntries)
+		explicit FImpl(const FCompileReuseSessionOptions& InOptions)
+		    : State(InOptions)
 		{
 		}
 
@@ -69,7 +81,14 @@ namespace VeroScript
 	};
 
 	FCompileReuseSession::FCompileReuseSession(std::size_t MaxPreparedEntries)
-	    : Impl(std::make_unique<FImpl>(MaxPreparedEntries))
+	{
+		FCompileReuseSessionOptions Options;
+		Options.MaxPreparedEntries = MaxPreparedEntries;
+		Impl = std::make_unique<FImpl>(Options);
+	}
+
+	FCompileReuseSession::FCompileReuseSession(const FCompileReuseSessionOptions& Options)
+	    : Impl(std::make_unique<FImpl>(Options))
 	{
 	}
 
@@ -93,12 +112,30 @@ namespace VeroScript
 		++Impl->State.Generation;
 		Impl->State.Lru.clear();
 		Impl->State.Index.clear();
-		Impl->State.AnalysisSession = std::make_shared<FModuleAnalysisSession>();
+		Impl->State.AnalysisSession = std::make_shared<FModuleAnalysisSession>(
+		    FModuleAnalysisSessionOptions{
+		        Impl->State.SessionOptions.MaxDeferredFragments,
+		        Impl->State.SessionOptions.MaxDeferredFragmentBytes,
+		        Impl->State.SessionOptions.MaxDeferredSingleEntryBytes});
 		Impl->State.LoadedDiskCacheDir.clear();
+		Impl->State.LastReusedFunctionNames.clear();
+		Impl->State.LastEmittedFunctionNames.clear();
 		if (Impl->State.EmissionCache)
 		{
 			Impl->State.EmissionCache->Clear();
 		}
+	}
+
+	std::vector<std::string> FCompileReuseSession::GetLastReusedFunctionNames() const
+	{
+		std::lock_guard<std::mutex> Lock(Impl->State.Mutex);
+		return Impl->State.LastReusedFunctionNames;
+	}
+
+	std::vector<std::string> FCompileReuseSession::GetLastEmittedFunctionNames() const
+	{
+		std::lock_guard<std::mutex> Lock(Impl->State.Mutex);
+		return Impl->State.LastEmittedFunctionNames;
 	}
 
 	namespace
@@ -430,8 +467,13 @@ namespace VeroScript
 
 			if (!Prepared)
 			{
+				const auto PrepStart = std::chrono::steady_clock::now();
 				auto ProcSession = Program->CompileProcessingSession;
 				auto Preparation = VeroScriptProgramPreparation::Prepare(std::move(Program), Options.AnnotationProcessing, Natives, Bindings);
+				CallStats.DeclarationProcessingDurationUs += static_cast<std::uint64_t>(
+				    std::chrono::duration_cast<std::chrono::microseconds>(
+				        std::chrono::steady_clock::now() - PrepStart)
+				        .count());
 				++CallStats.PreparedPrograms;
 				if (ProcSession)
 				{
@@ -439,6 +481,9 @@ namespace VeroScript
 					CallStats.ReusedMetadataGroups += ProcSession->ReusedMetadataGroups;
 					CallStats.ReusedOutlinePrimitives += ProcSession->ReusedOutlinePrimitives;
 					CallStats.ReusedProcessorPhases += ProcSession->ReusedProcessorPhases;
+					CallStats.ParseSubStageDurationUs += ProcSession->ParseSubStageDurationUs;
+					CallStats.TypePrepSubStageDurationUs += ProcSession->TypePrepSubStageDurationUs;
+					CallStats.MetadataSubStageDurationUs += ProcSession->MetadataSubStageDurationUs;
 				}
 				if (!Preparation.Succeeded()) return Fail(std::move(Preparation.Diagnostics));
 				Prepared = std::move(Preparation.Prepared);
@@ -503,6 +548,7 @@ namespace VeroScript
 			}
 			if (bDiskCacheEligible && ActiveEmissionCache && bShouldLoadFromDisk)
 			{
+				const auto ArchiveLoadStart = std::chrono::steady_clock::now();
 				DiskIncrementalCache::FDiskCacheStats DiskLoadStats;
 				DiskIncrementalCache::LoadModulesIntoCache(
 				    Options.IncrementalCacheDirectory,
@@ -510,6 +556,10 @@ namespace VeroScript
 				    *ActiveEmissionCache,
 				    Options.MaxParallelCompileThreads,
 				    DiskLoadStats);
+				CallStats.ArchiveDurationUs += static_cast<std::uint64_t>(
+				    std::chrono::duration_cast<std::chrono::microseconds>(
+				        std::chrono::steady_clock::now() - ArchiveLoadStart)
+				        .count());
 				CallStats.DiskCacheHits += DiskLoadStats.Hits;
 				CallStats.DiskCacheMisses += DiskLoadStats.Misses;
 				CallStats.DiskCacheInvalidations += DiskLoadStats.Invalidations;
@@ -522,13 +572,19 @@ namespace VeroScript
 					}
 				}
 			}
+			const bool bRecordIdentities = ReuseImpl && ReuseImpl->SessionOptions.bRecordFunctionReuseIdentities;
 			if (ActiveEmissionCache)
 			{
-				EmissionScope.emplace(ActiveEmissionCache);
+				EmissionScope.emplace(ActiveEmissionCache, bRecordIdentities);
 			}
+			const auto EmitStart = std::chrono::steady_clock::now();
 			const bool Success = bInspect
 			    ? Compiler.InspectPrepared(*Prepared, Natives, Bindings)
 			    : bool(Module = Compiler.CompilePrepared(*Prepared, Natives, Bindings));
+			CallStats.EmitDurationUs += static_cast<std::uint64_t>(
+			    std::chrono::duration_cast<std::chrono::microseconds>(
+			        std::chrono::steady_clock::now() - EmitStart)
+			        .count());
 			CallStats.ParallelCompiledFunctions += Compiler.GetParallelCompiledFunctions();
 			CallStats.SkippedLazyFunctionBodies += Compiler.GetSkippedLazyFunctionBodies();
 			if (EmissionScope)
@@ -542,26 +598,47 @@ namespace VeroScript
 				CallStats.FallbackPool += EmissionScope->Stats.FallbackPool;
 				CallStats.FallbackSideEffect += EmissionScope->Stats.FallbackSideEffect;
 				CallStats.FallbackRollback += EmissionScope->Stats.FallbackRollback;
+				CallStats.EmissionCacheMissNotWritten += EmissionScope->Stats.MissNotWritten;
+				CallStats.EmissionCacheMissEvicted += EmissionScope->Stats.MissEvicted;
+				CallStats.CaptureRejectSideEffect += EmissionScope->Stats.CaptureRejectSideEffect;
+				CallStats.CaptureRejectPool += EmissionScope->Stats.CaptureRejectPool;
+				CallStats.ReplayRejectHost += EmissionScope->Stats.ReplayRejectHost;
+				CallStats.ReplayRejectFunctionIdentity += EmissionScope->Stats.ReplayRejectFunctionIdentity;
+				CallStats.ReplayRejectSymbol += EmissionScope->Stats.ReplayRejectSymbol;
+				CallStats.ReplayRejectLayout += EmissionScope->Stats.ReplayRejectLayout;
+				CallStats.ReplayRejectPool += EmissionScope->Stats.ReplayRejectPool;
+				CallStats.ReplayRejectSideEffect += EmissionScope->Stats.ReplayRejectSideEffect;
+				CallStats.ReplayRejectRollback += EmissionScope->Stats.ReplayRejectRollback;
+				if (ReuseImpl && bRecordIdentities)
+				{
+					std::lock_guard<std::mutex> Lock(ReuseImpl->Mutex);
+					ReuseImpl->LastReusedFunctionNames = std::move(EmissionScope->ReusedFunctionNames);
+					ReuseImpl->LastEmittedFunctionNames = std::move(EmissionScope->EmittedFunctionNames);
+				}
 				const bool bCancelled = ActiveAnalysisControl && ActiveAnalysisControl->ShouldCancel && ActiveAnalysisControl->ShouldCancel();
 				if (Success && !Compiler.HasError() && !bCancelled && !EmissionScope->PendingRecords.empty())
 				{
 					auto PendingForDisk = bDiskCacheEligible && Compiler.GetDiagnostics().empty() && PrepDiagnostics.empty()
 					    ? EmissionScope->PendingRecords
 					    : std::vector<std::shared_ptr<const FRelocatableFunctionRecord>>{};
+					FEmissionCommitStats CommitStats;
 					if (ReuseImpl)
 					{
 						std::lock_guard<std::mutex> Lock(ReuseImpl->Mutex);
 						if (ReuseImpl->Generation == EmitGeneration && ReuseImpl->EmissionCache)
 						{
-							ReuseImpl->EmissionCache->CommitBatch(std::move(EmissionScope->PendingRecords));
+							CommitStats = ReuseImpl->EmissionCache->CommitBatch(std::move(EmissionScope->PendingRecords));
 						}
 					}
 					else if (ActiveEmissionCache)
 					{
-						ActiveEmissionCache->CommitBatch(std::move(EmissionScope->PendingRecords));
+						CommitStats = ActiveEmissionCache->CommitBatch(std::move(EmissionScope->PendingRecords));
 					}
+					CallStats.EmissionCacheEvictions += CommitStats.Evictions;
+					CallStats.EmissionCacheNotWrittenTooLarge += CommitStats.NotWrittenTooLarge;
 					if (!PendingForDisk.empty() && ActiveEmissionCache)
 					{
+						const auto ArchiveSaveStart = std::chrono::steady_clock::now();
 						DiskIncrementalCache::FDiskCacheStats DiskSaveStats;
 						DiskIncrementalCache::SaveRecordsToDisk(
 						    Options.IncrementalCacheDirectory,
@@ -569,6 +646,10 @@ namespace VeroScript
 						    *ActiveEmissionCache,
 						    Options.IncrementalCacheMaxBytes,
 						    DiskSaveStats);
+						CallStats.ArchiveDurationUs += static_cast<std::uint64_t>(
+						    std::chrono::duration_cast<std::chrono::microseconds>(
+						        std::chrono::steady_clock::now() - ArchiveSaveStart)
+						        .count());
 						CallStats.DiskCacheWrites += DiskSaveStats.Writes;
 					}
 				}
@@ -600,6 +681,7 @@ namespace VeroScript
 		    const CompileInputs::FLibraryReadScope::FObserver* RecordLibrary = nullptr)
 		try
 		{
+			const auto EndToEndStart = std::chrono::steady_clock::now();
 			FConstantEvaluationRequestScope ConstantRequest(Options.ConstantEvaluationLimits);
 			if (Options.ModuleEnvironment && Options.CompileProcessing.ModuleEnvironment != Options.ModuleEnvironment)
 			{
@@ -677,6 +759,7 @@ namespace VeroScript
 			ApplyOverlays(Loader, Options);
 			ApplyDefines(Loader, Options);
 			ApplyHostTypeNames(Loader, Options.Bindings);
+			const auto LoadStart = std::chrono::steady_clock::now();
 			auto Program = [&]
 			{
 				if (RecordLibrary)
@@ -686,6 +769,10 @@ namespace VeroScript
 				}
 				return Source ? Loader.LoadSourceModule(*Source, Path) : Loader.LoadMainModule();
 			}();
+			const std::uint64_t LoadDurationUs = static_cast<std::uint64_t>(
+			    std::chrono::duration_cast<std::chrono::microseconds>(
+			        std::chrono::steady_clock::now() - LoadStart)
+			        .count());
 			if (Loader.HasError() || !Program)
 			{
 				auto Result = FailFromLoader(Loader, Source ? "diag.failed_to_load_source_module" : "diag.failed_to_load_module");
@@ -696,6 +783,7 @@ namespace VeroScript
 				return Result;
 			}
 			FCompileReuseStatistics CallStats;
+			CallStats.LoadDurationUs = LoadDurationUs;
 			const auto& LoadStats = Loader.GetAnalysisStatistics();
 			CallStats.PreprocessedModules = LoadStats.PreprocessedModules;
 			CallStats.ReusedPreprocessedModules = LoadStats.ReusedPreprocessedModules;
@@ -723,6 +811,13 @@ namespace VeroScript
 				const auto DefStats = ModuleAnalysisInternal::ConsumeActiveDeferredStats();
 				CallStats.ParsedDeferredFragments += DefStats.ParsedFragments;
 				CallStats.ReusedDeferredFragments += DefStats.ReusedFragments;
+				CallStats.DeferredCacheMissNotWritten += DefStats.MissNotWritten;
+				CallStats.DeferredCacheMissEvicted += DefStats.MissEvicted;
+				CallStats.DeferredCacheProofFailed += DefStats.ProofFailed;
+				CallStats.DeferredCacheCloneFailed += DefStats.CloneFailed;
+				CallStats.DeferredCacheNotWrittenTooLarge += DefStats.NotWrittenTooLarge;
+				CallStats.DeferredCacheNotWrittenIncompleteProof += DefStats.NotWrittenIncompleteProof;
+				CallStats.DeferredCacheEvictions += DefStats.Evictions;
 				std::size_t CurMem = 0, PeakMem = 0;
 				ModuleAnalysisInternal::GetActiveSessionMemory(CurMem, PeakMem);
 				std::size_t EmitCur = 0, EmitPeak = 0;
@@ -737,6 +832,10 @@ namespace VeroScript
 				CallStats.CacheMemoryBytes = CurMem + EmitCur;
 				CallStats.PeakCacheMemoryBytes = PeakMem + EmitPeak;
 			}
+			CallStats.EndToEndDurationUs = static_cast<std::uint64_t>(
+			    std::chrono::duration_cast<std::chrono::microseconds>(
+			        std::chrono::steady_clock::now() - EndToEndStart)
+			        .count());
 			Result.ReuseStatistics = CallStats;
 			if (ReuseImpl)
 			{
@@ -771,6 +870,34 @@ namespace VeroScript
 				ReuseImpl->Stats.DiskCacheWrites += CallStats.DiskCacheWrites;
 				ReuseImpl->Stats.DiskCacheInvalidations += CallStats.DiskCacheInvalidations;
 				ReuseImpl->Stats.SkippedLazyFunctionBodies += CallStats.SkippedLazyFunctionBodies;
+				ReuseImpl->Stats.LoadDurationUs += CallStats.LoadDurationUs;
+				ReuseImpl->Stats.DeclarationProcessingDurationUs += CallStats.DeclarationProcessingDurationUs;
+				ReuseImpl->Stats.EmitDurationUs += CallStats.EmitDurationUs;
+				ReuseImpl->Stats.ArchiveDurationUs += CallStats.ArchiveDurationUs;
+				ReuseImpl->Stats.EndToEndDurationUs += CallStats.EndToEndDurationUs;
+				ReuseImpl->Stats.ParseSubStageDurationUs += CallStats.ParseSubStageDurationUs;
+				ReuseImpl->Stats.TypePrepSubStageDurationUs += CallStats.TypePrepSubStageDurationUs;
+				ReuseImpl->Stats.MetadataSubStageDurationUs += CallStats.MetadataSubStageDurationUs;
+				ReuseImpl->Stats.DeferredCacheMissNotWritten += CallStats.DeferredCacheMissNotWritten;
+				ReuseImpl->Stats.DeferredCacheMissEvicted += CallStats.DeferredCacheMissEvicted;
+				ReuseImpl->Stats.DeferredCacheProofFailed += CallStats.DeferredCacheProofFailed;
+				ReuseImpl->Stats.DeferredCacheCloneFailed += CallStats.DeferredCacheCloneFailed;
+				ReuseImpl->Stats.DeferredCacheNotWrittenTooLarge += CallStats.DeferredCacheNotWrittenTooLarge;
+				ReuseImpl->Stats.DeferredCacheNotWrittenIncompleteProof += CallStats.DeferredCacheNotWrittenIncompleteProof;
+				ReuseImpl->Stats.DeferredCacheEvictions += CallStats.DeferredCacheEvictions;
+				ReuseImpl->Stats.EmissionCacheMissNotWritten += CallStats.EmissionCacheMissNotWritten;
+				ReuseImpl->Stats.EmissionCacheMissEvicted += CallStats.EmissionCacheMissEvicted;
+				ReuseImpl->Stats.EmissionCacheNotWrittenTooLarge += CallStats.EmissionCacheNotWrittenTooLarge;
+				ReuseImpl->Stats.EmissionCacheEvictions += CallStats.EmissionCacheEvictions;
+				ReuseImpl->Stats.CaptureRejectSideEffect += CallStats.CaptureRejectSideEffect;
+				ReuseImpl->Stats.CaptureRejectPool += CallStats.CaptureRejectPool;
+				ReuseImpl->Stats.ReplayRejectHost += CallStats.ReplayRejectHost;
+				ReuseImpl->Stats.ReplayRejectFunctionIdentity += CallStats.ReplayRejectFunctionIdentity;
+				ReuseImpl->Stats.ReplayRejectSymbol += CallStats.ReplayRejectSymbol;
+				ReuseImpl->Stats.ReplayRejectLayout += CallStats.ReplayRejectLayout;
+				ReuseImpl->Stats.ReplayRejectPool += CallStats.ReplayRejectPool;
+				ReuseImpl->Stats.ReplayRejectSideEffect += CallStats.ReplayRejectSideEffect;
+				ReuseImpl->Stats.ReplayRejectRollback += CallStats.ReplayRejectRollback;
 				ReuseImpl->Stats.CacheMemoryBytes = CallStats.CacheMemoryBytes;
 				if (CallStats.PeakCacheMemoryBytes > ReuseImpl->Stats.PeakCacheMemoryBytes)
 				{

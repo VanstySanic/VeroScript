@@ -621,14 +621,14 @@ namespace VeroScript::Json::Binding
 			    "namespace VS::Json::Internal {template<" + Parameters + "> bool mapping_encode(const " + Type +
 			        " const& input,VS::Json::value& output,VS::Json::mapping_context context,JsonGuard guard=0){return "
 			        "VS::Json::Internal::mapping_encode_" +
-			        Suffix + "<int>(ref input,ref output,context);}}");
+			        Suffix + "<int>(&input,&output,context);}}");
 			Emit(C,
 			    Out,
 			    "namespace VS::Json::Internal {template<" + Parameters +
 			        "> bool mapping_decode(VS::Json::value input," + Type +
 			        "& output,VS::Json::mapping_context context,JsonGuard guard=0){return "
 			        "VS::Json::Internal::mapping_decode_" +
-			        Suffix + "<int>(input,ref output,context);}}");
+			        Suffix + "<int>(input,&output,context);}}");
 			Emit(C,
 			    Out,
 			    "namespace VS::Json::Internal {template<" + Parameters + "> VS::Json::value mapping_schema(type<" +
@@ -753,7 +753,7 @@ namespace VeroScript::Json::Binding
 					       << T
 					       << "& input,VS::Json::value& output,VS::Json::mapping_context context,JsonGuard guard=0){return "
 					          "context.write_"
-					       << Native << "(input,ref output);}}\n";
+					       << Native << "(input,&output);}}\n";
 					Emit(C, Out, Source.str());
 					Source.str({});
 					Source.clear();
@@ -764,7 +764,7 @@ namespace VeroScript::Json::Binding
 					                  : T == "string" ? "\"\""
 					                                  : "0")
 					       << ";"
-					       << "if(!context.read_" << Native << "(input,ref scalar))return false;";
+					       << "if(!context.read_" << Native << "(input,&scalar))return false;";
 					if (T == "int8")
 					{
 						Source << "if(scalar < -128 || scalar > 127)return context.fail_range(\"JSON integer outside "
@@ -975,7 +975,7 @@ namespace VeroScript::Json::Binding
 				{
 					S << "if(input==" << EnumType << "::" << M.first
 					  << "){if(context.numeric_enums())return context.write_" << Number << "(cast<" << Number
-					  << ">(input),ref output);return context.write_string(" << Literal(M.second) << ",ref output);}";
+					  << ">(input),&output);return context.write_string(" << Literal(M.second) << ",&output);}";
 				}
 				S << "return context.fail_range(\"Undefined JSON enum value\");}}";
 				Emit(C, Out, S.str());
@@ -984,13 +984,13 @@ namespace VeroScript::Json::Binding
 				S << "namespace VS::Json::Internal {template<JsonGuard=int> export bool "
 				     "mapping_decode(VS::Json::value input,"
 				  << EnumType << "& output,VS::Json::mapping_context context,JsonGuard guard=0){if(context.numeric_enums()){"
-				  << Number << " scalar=0;if(!context.read_" << Number << "(input,ref scalar))return false;";
+				  << Number << " scalar=0;if(!context.read_" << Number << "(input,&scalar))return false;";
 				for (const auto& M : Members)
 				{
 					S << "if(scalar==cast<" << Number << ">(" << EnumType << "::" << M.first << ")){output=" << EnumType
 					  << "::" << M.first << ";return true;}";
 				}
-				S << "}else{string scalar=\"\";if(!context.read_string(input,ref scalar))return false;";
+				S << "}else{string scalar=\"\";if(!context.read_string(input,&scalar))return false;";
 				for (const auto& M : Members)
 				{
 					S << "if(scalar==" << Literal(M.second) << "){output=" << EnumType << "::" << M.first
@@ -1011,7 +1011,7 @@ namespace VeroScript::Json::Binding
 					S << "{string identity=to_string(cast<" << Number << ">(" << EnumType << "::" << M.first << "));"
 					  << "if(context.numeric_enums()){if(!seen.has(identity)){context.require(context.write_" << Number
 					  << "(cast<" << Number << ">(" << EnumType << "::" << M.first
-					  << "),ref item));choices.push(item);}}else if(context.schema_input() || "
+					  << "),&item));choices.push(item);}}else if(context.schema_input() || "
 					     "!seen.has(identity))choices.push(VS::Json::from_string("
 					  << Literal(M.second) << "));seen[identity]=true;}";
 				}
@@ -1290,7 +1290,7 @@ namespace VeroScript::Json::Binding
 				        "> export bool mapping_encode(const " + ThisType +
 				        " const& input,VS::Json::value& output,VS::Json::mapping_context context,JsonGuard guard=0){const " +
 				        ThisType + " adapter_input=input;return context.callback_result(" +
-				        Adapter + "::encode(ref adapter_input,ref output,context));}}");
+				        Adapter + "::encode(&adapter_input,&output,context));}}");
 				const auto* Factory = Annotation(D.Metadata, "JsonFactory");
 				const auto Initial =
 				    Factory                                ? Lookup(C, D, Callable(Argument(*Factory, "type"))) + "::create(input,context)"
@@ -1315,7 +1315,7 @@ namespace VeroScript::Json::Binding
 				        "fresh=context.take_fresh(type<" +
 				        ThisType + ">().qualified_name);" + ThisType +
 				        " candidate=output;if(!fresh)candidate=" + Initial + ";if(!context.callback_result(" + Adapter +
-				        "::decode(input,ref candidate,context)))return false;output=candidate;return true;}}");
+				        "::decode(input,&candidate,context)))return false;output=candidate;return true;}}");
 
 				Emit(C,
 				    Out,
@@ -1357,7 +1357,7 @@ namespace VeroScript::Json::Binding
 				Source << "success=context.callback_result("
 				       << (F.Converter.empty() ? "VS::Json::Internal::mapping_encode<int>"
 				                               : F.Converter + "::encode")
-				       << "(ref " << Operand << ",ref item,context));context.pop();"
+				       << "(&" << Operand << ",&item,context));context.pop();"
 				       << "if(success)result.set(" << Literal(F.Name) << ",item);}";
 			}
 			Source << "context.leave();if(success)output=result.finish();return success;}}";
@@ -1448,7 +1448,7 @@ namespace VeroScript::Json::Binding
 				Source << "success=context.callback_result("
 				       << (F.Converter.empty() ? "VS::Json::Internal::mapping_decode<int>"
 				                               : F.Converter + "::decode")
-				       << "(input.get(" << Literal(F.Name) << "),ref " << Operand << ",context));";
+				       << "(input.get(" << Literal(F.Name) << "),&" << Operand << ",context));";
 				if (!F.Setter.empty())
 				{
 					Source << "if(success)candidate." << F.Setter << "(property);";
@@ -1463,7 +1463,7 @@ namespace VeroScript::Json::Binding
 			       << "> export VS::Json::value mapping_schema(type<" << ThisType
 			       << "> tag,VS::Json::mapping_context context,JsonGuard guard=0){string name=" << Literal(D.Id)
 			       << "+\"/\"+type<" << ThisType << ">().qualified_name";
-			Source << ";VS::Json::value reference=VS::Json::value();if(context.schema_reference(name,ref reference))return "
+			Source << ";VS::Json::value reference=VS::Json::value();if(context.schema_reference(name,&reference))return "
 			          "reference;VS::Json::builder properties=VS::Json::object_builder();VS::Json::builder "
 			          "required=VS::Json::array_builder();";
 			for (const auto& F : Fields)

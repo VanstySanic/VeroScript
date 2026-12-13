@@ -36,6 +36,7 @@ print(scores.has("bob"));
 | 操作 | 說明 |
 | --- | --- |
 | `m[key]` | 讀取或寫入鍵對應的值 |
+| `key in m` | 判斷鍵是否存在（成員運算子；亦適用於集合） |
 | `m.has(key)` | 判斷鍵是否存在 |
 | `m.remove(key)` | 刪除鍵，傳回是否刪除成功 |
 | `m.keys()` | 回傳鍵組成的 `array<K>` |
@@ -47,6 +48,83 @@ print(scores.has("bob"));
 `map` 是無序映射，`keys()` 的遍歷順序未定義。 `ordered_map` 按鍵第一次插入的順序儲存鍵；更新已有鍵的值不會改變該鍵的位置。
 
 指令碼 `class` 可以作為映射的鍵或集合的元素，適用於有序容器及允許重複的變體。容器強持有這些物件，並依實例身分判斷是否相同。欄位值相同的兩個實例仍是不同的鍵。空指令碼參考沒有鍵身分。
+
+## 鍵准入規則、標準 concept 與指令碼結構體鍵
+
+全部七種關聯容器（`map`、`ordered_map`、`multimap`、`ordered_multimap`、`set`、`multiset`、`ordered_multiset`）共用同一套統一的鍵准入檢查。使用 `using` 或 `typedef` 宣告的型別別名（例如 `using Index = int;`）在直接宣告（`map<Index, int>`、`set<Index>`）與泛型具現化中皆可透明解析。
+
+### 支援的鍵類別
+
+| 鍵類別 | 相等性與儲存規則 |
+| --- | --- |
+| 內建純量與字串 | `char`、`int`、`unsigned int`、`int64`、`uint64`、`string`、`wstring`（及其別名）按值比較。 |
+| 列舉 | 作用域列舉與合規宿主列舉保留列舉型別身分並按值比較。 |
+| 指令碼類別、宿主類別、`shared<T>` / `handle<T>` | 強持有並依**執行個體或包裝身分**比較，忽略欄位及任意使用者自訂的 `operator==` 或 `hash()`。空控制代碼或無效控制代碼會被拒絕。 |
+| 宿主結構體 | 當宿主為該型別註冊了複製、相等性與雜湊回呼時按拷貝儲存。 |
+| 指令碼結構體 | 滿足下方 v1 值鍵契約時，作為**獨立值快照**儲存並按值比較。 |
+| 拒絕的型別 | `bool`、`float`、`double`、`variant`、介面、`weak<T>` 與動態容器不能作為鍵。 |
+
+### `std::Equatable<T>`、`std::Hashable<K>`、`std::hash` 與 `std::key_equal`
+
+`std` 命名空間提供兩個獨立的單參數 concept 與兩個鍵協定函式：
+
+- `std::Equatable<T>`：當 `requires(const T a, const T b) { { a == b } -> bool; }` 成立時滿足。
+- `std::Hashable<K>`：當 `K` 具備完整的容器鍵協定時滿足。刪除了 `operator==` 的類別仍滿足 `std::Hashable<K>`（依身分）但不滿足 `std::Equatable<K>`；僅宣告 `operator==` 的結構體滿足 `std::Equatable<T>` 但不滿足 `std::Hashable<T>`。
+- `std::hash(k) -> uint64` 與 `std::key_equal(a, b) -> bool`：呼叫與關聯容器完全一致的鍵協定（自動唯讀借用；亦支援明確 `std::hash<K>(k)` / `std::key_equal<K>(a, b)`）。
+
+### 指令碼結構體值鍵（v1 契約）
+
+將指令碼 `struct K` 用作映射鍵或集合元素時須滿足：
+
+1. **必需方法**：`K` 必須宣告公開、未刪除、非範本的 `bool operator==(const K& other) const`（可為 `= default`）與 `uint64 hash() const`。僅靠隱式逐成員相等不足以作為鍵。
+2. **可拷貝值欄位**：`K` 必須支援逐成員拷貝（隱式或 `= default` 拷貝建構函式；允許自訂一般建構函式，不要求預設建構函式）。執行個體欄位與基底欄位可為整數、`char`、`bool`、`string`、列舉或巢狀的可拷貝指令碼結構體。v1 結構體鍵拒絕參考欄位、`mutable` 欄位、浮點欄位（`float`/`double`）、類別控制代碼、包裝器、容器以及使用者自訂拷貝建構函式或解構函式。
+3. **雜湊一致性義務**：`operator==` 須滿足自反性、對稱性與傳遞性，且 `std::key_equal(a, b)` 必須蘊含 `std::hash(a) == std::hash(b)`。兩個方法都必須穩定且無可見副作用。雜湊值不保證跨處理程序、跨架構或跨版本穩定。
+4. **快照、可變性與重入保護**：插入結構體鍵時會保存獨立快照；修改呼叫端變數或 `keys()` / `entries()` 傳回的副本不會改變已儲存的鍵。直接遍歷映射項目（`pair<K, V>&`）時禁止修改 `.first`。在鍵的 `hash()` 或 `operator==` 執行期間重入同一容器會被拒絕，且例外不會破壞容器原有狀態。
+
+```VeroScript
+struct Key
+{
+	int id = 0;
+
+	Key(int n)
+	{
+		id = n;
+	}
+
+	bool operator==(const Key& other) const = default;
+
+	uint64 hash() const
+	{
+		return cast<uint64>(id & 1); // 刻意讓 1 與 3 發生雜湊衝突
+	}
+};
+
+template<std::Hashable K>
+bool containsKey(std::map<K, int> m, K k)
+{
+	return k in m;
+}
+
+int main()
+{
+	Key a = Key(1);
+	Key b = Key(1);
+	Key c = Key(3);
+	print(std::hash(a) == std::hash(c)); // true（衝突）
+	print(std::key_equal(a, c));         // false
+
+	std::map<Key, int> m = std::map<Key, int>();
+	m[a] = 10;
+	m[c] = 30;
+	m[b] = 11;
+	a.id = 9;
+	print(len(m));              // 2
+	print(m[b]);                // 11
+	print(m[c]);                // 30
+	print(containsKey(m, a));   // false
+	return 0;
+}
+```
 
 ## `multimap` 和 `ordered_multimap`
 
@@ -142,4 +220,4 @@ std::concurrent::channel_close(values);
 
 [使用者文件](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../../en-US/language-basics/containers.md) · [fr-FR](../../fr-FR/language-basics/containers.md) · [ja-JP](../../ja-JP/language-basics/containers.md) · [ko-KR](../../ko-KR/language-basics/containers.md) · [zh-CN](../../zh-CN/language-basics/containers.md) · [zh-TW](containers.md)
+語言: [en-US](../../en-US/language-basics/containers.md) · [de-DE](../../de-DE/language-basics/containers.md) · [es-ES](../../es-ES/language-basics/containers.md) · [fr-FR](../../fr-FR/language-basics/containers.md) · [it-IT](../../it-IT/language-basics/containers.md) · [ja-JP](../../ja-JP/language-basics/containers.md) · [ko-KR](../../ko-KR/language-basics/containers.md) · [pt-BR](../../pt-BR/language-basics/containers.md) · [ru-RU](../../ru-RU/language-basics/containers.md) · [zh-CN](../../zh-CN/language-basics/containers.md) · [zh-TW](containers.md)

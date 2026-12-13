@@ -4,7 +4,7 @@ VeroScript fournit un espace de noms `std` réservé au langage pour les contene
 
 ## Règles de résolution
 
-`std::name` et `std.name` sont acceptés. Le code public doit utiliser `std::name`. Le compilateur résout ces noms en déclarations de langage ou de bibliothèque standard existantes, de sorte que les alias ne créent pas de deuxième ABI de conteneur ni n'ajoutent de répartition d'exécution. Les fonctions de formatage sont des points d'entrée publics fournis par le compilateur ; les autres fonctions de la bibliothèque standard source suivent toujours les règles d'importation ordinaires.
+Utilisez `std::name` ou la forme qualifiée depuis la racine `::std::name` (`std.name` est une erreur de compilation). Les formes explicites `std::` et `::std::` se résolvent directement vers la déclaration de langage ou de bibliothèque standard et sont isolées des types ou fonctions utilisateur portant le même nom court : par exemple, déclarer une `class pair<K, V>` ou `class handle<T>` utilisateur ne détourne pas `std::pair<K, V>`, `std::handle<T>` ni `std::shared<T>`. Lorsqu'aucune déclaration utilisateur ne masque le nom court, `pair<K, V>` non qualifié et `std::pair<K, V>` désignent le même type standard. Les alias ne créent pas de deuxième ABI de conteneur ni n'ajoutent de répartition d'exécution. Les fonctions de formatage sont des points d'entrée publics fournis par le compilateur ; les autres fonctions de la bibliothèque standard source suivent toujours les règles d'importation ordinaires.
 
 ```VeroScript
 import "math.vs";
@@ -42,6 +42,7 @@ Le tableau suivant répertorie les alias de type public. Le côté droit est l�
 | `type`, `field_info`, `method_info` | Types d'informations de réflexion |
 | `module_info`, `function_info`, `global_info` | Types de modules, de fonctions et d'informations globales |
 | `enum_member_info` | Type d'informations sur le membre Enum |
+| `Equatable<T>`, `Hashable<K>` | Concepts standard pour la comparabilité `==` et l'éligibilité des clés de conteneurs |
 
 Les alias modifient uniquement l’orthographe source. Les arguments génériques sont toujours vérifiés à l'aide des règles de type d'origine, donc `std::map<string, int>` reste une carte à deux paramètres.
 
@@ -66,6 +67,7 @@ Ces noms font référence à des éléments intégrés ou à des fonctions fourn
 | Sortie et formatage | `print`, `eprint`, `printf`, `format`, `formatf`, `assert`, `std::console::{write, error, flush, clear, is_interactive}` |
 | Longueur et conversion | `len`, `to_string`, `to_wstring`, `to_int`, `to_unsigned`, `to_int64`, `to_uint64`, `to_double`, `to_float` |
 | Numérique | `abs`, `min`, `max` |
+| Protocole de clés de conteneurs | `std::hash(k)`, `std::key_equal(a, b)` |
 | Utilitaires d'exécution | `range`, `exit` |
 
 Le temps, la console, les threads et l'environnement utilisent des noms basés
@@ -106,15 +108,15 @@ Par exemple, `std::sqrt` est disponible dans l’exemple précédent car il impo
 Une fonction libre visible peut être appelée avec son premier argument comme récepteur :
 
 ```VeroScript
-int grow(ref Counter self, int amount)
+int grow(Counter& self, int amount)
 {
 	/* ... */
 }
 
-counter.grow(2); // grow(ref counter, 2)
+counter.grow(2); // grow(counter, 2)
 ```
 
-Les membres réels, virtuels, hôtes et intégrés gagnent toujours. Ce n'est que lorsqu'aucun membre réel ne correspond que le compilateur essaie l'appel de fonction libre équivalent. L'inférence générique, la résolution de surcharge, les importations, la visibilité des paquets, les valeurs par défaut, les conversions et les règles `ref`/`const ref` sont partagées avec les appels ordinaires. Un récepteur de référence se lie implicitement ; si les deux formes existent, une surcharge de référence-récepteur compatible est préférable à la copie du récepteur. Cette réduction est uniquement au moment de la compilation.
+Les membres réels, virtuels, hôtes et intégrés gagnent toujours. Ce n'est que lorsqu'aucun membre réel ne correspond que le compilateur essaie l'appel de fonction libre équivalent. L'inférence générique, la résolution de surcharge, les importations, la visibilité des paquets, les valeurs par défaut, les conversions et les règles `T&`/`const T&` sont partagées avec les appels ordinaires. Un récepteur de référence se lie implicitement ; si les deux formes existent, une surcharge de référence-récepteur compatible est préférable à la copie du récepteur. Cette réduction est uniquement au moment de la compilation.
 
 `concurrent.vs` utilise ce mécanisme pour les canaux :
 
@@ -141,4 +143,4 @@ La table d'alias complète est conservée par le registre de la bibliothèque st
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/language-basics/standard-namespace.md) · [fr-FR](standard-namespace.md) · [ja-JP](../../ja-JP/language-basics/standard-namespace.md) · [ko-KR](../../ko-KR/language-basics/standard-namespace.md) · [zh-CN](../../zh-CN/language-basics/standard-namespace.md) · [zh-TW](../../zh-TW/language-basics/standard-namespace.md)
+Langue: [en-US](../../en-US/language-basics/standard-namespace.md) · [de-DE](../../de-DE/language-basics/standard-namespace.md) · [es-ES](../../es-ES/language-basics/standard-namespace.md) · [fr-FR](standard-namespace.md) · [it-IT](../../it-IT/language-basics/standard-namespace.md) · [ja-JP](../../ja-JP/language-basics/standard-namespace.md) · [ko-KR](../../ko-KR/language-basics/standard-namespace.md) · [pt-BR](../../pt-BR/language-basics/standard-namespace.md) · [ru-RU](../../ru-RU/language-basics/standard-namespace.md) · [zh-CN](../../zh-CN/language-basics/standard-namespace.md) · [zh-TW](../../zh-TW/language-basics/standard-namespace.md)

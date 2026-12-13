@@ -1,0 +1,23 @@
+{
+  "json.syntax": "JSON — Sintaxe: {0} (caminho: {1})",
+  "json.utf8": "JSON — UTF-8 inválido: {0} (caminho: {1})",
+  "json.duplicate_key": "JSON — Chave duplicada: {0} (caminho: {1})",
+  "json.type": "JSON — Incompatibilidade de tipo: {0} (caminho: {1})",
+  "json.range": "JSON — Fora do intervalo: {0} (caminho: {1})",
+  "json.missing": "JSON — Valor ausente: {0} (caminho: {1})",
+  "json.pointer": "JSON — Ponteiro: {0} (caminho: {1})",
+  "json.patch": "JSON — Patch: {0} (caminho: {1})",
+  "json.limit": "JSON — Limite excedido: {0} (caminho: {1})",
+  "json.cancelled": "JSON — Cancelado: {0} (caminho: {1})",
+  "json.allocation": "JSON — Falha de alocação: {0} (caminho: {1})",
+  "json.state": "JSON — Estado inválido: {0} (caminho: {1})",
+  "json.sink": "JSON — Falha de saída: {0} (caminho: {1})",
+  "json.unsupported": "JSON — Operação não suportada: {0} (caminho: {1})",
+  "json.callback": "JSON — Falha no callback: {0} (caminho: {1})",
+  "json.schema": "JSON — Esquema: {0} (caminho: {1})",
+  "json.resource": "JSON — Recurso: {0} (caminho: {1})",
+  "json.cycle": "JSON — Ciclo de objetos: {0} (caminho: {1})",
+  "json.unknown": "JSON — Erro desconhecido: {0} (caminho: {1})",
+  "json.binding": "JSON — Vinculação: {0} (caminho: {1})",
+  "json.mapping.declaration": "JSON — Vinculação: {0}"
+}

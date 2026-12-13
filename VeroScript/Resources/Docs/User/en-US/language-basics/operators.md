@@ -7,7 +7,7 @@ Operators calculate, compare, combine, or modify expression values. VeroScript s
 | Category | Operators |
 | --- | --- |
 | Arithmetic | `+`, `-`, `*`, `/`, `%` |
-| Comparison | `==`, `!=`, `<`, `>`, `<=`, `>=` |
+| Comparison | `==`, `!=`, `<`, `>`, `<=`, `>=`, `in` |
 | Logical | `!`, `&&`, `||` |
 | Bitwise | `&`, `|`, `^`, `<<`, `>>` |
 | Assignment | `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=`, `^=`, `<<=`, `>>=` |
@@ -28,11 +28,11 @@ The following levels are ordered from lowest to highest precedence:
 | Bitwise OR | `|` | left |
 | Bitwise XOR | `^` | left |
 | Bitwise AND | `&` | left |
-| Comparison | `==`, `!=`, `<`, `>`, `<=`, `>=` | left |
+| Comparison | `==`, `!=`, `<`, `>`, `<=`, `>=`, `in` | left |
 | Shift | `<<`, `>>` | left |
 | Additive | `+`, `-` | left |
 | Multiplicative | `*`, `/`, `%` | left |
-| Prefix | `!`, `~`, unary `+`/`-`, prefix `++`/`--`, `new`, `delete`, casts and `ref` | right |
+| Prefix | `!`, `~`, unary `+`/`-`, prefix `++`/`--`, `new`, `delete`, casts and `&` (explicit reference argument marker) | right |
 | Postfix/access | calls `()`, indexing `[]`, `.`, `::`, postfix `++`/`--` | left |
 
 `&&` and `||` evaluate their left operand first and short-circuit. `?:` evaluates its condition first and then exactly one branch. Outside these guarantees, do not depend on the relative evaluation order of operands or function arguments when side effects matter; split such work into separate statements. Operator overloading never changes precedence or associativity. VeroScript has no general comma operator; comma-separated expressions are supported only in the initializer and iteration clauses of a classic `for`.
@@ -58,12 +58,13 @@ string message = "value: " + to_string(total);
 
 ## Comparison and logical operators
 
-Comparison operators produce boolean results. Logical operators combine boolean expressions:
+Comparison operators produce boolean results. The `in` membership operator checks whether a value is present in a set (`set`, `multiset`, `ordered_multiset`) or whether a key exists in a map (`map`, `multimap`, `ordered_map`, `ordered_multimap`). Ordinary arrays (`array<T>` and fixed arrays) are rejected by `in`. Logical operators combine boolean expressions:
 
 ```VeroScript
 bool in_range = value >= 0 && value <= 100;
 bool invalid = value < 0 || value > 100;
 bool enabled = !disabled;
+bool has_key = "timeout" in settings;
 ```
 
 ## Assignment operators
@@ -76,24 +77,22 @@ value += 2;
 value *= 3;
 ```
 
-Both sides of an assignment must satisfy the language's conversion rules. Assignment does not change the static type of the left-hand variable.
+Both sides of an assignment must satisfy the language's conversion rules. Assignment does not change the static type of the left-hand variable. Compound assignments (`+=`, `-=`, etc.) and prefix/postfix `++`/`--` convert and write the updated value back in the target slot's declared type (for example, `int8` or `uint16` slots retain their declared scalar width and signedness rather than widening the slot).
 
 ## Access operators
 
-The indexing operator `[]` accesses an array or container element. The member-access operator `.` accesses an object member:
+The indexing operator `[]` accesses an array or container element. `.` and `::` are strictly separated according to the entity on the left:
+
+- Use `.` for value and instance expressions: instance fields, instance methods, and static members accessed through an instance (`obj.static_member`).
+- Use `::` for scope and type entities: namespaces (`std::print`, `Math::add`), static members on a type (`Counter::total`), nested types, enum values (`Color::Red`), `Super::member`, and explicit ancestor method calls (`obj.Base::value()`).
 
 ```VeroScript
 int first = values[0];
 point.x = 10;
-```
-
-Namespaces and type members may also use `::`:
-
-```VeroScript
 Color color = Color::Red;
 ```
 
-Use `.` for ordinary value-member access and prefer `::` for namespace members, type members, enum members, and static members. A leading `::` has an additional meaning: it starts lookup at the global/root scope and does not fall back to the current namespace, local aliases, or `using namespace` directives. `.` and `::` can both appear in qualified-name paths, but they are not interchangeable when the leading root qualifier is significant.
+Using `.` on a namespace, type, enum, or `Super` (such as `std.print`, `Color.Red`, `Counter.total`, or `Super.value()`), or using `::` on an ordinary instance expression (such as `point::x`), is a compile-time error. A leading `::` starts lookup at the global/root scope (for example `::std::print` or `::Math::add`) and does not fall back to the current namespace, local aliases, or `using namespace` directives.
 
 ## Operator overloading
 
@@ -171,7 +170,7 @@ Some comparison forms can obtain mirrored behavior from a declared base operator
 
 ## References in operator overloads
 
-Operator operands bind reference parameters implicitly, as in C++: `a + b`, `a[i]`, and `f(x)` do not require `&` or `ref`. Ordinary function and method calls still require their explicit reference argument markers. `T&` accepts writable storage of the same canonical type (after alias normalization); it rejects const objects, temporaries, and numeric conversions. `const T&` accepts read-only storage and converted temporaries.
+Operator operands and ordinary calls both bind reference parameters automatically: `a + b`, `a[i]`, and `f(x)` do not require `&`. Ordinary calls may still use explicit `&x` to require a reference parameter or disambiguate overloads. `T&` accepts writable storage of the same canonical type (after alias normalization); it rejects const objects, temporaries, and numeric conversions. `const T&` accepts read-only storage and converted temporaries.
 
 A mutable lvalue prefers `T&` over `const T&` when the remaining conversions tie. By-value and reference overloads with indistinguishable conversions are ambiguous; the compiler rejects them.
 
@@ -239,4 +238,4 @@ void main()
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](operators.md) · [fr-FR](../../fr-FR/language-basics/operators.md) · [ja-JP](../../ja-JP/language-basics/operators.md) · [ko-KR](../../ko-KR/language-basics/operators.md) · [zh-CN](../../zh-CN/language-basics/operators.md) · [zh-TW](../../zh-TW/language-basics/operators.md)
+Language: [en-US](operators.md) · [de-DE](../../de-DE/language-basics/operators.md) · [es-ES](../../es-ES/language-basics/operators.md) · [fr-FR](../../fr-FR/language-basics/operators.md) · [it-IT](../../it-IT/language-basics/operators.md) · [ja-JP](../../ja-JP/language-basics/operators.md) · [ko-KR](../../ko-KR/language-basics/operators.md) · [pt-BR](../../pt-BR/language-basics/operators.md) · [ru-RU](../../ru-RU/language-basics/operators.md) · [zh-CN](../../zh-CN/language-basics/operators.md) · [zh-TW](../../zh-TW/language-basics/operators.md)

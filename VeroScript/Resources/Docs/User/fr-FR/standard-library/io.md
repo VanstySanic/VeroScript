@@ -62,4 +62,4 @@ Les fonctions d'entrée de jeton consomment des valeurs séparées par des espac
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/standard-library/io.md) · [fr-FR](io.md) · [ja-JP](../../ja-JP/standard-library/io.md) · [ko-KR](../../ko-KR/standard-library/io.md) · [zh-CN](../../zh-CN/standard-library/io.md) · [zh-TW](../../zh-TW/standard-library/io.md)
+Langue: [en-US](../../en-US/standard-library/io.md) · [de-DE](../../de-DE/standard-library/io.md) · [es-ES](../../es-ES/standard-library/io.md) · [fr-FR](io.md) · [it-IT](../../it-IT/standard-library/io.md) · [ja-JP](../../ja-JP/standard-library/io.md) · [ko-KR](../../ko-KR/standard-library/io.md) · [pt-BR](../../pt-BR/standard-library/io.md) · [ru-RU](../../ru-RU/standard-library/io.md) · [zh-CN](../../zh-CN/standard-library/io.md) · [zh-TW](../../zh-TW/standard-library/io.md)

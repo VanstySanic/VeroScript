@@ -185,7 +185,7 @@ int main()
 ```
 
 `catch` 절은 소스 순서대로 검사합니다. 형식이 지정된 처리기는 `catch (Type name)`,
-`catch (const Type& name)`, `catch (Type& name)` 또는 `catch (ref Type name)`으로 쓸 수
+`catch (const Type& name)` 또는 `catch (Type& name)`으로 쓸 수
 있습니다. `catch (Type)`처럼 이름을 생략할 수도 있습니다. `catch (...)`는 모든 스크립트
 예외를 받고 바인딩을 만들지 않으며 마지막 `catch` 절이어야 합니다. 형식이 지정된 처리기는
 던져진 값의 형식과 일치하며, 클래스 또는 인터페이스에는 대입 가능한 파생 객체도 일치합니다.
@@ -226,7 +226,7 @@ int main()
 
 ## `return`
 
-`return`은 현재 기능을 종료합니다. `void`이 아닌 함수는 선언된 형식과 호환되는 값을 반환해야 합니다. `void` 함수는 표현식 없이 반환될 수 있습니다.
+`return`은 현재 함수를 종료합니다. `void`가 아닌 함수는 도달 가능한 모든 정상 종료 경로에서 선언된 형식과 호환되는 값을 반환해야 합니다. 컴파일러는 분기, 반복문, `switch`(`break` 및 명시적 `fallthrough;`), `goto` 레이블, `try`/`catch`/`finally`를 컴파일 타임에 일관되게 분석합니다. `int main()`은 명시적 `return` 없이 정상 종료에 도달할 수 있을 때 암묵적으로 `0`을 반환합니다. `void` 함수는 표현식 없이 반환할 수 있습니다.
 
 ```VeroScript
 int square(int value)
@@ -247,4 +247,4 @@ void log_done()
 
 [사용자 문서](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../../en-US/language-basics/control-flow.md) · [fr-FR](../../fr-FR/language-basics/control-flow.md) · [ja-JP](../../ja-JP/language-basics/control-flow.md) · [ko-KR](control-flow.md) · [zh-CN](../../zh-CN/language-basics/control-flow.md) · [zh-TW](../../zh-TW/language-basics/control-flow.md)
+언어: [en-US](../../en-US/language-basics/control-flow.md) · [de-DE](../../de-DE/language-basics/control-flow.md) · [es-ES](../../es-ES/language-basics/control-flow.md) · [fr-FR](../../fr-FR/language-basics/control-flow.md) · [it-IT](../../it-IT/language-basics/control-flow.md) · [ja-JP](../../ja-JP/language-basics/control-flow.md) · [ko-KR](control-flow.md) · [pt-BR](../../pt-BR/language-basics/control-flow.md) · [ru-RU](../../ru-RU/language-basics/control-flow.md) · [zh-CN](../../zh-CN/language-basics/control-flow.md) · [zh-TW](../../zh-TW/language-basics/control-flow.md)

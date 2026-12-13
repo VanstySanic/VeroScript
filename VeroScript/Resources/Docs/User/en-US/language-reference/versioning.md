@@ -24,7 +24,7 @@ The current length and linear-index APIs use `int64`. Rebuild binary packages an
 
 ## Language boundaries
 
-The current implementation does not provide script-pointer semantics or standalone C++ concepts syntax; `__VA_OPT__` for variadic macros, lambda reference captures, reference returns, and runtime reflection are public capabilities. Graphical user interfaces are outside the core runtime. Treat the implemented capability list and version notes as authoritative instead of assuming that C++ syntax is automatically available.
+The current implementation does not provide script-pointer semantics; trailing `requires (...)` clauses, `concept` declarations, `template<Concept T>` shorthands (within the documented v1 scope), `__VA_OPT__` for variadic macros, lambda reference captures, reference returns, and runtime reflection are public capabilities. Graphical user interfaces are outside the core runtime. Treat the implemented capability list and version notes as authoritative instead of assuming that C++ syntax is automatically available.
 
 ## Host-binding compatibility
 
@@ -38,8 +38,8 @@ Distinguish four separate layers when upgrading or deploying artifacts:
 
 - **Outer `.vsapp` ZIP container**: Validated by `veroscript-app.json` and `veroscript-app.files.json`, including exact `requirements.coreVersion` target Core matching and dependency lock identity. A `source` entry compiles under that target Core; a `compiled-image` entry (`program/entry.bin`) additionally validates the embedded `VSPK` image.
 - **Embedded `VSPK` binary package image**: Permanently fixed `VSPK` magic (`1.1`) used by `.vslib` libraries and compiled `.vsapp` entry images. Older incompatible `.vslib` and compiled `.vsapp` artifacts are rejected before load and must be rebuilt from source.
-- **Managed `.vsbc` startup cache**: Permanently fixed `VSBC` magic with independent bytecode version (`0.5.1`). Stale `.vsbc` startup caches automatically invalidate and rebuild from source.
-- **Local `VSIC v1` disk incremental cache**: Optional per-module compiler cache (`mod_<sha256_24>.vsic`, keyed by `VEROSCRIPT_CORE_IMPLEMENTATION_ID` and SHA-256 payload digest). Any mismatch, corruption, warning, or unwritable directory silently falls back to in-memory compilation without affecting `VSBC`, `VSPK`, or C Interop ABI `0x102`.
+- **Managed `.vsbc` startup cache**: Permanently fixed `VSBC` magic with independent bytecode version (`0.7.1`). Stale `.vsbc` startup caches automatically invalidate and rebuild from source.
+- **Local `VSIC v2` disk incremental cache**: Optional per-module compiler cache (`mod_<sha256_24>.vsic`, keyed by `VEROSCRIPT_CORE_IMPLEMENTATION_ID` and SHA-256 payload digest). Any mismatch, corruption, warning, or unwritable directory silently falls back to in-memory compilation without affecting `VSBC`, `VSPK`, or C Interop ABI `0x102`.
 
 <!-- docs-navigation -->
 
@@ -47,4 +47,4 @@ Distinguish four separate layers when upgrading or deploying artifacts:
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](versioning.md) · [fr-FR](../../fr-FR/language-reference/versioning.md) · [ja-JP](../../ja-JP/language-reference/versioning.md) · [ko-KR](../../ko-KR/language-reference/versioning.md) · [zh-CN](../../zh-CN/language-reference/versioning.md) · [zh-TW](../../zh-TW/language-reference/versioning.md)
+Language: [en-US](versioning.md) · [de-DE](../../de-DE/language-reference/versioning.md) · [es-ES](../../es-ES/language-reference/versioning.md) · [fr-FR](../../fr-FR/language-reference/versioning.md) · [it-IT](../../it-IT/language-reference/versioning.md) · [ja-JP](../../ja-JP/language-reference/versioning.md) · [ko-KR](../../ko-KR/language-reference/versioning.md) · [pt-BR](../../pt-BR/language-reference/versioning.md) · [ru-RU](../../ru-RU/language-reference/versioning.md) · [zh-CN](../../zh-CN/language-reference/versioning.md) · [zh-TW](../../zh-TW/language-reference/versioning.md)

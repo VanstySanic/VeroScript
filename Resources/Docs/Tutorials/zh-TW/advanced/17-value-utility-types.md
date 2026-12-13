@@ -163,4 +163,4 @@ int main()
 
 [教學](../index.md)
 
-語言: [en-US](../../en-US/advanced/17-value-utility-types.md) · [fr-FR](../../fr-FR/advanced/17-value-utility-types.md) · [ja-JP](../../ja-JP/advanced/17-value-utility-types.md) · [ko-KR](../../ko-KR/advanced/17-value-utility-types.md) · [zh-CN](../../zh-CN/advanced/17-value-utility-types.md) · [zh-TW](17-value-utility-types.md)
+語言: [en-US](../../en-US/advanced/17-value-utility-types.md) · [de-DE](../../de-DE/advanced/17-value-utility-types.md) · [es-ES](../../es-ES/advanced/17-value-utility-types.md) · [fr-FR](../../fr-FR/advanced/17-value-utility-types.md) · [it-IT](../../it-IT/advanced/17-value-utility-types.md) · [ja-JP](../../ja-JP/advanced/17-value-utility-types.md) · [ko-KR](../../ko-KR/advanced/17-value-utility-types.md) · [pt-BR](../../pt-BR/advanced/17-value-utility-types.md) · [ru-RU](../../ru-RU/advanced/17-value-utility-types.md) · [zh-CN](../../zh-CN/advanced/17-value-utility-types.md) · [zh-TW](17-value-utility-types.md)

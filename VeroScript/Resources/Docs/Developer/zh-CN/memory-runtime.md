@@ -24,11 +24,11 @@ C#：`session.Memory`、`SetMemoryLimits`、`using var lease = memory.AcquireLea
 
 暂停调试展示核心内存信息。DAP variablesReference 仍是协议标识，不启用任意 readMemory/writeMemory。Android JNI 与 iOS Runner 复用核心，默认关闭原生地址。直接使用 C#/Python Session 时，由宿主显式设置配额与能力。Wasm 以 bigint 保存 ID、长度和限额，区域属于各实例，租借访问在堆增长后重新创建线性内存视图。Wasm 宿主区域预算与脚本 Session 预算独立，默认单区域 16 MiB、保留总量 32 MiB。
 
-六个 Core 语言目录均维护 `memory.json`，保持稳定 ID 和相同键集。验证拥有/外部区域、身份、视图失效、限额、Busy 租借、回调所有权、跨线程释放、Session 销毁、重载、快照、worker 限制和 AOT 拒绝。执行 Core/Cpp/Interop 内存测试、绑定内存契约、本地化部署和文档检查。Web 还须覆盖堆增长与交互输入排斥；移动端真机验收单独进行。
+所有已注册的 Core 语言目录均维护 `memory.json`，保持稳定 ID 和相同键集。验证拥有/外部区域、身份、视图失效、限额、Busy 租借、回调所有权、跨线程释放、Session 销毁、重载、快照、worker 限制和 AOT 拒绝。执行 Core/Cpp/Interop 内存测试、绑定内存契约、本地化部署和文档检查。Web 还须覆盖堆增长与交互输入排斥；移动端真机验收单独进行。
 
 
 <!-- docs-navigation -->
 
 ---
 
-[VeroScript](index.md) · [en-US](../en-US/memory-runtime.md) · [fr-FR](../fr-FR/memory-runtime.md) · [ja-JP](../ja-JP/memory-runtime.md) · [ko-KR](../ko-KR/memory-runtime.md) · [zh-CN](memory-runtime.md) · [zh-TW](../zh-TW/memory-runtime.md)
+[VeroScript](index.md) · [en-US](../en-US/memory-runtime.md) · [de-DE](../de-DE/memory-runtime.md) · [es-ES](../es-ES/memory-runtime.md) · [fr-FR](../fr-FR/memory-runtime.md) · [it-IT](../it-IT/memory-runtime.md) · [ja-JP](../ja-JP/memory-runtime.md) · [ko-KR](../ko-KR/memory-runtime.md) · [pt-BR](../pt-BR/memory-runtime.md) · [ru-RU](../ru-RU/memory-runtime.md) · [zh-CN](memory-runtime.md) · [zh-TW](../zh-TW/memory-runtime.md)

@@ -55,7 +55,7 @@ print(report.annotation(0).get("value").as_string());
 
 `schema_report` 新增 `annotation_count/annotation/annotations_truncated`。
 `schema_report_options` 提供 `limits/max_issues/max_annotations/collect_annotations` 及各自 `set_*`。
-非抛错入口为 `VS::Json::try_validate_schema_with_options(schema, value, options, ref report, ref error)`。
+非抛错入口为 `VS::Json::try_validate_schema_with_options(schema, value, options, report, error)`。
 普通失败保留旧报告；执行取消和无法交付包装对象的失败使 native 调用失败。
 
 正式示例：[schema_annotations.vs](../../../../Examples/schema_annotations.vs)。
@@ -66,4 +66,4 @@ print(report.annotation(0).get("value").as_string());
 
 [JSON](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-[en-US](../../en-US/Reference/schema-annotations.md) · [fr-FR](../../fr-FR/Reference/schema-annotations.md) · [ja-JP](../../ja-JP/Reference/schema-annotations.md) · [ko-KR](../../ko-KR/Reference/schema-annotations.md) · [zh-CN](schema-annotations.md) · [zh-TW](../../zh-TW/Reference/schema-annotations.md)
+[en-US](../../en-US/Reference/schema-annotations.md) · [de-DE](../../de-DE/Reference/schema-annotations.md) · [es-ES](../../es-ES/Reference/schema-annotations.md) · [fr-FR](../../fr-FR/Reference/schema-annotations.md) · [it-IT](../../it-IT/Reference/schema-annotations.md) · [ja-JP](../../ja-JP/Reference/schema-annotations.md) · [ko-KR](../../ko-KR/Reference/schema-annotations.md) · [pt-BR](../../pt-BR/Reference/schema-annotations.md) · [ru-RU](../../ru-RU/Reference/schema-annotations.md) · [zh-CN](schema-annotations.md) · [zh-TW](../../zh-TW/Reference/schema-annotations.md)

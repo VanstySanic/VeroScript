@@ -186,9 +186,11 @@ int main()
 				&& VeroScript::StandardLibrary::IsNamespace("std::process")
 				&& VeroScript::StandardLibrary::ResolveTypeName("std::array") == "array"
 				&& VeroScript::StandardLibrary::ResolveTypeName("shared") == "handle"
-				&& VeroScript::StandardLibrary::ResolveTypeName("std::shared") == "handle"
-				&& VeroScript::StandardLibrary::ResolveTypeName("std.shared") == "handle"
-				&& VeroScript::StandardLibrary::ResolveTypeName("std::handle") == "handle"
+				&& VeroScript::StandardLibrary::ResolveTypeName("std::shared") == "std.handle"
+				&& VeroScript::StandardLibrary::ResolveTypeName("std.shared") == "std.handle"
+				&& VeroScript::StandardLibrary::ResolveTypeName("std::handle") == "std.handle"
+				&& VeroScript::StandardLibrary::ResolveTypeName("::std::handle") == "std.handle"
+				&& VeroScript::StandardLibrary::ResolveTypeName("std::pair") == "std.pair"
 				&& VeroScript::StandardLibrary::ResolveTypeName("Handle").empty()
 				&& VeroScript::StandardLibrary::ResolveFunctionName("std::print") == "print"
 				&& VeroScript::StandardLibrary::ResolveFunctionName("std::io::read_file") == "__std_read_file"
@@ -463,16 +465,16 @@ int main()
 			"    int value = 1;\n"
 			"    int score() const { return 100; }\n"
 			"};\n"
-			"int add(ref Counter self, int amount) {\n"
+			"int add(Counter& self, int amount) {\n"
 			"    self.value += amount;\n"
 			"    return self.value;\n"
 			"}\n"
 			"int inspect(const Counter& self) { return self.value; }\n"
 			"int score(Counter self) { return -1; }\n"
-			"int route(ref Counter self) { return 11; }\n"
+			"int route(Counter& self) { return 11; }\n"
 			"int route(Counter self) { return 22; }\n"
 			"enum class Token { Ready = 1 };\n"
-			"int enum_route(ref Token self) { return 33; }\n"
+			"int enum_route(Token& self) { return 33; }\n"
 			"int enum_route(Token self) { return 44; }\n"
 			"Counter make_counter() { return Counter(); }\n"
 			"T choose<T>(T self, T other) { return other; }\n"
@@ -560,7 +562,7 @@ int main()
 		++Failures;
 	}
 
-	if (!RunSource(
+	if (!CompileFails(
 			"namespace N\n"
 			"{\n"
 			"	class C\n"
@@ -583,8 +585,7 @@ int main()
 			"	N.C obj = N.C(11);\n"
 			"	print(obj.get());\n"
 			"}\n",
-			"11\n",
-			"namespace N.C qualified"))
+			"namespace N::C dot-qualified type must be rejected under CORE-02"))
 	{
 		++Failures;
 	}
@@ -635,7 +636,7 @@ int main()
 		++Failures;
 	}
 
-	if (!RunSource(
+	if (!CompileFails(
 			"namespace Util\n"
 			"{\n"
 			"	export class Pack\n"
@@ -653,8 +654,7 @@ int main()
 			"	Pack b = Pack(99);\n"
 			"	print(b.get());\n"
 			"}\n",
-			"99\n",
-			"namespace via using alias"))
+			"namespace via using alias with dot rejected under CORE-02"))
 	{
 		++Failures;
 	}
@@ -673,7 +673,7 @@ int main()
 			"}\n"
 			"void main()\n"
 			"{\n"
-			"	Outer.Inner.Point p = Outer.Inner.Point();\n"
+			"	Outer::Inner::Point p = Outer::Inner::Point();\n"
 			"	p.x = 3;\n"
 			"	p.y = 4;\n"
 			"	print(p.x + p.y);\n"
@@ -695,7 +695,7 @@ int main()
 			"}\n"
 			"void main()\n"
 			"{\n"
-			"	Outer.Inner.Point p = Outer.Inner.Point();\n"
+			"	Outer::Inner::Point p = Outer::Inner::Point();\n"
 			"	p.x = 3;\n"
 			"	p.y = 4;\n"
 			"	print(p.x + p.y);\n"
@@ -726,8 +726,8 @@ int main()
 			"}\n"
 			"void main()\n"
 			"{\n"
-			"	A.B.C.Deep d = A.B.C.Deep();\n"
-			"	A.B.Mid m = A.B.Mid();\n"
+			"	A::B::C::Deep d = A::B::C::Deep();\n"
+			"	A::B::Mid m = A::B::Mid();\n"
 			"	d.n = 11;\n"
 			"	m.n = 2;\n"
 			"	print(d.n + m.n);\n"
@@ -744,12 +744,12 @@ int main()
 			"\tint select(int value, int extra = 2) { return value + extra; }\n"
 			"\tint select(string value) { return 20; }\n"
 			"\tT identity<T>(T value) { return value; }\n"
-			"\tvoid bump(ref int value) { value += 1; }\n"
+			"\tvoid bump(int& value) { value += 1; }\n"
 			"}\n"
 			"void main()\n"
 			"{\n"
-			"\tint value = Calls.Nested.select(3);\n"
-			"\tCalls::Nested::bump(ref value);\n"
+			"\tint value = Calls::Nested::select(3);\n"
+			"\tCalls::Nested::bump(&value);\n"
 			"\tprint(value + Calls::Nested::select(\"x\") + Calls::Nested::identity<int>(4));\n"
 			"}\n",
 			"30\n",
@@ -1064,7 +1064,7 @@ int main()
 			"void main()\n"
 			"{\n"
 			"\tStaticApi::Nested::Holder::Value += 1;\n"
-			"\tprint(StaticApi.Nested.Holder.twice(\n"
+			"\tprint(StaticApi::Nested::Holder::twice(\n"
 			"\t\tStaticApi::Nested::Holder::Value));\n"
 			"}\n",
 			"10\n",
@@ -1084,11 +1084,11 @@ int main()
 		++Failures;
 	}
 
-	// Forward scan must qualify types under `a::b` as a.b.T (not a.T).
+	// Forward scan must qualify types under `a::b` as a::b.T (not a::T).
 	if (!RunSource(
 			"namespace Ns::Deep\n"
 			"{\n"
-			"	class Child : public Ns.Deep.Base\n"
+			"	class Child : public Ns::Deep::Base\n"
 			"	{\n"
 			"	}\n"
 			"	class Base\n"
@@ -1099,7 +1099,7 @@ int main()
 			"}\n"
 			"void main()\n"
 			"{\n"
-			"	Ns.Deep.Child c = Ns.Deep.Child();\n"
+			"	Ns::Deep::Child c = Ns::Deep::Child();\n"
 			"	c.n = 9;\n"
 			"	print(c.n);\n"
 			"}\n",
@@ -1179,7 +1179,7 @@ int main()
 			<< "import \"lib.vs\"; using Amount = string;\n"
 			<< "class Child : public Accumulator {}; class GenericChild<U> : public GenericBase<U> {};\n"
 			<< "void main() { Accumulator f = Accumulator(); print(f()); print(read());\n"
-			<< "  long explicit_value = 8i64; print(f(explicit_value)); print(read(ref explicit_value));\n"
+			<< "  long explicit_value = 8i64; print(f(explicit_value)); print(read(&explicit_value));\n"
 			<< "  Collector collector = Collector(); array<long> a = collector(2i64, 3i64); print(a[0] + a[1]);\n"
 			<< "  array<long> b = collector(); b.push(7i64); print(b[0]); print(collector(a)[1]);\n"
 			<< "  array<long> c = collect(2i64, 3i64); print(c[0] + c[1]);\n"
@@ -1187,9 +1187,9 @@ int main()
 			<< "  Child child = Child(); long e = child.read(); print(e);\n"
 			<< "  array<long> packed = child.pack(2i64, 3i64); print(packed[0] + packed[1]);\n"
 			<< "  array<long> empty = child.pack(); empty.push(7i64); print(empty[0]); print(child.pack(packed)[1]);\n"
-			<< "  long g = Child.read_static(); print(g);\n"
+			<< "  long g = Child::read_static(); print(g);\n"
 			<< "  GenericChild<long> generic_child = GenericChild<long>(); long h = generic_child.read(); print(h);\n"
-			<< "  long i = GenericChild<long>.read_static(); print(i);\n"
+			<< "  long i = GenericChild<long>::read_static(); print(i);\n"
 			<< "  string selected = child.pick(\"ok\"); print(selected); }\n";
 		for (const VeroScript::EExecutionBackend Backend : {
 			VeroScript::EExecutionBackend::Vm, VeroScript::EExecutionBackend::Mixed})
@@ -1233,7 +1233,7 @@ int main()
 			"}\n"
 			"void main()\n"
 			"{\n"
-			"\tprint(Outer.nested_helper());\n"
+			"\tprint(Outer::nested_helper());\n"
 			"}\n",
 			"9\n",
 			"anonymous namespace retains enclosing namespace scope"))

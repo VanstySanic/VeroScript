@@ -1,6 +1,6 @@
 # VeroScriptAudio — 音声サービス
 
-Audio は独立したネイティブ契約と任意の `VS::Audio` バインディングを提供します。`find_package(VeroScriptAudio 0.6.1 EXACT CONFIG REQUIRED)` と `VeroScript::Audio`、または統合パッケージ `VeroScriptVisual` の `COMPONENTS Audio` を使用します。基本契約は SDL、Threads、Platform、Core に依存しません。スクリプトには一致する Core とホストが渡すサービスファクトリーが必要です。機器を使うには選択したプロバイダーを導入します。SDL は `audio/sdl3`、契約 `veroscript.audio`、版 0.6.1 です。
+Audio は独立したネイティブ契約と任意の `VS::Audio` バインディングを提供します。`find_package(VeroScriptAudio 0.7.1 EXACT CONFIG REQUIRED)` と `VeroScript::Audio`、または統合パッケージ `VeroScriptVisual` の `COMPONENTS Audio` を使用します。基本契約は SDL、Threads、Platform、Core に依存しません。スクリプトには一致する Core とホストが渡すサービスファクトリーが必要です。機器を使うには選択したプロバイダーを導入します。SDL は `audio/sdl3`、契約 `veroscript.audio`、版 0.7.1 です。
 
 スクリプトの機能、デバイス、ストリーム状態、不変バッファの取得メソッドは const で、読み取り専用の値キャプチャから呼び出せます。サンプルの追加、録音データの消費、ストリームの変更や終了には書き込み可能な受信側が必要です。そのようなコールバックでは `mutable` または書き込み可能な参照キャプチャを使用してください。
 
@@ -39,4 +39,4 @@ stream.SetPaused(false);
 
 [VeroScript](../../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

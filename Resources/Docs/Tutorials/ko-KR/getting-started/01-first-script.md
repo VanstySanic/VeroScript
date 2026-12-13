@@ -16,7 +16,7 @@
 ```VeroScript
 int main()
 {
-	print("hello, VeroScript");
+	print("Hello, World!");
 	return 0;
 }
 ```
@@ -35,7 +35,7 @@ veroscript hello.vs
 출력은 다음과 같습니다.
 
 ```text
-hello, VeroScript
+Hello, World!
 ```
 
 `--check`은 `main`을 실행하지 않고 파일을 컴파일하고 문제를 보고합니다. 개발 중에 먼저 사용하고 검사가 성공한 후 스크립트를 실행하십시오.
@@ -48,7 +48,7 @@ hello, VeroScript
 int main()
 {
 	string name = "Ada";
-	print("hello, " + name);
+	print("Hello, " + name + "!");
 	return 0;
 }
 ```
@@ -56,7 +56,7 @@ int main()
 이제 다음이 표시됩니다.
 
 ```text
-hello, Ada
+Hello, Ada!
 ```
 
 `string name`은 문자열 변수를 선언합니다. `+` 연산자는 두 문자열을 연결합니다.
@@ -83,4 +83,4 @@ hello, Ada
 
 [튜토리얼](../index.md)
 
-언어: [en-US](../../en-US/getting-started/01-first-script.md) · [fr-FR](../../fr-FR/getting-started/01-first-script.md) · [ja-JP](../../ja-JP/getting-started/01-first-script.md) · [ko-KR](01-first-script.md) · [zh-CN](../../zh-CN/getting-started/01-first-script.md) · [zh-TW](../../zh-TW/getting-started/01-first-script.md)
+언어: [en-US](../../en-US/getting-started/01-first-script.md) · [de-DE](../../de-DE/getting-started/01-first-script.md) · [es-ES](../../es-ES/getting-started/01-first-script.md) · [fr-FR](../../fr-FR/getting-started/01-first-script.md) · [it-IT](../../it-IT/getting-started/01-first-script.md) · [ja-JP](../../ja-JP/getting-started/01-first-script.md) · [ko-KR](01-first-script.md) · [pt-BR](../../pt-BR/getting-started/01-first-script.md) · [ru-RU](../../ru-RU/getting-started/01-first-script.md) · [zh-CN](../../zh-CN/getting-started/01-first-script.md) · [zh-TW](../../zh-TW/getting-started/01-first-script.md)

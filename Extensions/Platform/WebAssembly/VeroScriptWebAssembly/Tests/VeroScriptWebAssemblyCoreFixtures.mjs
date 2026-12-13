@@ -45,7 +45,7 @@ int main() { Count value = 42; Label label = "facade"; assert(label == "facade")
 int main()
 {
     std::bigint target = std::bigint(0);
-    auto parse = [&result = target]() -> bool { return std::bigint::try_parse("42", ref result); };
+    auto parse = [&result = target]() -> bool { return std::bigint::try_parse("42", result); };
     assert(parse() && target.to_string() == "42");
     return 42;
 }`,
@@ -236,7 +236,7 @@ int main()
     assert(std::bigint(-3) >> 1 == std::bigint(-2));
     assert(~std::bigint(-3) == std::bigint(2));
     std::bigint preserved = std::bigint(19);
-    assert(!std::bigint::try_parse("invalid", ref preserved));
+    assert(!std::bigint::try_parse("invalid", preserved));
     assert(preserved == std::bigint(19));
     array<std::bigint> values = {total};
     values[0] += std::bigint(42);

@@ -39,14 +39,14 @@ namespace VeroScript::VmDetail
 	{
 		if (const auto* Map = std::get_if<FMapHandle>(&Value); Map && *Map)
 		{
-			return static_cast<bool>((*Map)->ObjectEntries);
+			return static_cast<bool>((*Map)->ObjectEntries) || static_cast<bool>((*Map)->StructEntries);
 		}
 		if (const auto* Map = std::get_if<FOrderedMapHandle>(&Value); Map && *Map)
 		{
-			return static_cast<bool>((*Map)->ObjectEntries);
+			return static_cast<bool>((*Map)->ObjectEntries) || static_cast<bool>((*Map)->StructEntries);
 		}
 		const auto* Set = std::get_if<FSetHandle>(&Value);
-		return Set && *Set && static_cast<bool>((*Set)->ObjectElements);
+		return Set && *Set && (static_cast<bool>((*Set)->ObjectElements) || static_cast<bool>((*Set)->StructElements));
 	}
 
 	// Stage a new value before publishing the entry or its ordered-map key.

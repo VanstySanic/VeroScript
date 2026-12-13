@@ -26,9 +26,9 @@ void main()
 
 `set(value)`, `bind(fn()->T)`, `bind_optional(fn()->optional<T>)` et `reset()` remplacent la configuration entière. `is_set()` et `is_bound()` ne lancent pas le getter.
 
-`try_get(ref output)` lit une fois dans une variable existante et indique si une valeur était disponible. Un attribut non configuré ou un lecteur optional vide laisse `output` inchangé ; les exceptions du getter se propagent. Utilisez cette surcharge pour écrire dans une variable existante ; `try_get()` reste disponible et renvoie un optional.
+`try_get(output)` (paramètre `T& output`) lit une fois dans une variable existante et indique si une valeur était disponible. Un attribut non configuré ou un lecteur optional vide laisse `output` inchangé ; les exceptions du getter se propagent. Utilisez cette surcharge pour écrire dans une variable existante ; `try_get()` reste disponible et renvoie un optional.
 
-`has_same_configuration(ref other)` compare l’identité de configuration sans évaluer les getters. Une copie partage initialement cette identité ; remplacer une configuration les distingue même si les valeurs sont égales. Un résultat lié peut changer sans modification de configuration : cette comparaison ne permet pas d’omettre les getters dynamiques.
+`has_same_configuration(other)` (paramètre `const std::attribute<T>& other`) compare l’identité de configuration sans évaluer les getters. Une copie partage initialement cette identité ; remplacer une configuration les distingue même si les valeurs sont égales. Un résultat lié peut changer sans modification de configuration : cette comparaison ne permet pas d’omettre les getters dynamiques.
 
 `std::make_attribute_by_name<T>(target, "read")` crée un getter sans argument avec référence forte. `T` est explicite ; le type du récepteur est déduit ou indiqué comme second argument de type. Le nom respecte la casse et est résolu à la création. Les règles normales d’accès et d’appel virtuel restent applicables.
 
@@ -38,7 +38,7 @@ void main()
 
 AOT autonome : C++ prend en charge valeurs, getters et cibles faibles ; C# et Python prennent en charge valeurs, getters nommés et noms de méthodes fortes constants. Les lambdas source Python et les liaisons faibles C#/Python gardent leurs limites existantes. Les noms dynamiques, méthodes hôtes et sélections génériques ambiguës exigent le runtime et sont refusés à l’export. VM, Mixed et JIT partagent le cœur.
 
-Les exports C++ et C# acceptent `try_get()` et `try_get(ref output)`. Python accepte `try_get()` mais refuse la sortie `ref` modifiable. Les trois acceptent la comparaison en lecture seule `has_same_configuration(ref other)` ; cette adaptation spéciale n’ajoute pas de références modifiables générales à Python.
+Les exports C++ et C# acceptent `try_get()` et `try_get(output)`. Python accepte `try_get()` mais refuse la sortie par référence modifiable. Les trois acceptent la comparaison en lecture seule `has_same_configuration(other)` ; cette adaptation spéciale n’ajoute pas de références modifiables générales à Python.
 
 [`attribute_demo.vs`](../../../../Scripts/examples/attribute_demo.vs) · [`attribute_functions.vs`](../../../../Scripts/examples/attribute_functions.vs) · [`attribute_methods.vs`](../../../../Scripts/examples/attribute_methods.vs) · [`attribute_weak.vs`](../../../../Scripts/examples/attribute_weak.vs)
 
@@ -52,4 +52,4 @@ Pour plusieurs bibliothèques, créez un unique `shared-stdlib.vslib` depuis `ex
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/standard-library/attribute.md) · [fr-FR](attribute.md) · [ja-JP](../../ja-JP/standard-library/attribute.md) · [ko-KR](../../ko-KR/standard-library/attribute.md) · [zh-CN](../../zh-CN/standard-library/attribute.md) · [zh-TW](../../zh-TW/standard-library/attribute.md)
+Langue: [en-US](../../en-US/standard-library/attribute.md) · [de-DE](../../de-DE/standard-library/attribute.md) · [es-ES](../../es-ES/standard-library/attribute.md) · [fr-FR](attribute.md) · [it-IT](../../it-IT/standard-library/attribute.md) · [ja-JP](../../ja-JP/standard-library/attribute.md) · [ko-KR](../../ko-KR/standard-library/attribute.md) · [pt-BR](../../pt-BR/standard-library/attribute.md) · [ru-RU](../../ru-RU/standard-library/attribute.md) · [zh-CN](../../zh-CN/standard-library/attribute.md) · [zh-TW](../../zh-TW/standard-library/attribute.md)

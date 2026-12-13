@@ -334,7 +334,7 @@ def verify_installable_consumers(repo, candidate, builds, selected, target, supp
 		analysis = ['int main(){']
 		if 'Json' in selected:
 			runtime += ['assert(VS::Json::parse("7").as_int64()==7);',
-						'PackageRecord record=PackageRecord();VS::Json::value encoded=VS::Json::converter<PackageRecord>::write(ref record);',
+						'PackageRecord record=PackageRecord();VS::Json::value encoded=VS::Json::converter<PackageRecord>::write(&record);',
 						'PackageRecord copy=VS::Json::converter<PackageRecord>::read(encoded);assert(copy.count==7);']
 			analysis += ['VS::Json::value j=VS::Json::from_int(7);']
 		if 'Network' in selected and 'Boost' in selected:

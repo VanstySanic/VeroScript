@@ -42,7 +42,7 @@ enum class RunState : uint8
 RunState state = RunState::Running;
 ```
 
-作用域枚举的成员不会以裸名称出现在外层作用域中，因此更适合用于成员名称可能重复、或需要明确区分不同枚举类型的场景。访问成员时，文档和新代码推荐使用 `Type::Member` 形式。
+作用域枚举的成员不会以裸名称出现在外层作用域中，因此更适合用于成员名称可能重复、或需要明确区分不同枚举类型的场景。限定枚举成员访问必须使用 `Type::Member`（`Type.Member` 会被拒绝）。
 
 普通枚举的成员可以直接使用：
 
@@ -117,4 +117,4 @@ Operation operation = Operation::Add;
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/language-basics/enums.md) · [fr-FR](../../fr-FR/language-basics/enums.md) · [ja-JP](../../ja-JP/language-basics/enums.md) · [ko-KR](../../ko-KR/language-basics/enums.md) · [zh-CN](enums.md) · [zh-TW](../../zh-TW/language-basics/enums.md)
+语言: [en-US](../../en-US/language-basics/enums.md) · [de-DE](../../de-DE/language-basics/enums.md) · [es-ES](../../es-ES/language-basics/enums.md) · [fr-FR](../../fr-FR/language-basics/enums.md) · [it-IT](../../it-IT/language-basics/enums.md) · [ja-JP](../../ja-JP/language-basics/enums.md) · [ko-KR](../../ko-KR/language-basics/enums.md) · [pt-BR](../../pt-BR/language-basics/enums.md) · [ru-RU](../../ru-RU/language-basics/enums.md) · [zh-CN](enums.md) · [zh-TW](../../zh-TW/language-basics/enums.md)

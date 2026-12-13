@@ -358,7 +358,7 @@
 			}
 			if (Context == ECompletionRankContext::TypeName)
 			{
-				return IsTypeLikeCompletionKind(Item.Kind) || IsNamespaceCompletionItem(Item) || Item.Kind == EDocumentSymbolKind::Keyword || Item.Kind == EDocumentSymbolKind::Macro;
+				return IsTypeLikeCompletionKind(Item.Kind) || Item.Kind == EDocumentSymbolKind::Concept || IsNamespaceCompletionItem(Item) || Item.Kind == EDocumentSymbolKind::Keyword || Item.Kind == EDocumentSymbolKind::Macro;
 			}
 			if (Context == ECompletionRankContext::DeclaratorName)
 			{
@@ -401,6 +401,7 @@
 				case EDocumentSymbolKind::Struct:
 				case EDocumentSymbolKind::Interface:
 				case EDocumentSymbolKind::Enum:
+				case EDocumentSymbolKind::Concept:
 					return 70u + Soft;
 				case EDocumentSymbolKind::TypeAlias:
 					return 75u + Soft;
@@ -466,7 +467,7 @@
 				}
 			case ECompletionRankContext::TypeName:
 				{
-					if (IsTypeLikeCompletionKind(Item.Kind))
+					if (IsTypeLikeCompletionKind(Item.Kind) || Item.Kind == EDocumentSymbolKind::Concept)
 					{
 						return 10u + Soft;
 					}
@@ -510,6 +511,7 @@
 					case EDocumentSymbolKind::Interface:
 					case EDocumentSymbolKind::Enum:
 					case EDocumentSymbolKind::TypeAlias:
+					case EDocumentSymbolKind::Concept:
 						return 10u + Soft + Macro;
 					case EDocumentSymbolKind::Function:
 					case EDocumentSymbolKind::Annotation:
@@ -1068,7 +1070,7 @@
 
 		bool IsTypeNameKeyword(const std::string_view Lexeme)
 		{
-			return VeroScript::IsTypeKeyword(Lexeme) || VeroScript::IsContainerTypeKeyword(Lexeme) || Lexeme == "const" || Lexeme == "constexpr" || Lexeme == "ref" || Lexeme == "fn" || Lexeme == "function";
+			return VeroScript::IsTypeKeyword(Lexeme) || VeroScript::IsContainerTypeKeyword(Lexeme) || Lexeme == "const" || Lexeme == "constexpr" || Lexeme == "fn" || Lexeme == "function";
 		}
 
 		bool IsKeywordAllowedForMode(
@@ -1261,7 +1263,7 @@
 			}
 			if (Head.Kind == ETokenKind::Keyword)
 			{
-				return VeroScript::IsTypeKeyword(Head.Lexeme) || VeroScript::IsContainerTypeKeyword(Head.Lexeme);
+				return VeroScript::IsTypeKeyword(Head.Lexeme) || VeroScript::IsContainerTypeKeyword(Head.Lexeme) || Head.Lexeme == "template";
 			}
 			if (Head.Kind != ETokenKind::Identifier)
 			{
@@ -1557,7 +1559,7 @@
 				return true;
 			}
 			const FToken& BeforeType = Tokens[TypeIndex - 1];
-			return (BeforeType.Kind == ETokenKind::Symbol && (BeforeType.Lexeme == "{" || BeforeType.Lexeme == "}" || BeforeType.Lexeme == ";" || BeforeType.Lexeme == ":" || BeforeType.Lexeme == "(" || BeforeType.Lexeme == ",")) || (BeforeType.Kind == ETokenKind::Keyword && (BeforeType.Lexeme == "const" || BeforeType.Lexeme == "constexpr" || BeforeType.Lexeme == "ref" || BeforeType.Lexeme == "static" || BeforeType.Lexeme == "virtual"));
+			return (BeforeType.Kind == ETokenKind::Symbol && (BeforeType.Lexeme == "{" || BeforeType.Lexeme == "}" || BeforeType.Lexeme == ";" || BeforeType.Lexeme == ":" || BeforeType.Lexeme == "(" || BeforeType.Lexeme == ",")) || (BeforeType.Kind == ETokenKind::Keyword && (BeforeType.Lexeme == "const" || BeforeType.Lexeme == "constexpr" || BeforeType.Lexeme == "static" || BeforeType.Lexeme == "virtual"));
 		}
 
 		bool IsPreviouslyDeclaredTypeName(
@@ -1622,7 +1624,7 @@
 				{
 					return EKeywordCompletionMode::DeclaratorName;
 				}
-				if (Prev.Lexeme == "const" || Prev.Lexeme == "constexpr" || Prev.Lexeme == "ref" || Prev.Lexeme == "static" || Prev.Lexeme == "fn" || Prev.Lexeme == "function" || Prev.Lexeme == "new" || Prev.Lexeme == "typedef")
+				if (Prev.Lexeme == "const" || Prev.Lexeme == "constexpr" || Prev.Lexeme == "static" || Prev.Lexeme == "fn" || Prev.Lexeme == "function" || Prev.Lexeme == "new" || Prev.Lexeme == "typedef")
 				{
 					return EKeywordCompletionMode::TypeName;
 				}
@@ -1635,6 +1637,14 @@
 					return EKeywordCompletionMode::Expression;
 				}
 				return StructuralMode;
+			}
+			if (Prev.Kind == ETokenKind::Identifier && Prev.Lexeme == "requires")
+			{
+				return EKeywordCompletionMode::Expression;
+			}
+			if (Prev.Kind == ETokenKind::Identifier && Prev.Lexeme == "concept")
+			{
+				return EKeywordCompletionMode::DeclaratorName;
 			}
 			if (Prev.Kind == ETokenKind::Identifier && LooksLikeIdentifierDeclarator(Tokens, PrevIndex))
 			{
@@ -2457,6 +2467,24 @@
 				Item.Label = "mutable";
 				Item.Detail = "contextual field modifier";
 				Item.InsertText = "mutable";
+				OutItems.emplace(Item.Label, std::move(Item));
+			}
+			if (Mode == EKeywordCompletionMode::TopLevel && PrefixMatches("concept", Prefix) && OutItems.find("concept") == OutItems.end())
+			{
+				FCompletionItem Item;
+				Item.Kind = EDocumentSymbolKind::Keyword;
+				Item.Label = "concept";
+				Item.Detail = "contextual concept declaration";
+				Item.InsertText = "concept";
+				OutItems.emplace(Item.Label, std::move(Item));
+			}
+			if ((Mode == EKeywordCompletionMode::Expression || Mode == EKeywordCompletionMode::All) && PrefixMatches("requires", Prefix) && OutItems.find("requires") == OutItems.end())
+			{
+				FCompletionItem Item;
+				Item.Kind = EDocumentSymbolKind::Keyword;
+				Item.Label = "requires";
+				Item.Detail = "contextual constraint clause";
+				Item.InsertText = "requires";
 				OutItems.emplace(Item.Label, std::move(Item));
 			}
 		}

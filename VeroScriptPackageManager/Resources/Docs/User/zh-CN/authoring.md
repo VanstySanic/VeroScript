@@ -102,7 +102,7 @@ VeroScript 官方安装分发包统一使用 `vs-` 前缀，例如 `vs-asmjit`�
 JIT 和启用脚本适配的 GUI／基础模块同时提供可安装 `.vspkg` 与带顶层产品目录的便携 ZIP／tar.gz。仅安装 `.vspkg`；普通发行 ZIP 不能通过改后缀变成安装包。安装默认使用当前项目，`--path` 支持相对或绝对项目路径，`--root` 选择 Runtime／SDK 环境。
 
 ```text
-veroscript install ./vs-asmjit-0.6.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.7.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 
@@ -118,4 +118,4 @@ GUI 包沿用现有宿主服务契约：宿主需显式接入 GuiScript／`veros
 
 ---
 
-[VeroScript](../../../../../Resources/Docs/User/zh-CN/index.md) · [en-US](../en-US/authoring.md) · [fr-FR](../fr-FR/authoring.md) · [ja-JP](../ja-JP/authoring.md) · [ko-KR](../ko-KR/authoring.md) · [zh-CN](authoring.md) · [zh-TW](../zh-TW/authoring.md)
+[VeroScript](../../../../../Resources/Docs/User/zh-CN/index.md) · [en-US](../en-US/authoring.md) · [de-DE](../de-DE/authoring.md) · [es-ES](../es-ES/authoring.md) · [fr-FR](../fr-FR/authoring.md) · [it-IT](../it-IT/authoring.md) · [ja-JP](../ja-JP/authoring.md) · [ko-KR](../ko-KR/authoring.md) · [pt-BR](../pt-BR/authoring.md) · [ru-RU](../ru-RU/authoring.md) · [zh-CN](authoring.md) · [zh-TW](../zh-TW/authoring.md)

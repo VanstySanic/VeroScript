@@ -65,7 +65,7 @@ int main()
 ```VeroScript
 int main()
 {
-	int value = HostMath.clamp(120, 0, 100);
+	int value = HostMath::clamp(120, 0, 100);
 	print(value);
 	return 0;
 }
@@ -122,4 +122,4 @@ int main()
 
 [教學](../index.md)
 
-語言: [en-US](../../en-US/advanced/12-host-bindings.md) · [fr-FR](../../fr-FR/advanced/12-host-bindings.md) · [ja-JP](../../ja-JP/advanced/12-host-bindings.md) · [ko-KR](../../ko-KR/advanced/12-host-bindings.md) · [zh-CN](../../zh-CN/advanced/12-host-bindings.md) · [zh-TW](12-host-bindings.md)
+語言: [en-US](../../en-US/advanced/12-host-bindings.md) · [de-DE](../../de-DE/advanced/12-host-bindings.md) · [es-ES](../../es-ES/advanced/12-host-bindings.md) · [fr-FR](../../fr-FR/advanced/12-host-bindings.md) · [it-IT](../../it-IT/advanced/12-host-bindings.md) · [ja-JP](../../ja-JP/advanced/12-host-bindings.md) · [ko-KR](../../ko-KR/advanced/12-host-bindings.md) · [pt-BR](../../pt-BR/advanced/12-host-bindings.md) · [ru-RU](../../ru-RU/advanced/12-host-bindings.md) · [zh-CN](../../zh-CN/advanced/12-host-bindings.md) · [zh-TW](12-host-bindings.md)

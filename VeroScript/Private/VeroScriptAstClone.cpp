@@ -103,6 +103,10 @@ namespace VeroScript
 		FNamespaceDecl Copy(const FNamespaceDecl&);
 		FPackageSourceModule Copy(const FPackageSourceModule&);
 		FTypeAliasDecl Copy(const FTypeAliasDecl&);
+		FConceptDecl Copy(const FConceptDecl&);
+		FRequiresParam Copy(const FRequiresParam&);
+		FRequiresItem Copy(const FRequiresItem&);
+		FRequiresClause Copy(const FRequiresClause&);
 		FFunctionDecl Copy(const FFunctionDecl&);
 		FSourceDefinition Copy(const FSourceDefinition&);
 		FProgram Copy(const FProgram&);
@@ -165,6 +169,7 @@ namespace VeroScript
 			for (auto& Parameter : Parameters)
 			{
 				Parameter.Location = Copy(Parameter.Location);
+				Parameter.PendingDefaultLocation = Copy(Parameter.PendingDefaultLocation);
 				if (Parameter.DefaultValue)
 				{
 					Parameter.DefaultValue = std::shared_ptr<const FExpr>(CopyNode(*Parameter.DefaultValue));
@@ -376,6 +381,8 @@ namespace VeroScript
 				{
 					const auto& S = static_cast<const FMemberAccessExpr&>(V);
 					auto R = std::make_unique<FMemberAccessExpr>(nullptr, std::string{});
+					R->Separator = S.Separator;
+					R->SeparatorLocation = Copy(S.SeparatorLocation);
 					R->TypeArgs = S.TypeArgs;
 					R->bExplicitTemplateArguments = S.bExplicitTemplateArguments;
 					R->Object = Copy(S.Object);
@@ -391,6 +398,8 @@ namespace VeroScript
 					const auto& S = static_cast<const FMethodCallExpr&>(V);
 					auto R =
 					    std::make_unique<FMethodCallExpr>(nullptr, std::string{}, std::vector<std::unique_ptr<FExpr>>{});
+					R->Separator = S.Separator;
+					R->SeparatorLocation = Copy(S.SeparatorLocation);
 					R->bExplicitTemplateArguments = S.bExplicitTemplateArguments;
 					R->Object = Copy(S.Object);
 					R->Method = Copy(S.Method);
@@ -454,6 +463,18 @@ namespace VeroScript
 					R->Body = Copy(S.Body);
 					R->ExpressionBody = Copy(S.ExpressionBody);
 					R->bCapturesThis.store(S.bCapturesThis.load());
+					R->Location = Copy(V.Location);
+					R->SourceRange = V.SourceRange;
+					R->DeclMeta = V.DeclMeta;
+					R->DeferredSyntax = V.DeferredSyntax;
+					return R;
+				}
+			case EExprKind::Requires:
+				{
+					const auto& S = static_cast<const FRequiresExpr&>(V);
+					auto R = std::make_unique<FRequiresExpr>();
+					R->Parameters = Copy(S.Parameters);
+					R->Items = Copy(S.Items);
 					R->Location = Copy(V.Location);
 					R->SourceRange = V.SourceRange;
 					R->DeclMeta = V.DeclMeta;
@@ -870,6 +891,7 @@ namespace VeroScript
 			R.TypeParams = S.TypeParams;
 			R.TypeParamDefaults = S.TypeParamDefaults;
 			R.Bounds = Copy(S.Bounds);
+			R.RequiresClause = Copy(S.RequiresClause);
 			R.ReturnType = Copy(S.ReturnType);
 			R.Name = Copy(S.Name);
 			R.Parameters = Copy(S.Parameters);
@@ -965,6 +987,54 @@ namespace VeroScript
 			R.InterfaceTypeName = Copy(S.InterfaceTypeName);
 			return R;
 		}
+		FRequiresParam Copy(const FRequiresParam& S)
+		{
+			FRequiresParam R;
+			R.TypeName = Copy(S.TypeName);
+			R.Name = Copy(S.Name);
+			R.bIsRef = Copy(S.bIsRef);
+			R.bIsConst = Copy(S.bIsConst);
+			R.Location = Copy(S.Location);
+			return R;
+		}
+		FRequiresItem Copy(const FRequiresItem& S)
+		{
+			FRequiresItem R;
+			R.Expression = Copy(S.Expression);
+			R.ExpressionSource = Copy(S.ExpressionSource);
+			R.bHasResultType = Copy(S.bHasResultType);
+			R.ExpectedResultType = Copy(S.ExpectedResultType);
+			R.Location = Copy(S.Location);
+			R.SourceRange = S.SourceRange;
+			return R;
+		}
+		FRequiresClause Copy(const FRequiresClause& S)
+		{
+			FRequiresClause R;
+			R.Condition = Copy(S.Condition);
+			R.ConditionSource = Copy(S.ConditionSource);
+			R.Location = Copy(S.Location);
+			R.SourceRange = S.SourceRange;
+			return R;
+		}
+		FConceptDecl Copy(const FConceptDecl& S)
+		{
+			FConceptDecl R;
+			R.TemplateParameters = Copy(S.TemplateParameters);
+			R.DeclarationContext = S.DeclarationContext;
+			R.Name = Copy(S.Name);
+			R.ModulePath = Copy(S.ModulePath);
+			R.TypeParams = Copy(S.TypeParams);
+			R.TypeParamDefaults = Copy(S.TypeParamDefaults);
+			R.Constraint = Copy(S.Constraint);
+			R.ConstraintSource = Copy(S.ConstraintSource);
+			R.bExported = Copy(S.bExported);
+			R.bPrecompiledPackage = Copy(S.bPrecompiledPackage);
+			R.DeclMeta = Copy(S.DeclMeta);
+			R.Location = Copy(S.Location);
+			R.SourceRange = S.SourceRange;
+			return R;
+		}
 		FInterfaceDecl Copy(const FInterfaceDecl& S)
 		{
 			FInterfaceDecl R;
@@ -980,6 +1050,7 @@ namespace VeroScript
 			R.TypeParamDefaults = Copy(S.TypeParamDefaults);
 			R.BaseInterfaceNames = Copy(S.BaseInterfaceNames);
 			R.Bounds = Copy(S.Bounds);
+			R.RequiresClause = Copy(S.RequiresClause);
 			R.Methods = Copy(S.Methods);
 			R.Fields = Copy(S.Fields);
 			R.Friends = Copy(S.Friends);
@@ -1002,6 +1073,7 @@ namespace VeroScript
 			R.TypeParams = Copy(S.TypeParams);
 			R.TypeParamDefaults = Copy(S.TypeParamDefaults);
 			R.Bounds = Copy(S.Bounds);
+			R.RequiresClause = Copy(S.RequiresClause);
 			R.BaseTypeName = Copy(S.BaseTypeName);
 			R.BaseInheritanceAccess = Copy(S.BaseInheritanceAccess);
 			R.InterfaceTypeNames = Copy(S.InterfaceTypeNames);
@@ -1030,6 +1102,7 @@ namespace VeroScript
 			R.TypeParams = Copy(S.TypeParams);
 			R.TypeParamDefaults = Copy(S.TypeParamDefaults);
 			R.Bounds = Copy(S.Bounds);
+			R.RequiresClause = Copy(S.RequiresClause);
 			R.BaseTypeNames = Copy(S.BaseTypeNames);
 			R.BaseInheritanceAccess = Copy(S.BaseInheritanceAccess);
 			R.InterfaceTypeNames = Copy(S.InterfaceTypeNames);
@@ -1118,6 +1191,7 @@ namespace VeroScript
 			R.TypeParams = Copy(S.TypeParams);
 			R.TypeParamDefaults = Copy(S.TypeParamDefaults);
 			R.Bounds = Copy(S.Bounds);
+			R.RequiresClause = Copy(S.RequiresClause);
 			R.bExported = Copy(S.bExported);
 			R.bPrecompiledPackage = Copy(S.bPrecompiledPackage);
 			R.Parameters = Copy(S.Parameters);
@@ -1189,6 +1263,7 @@ namespace VeroScript
 			R.Namespaces = Copy(S.Namespaces);
 			R.UsingNamespaces = Copy(S.UsingNamespaces);
 			R.TypeAliases = Copy(S.TypeAliases);
+			R.Concepts = Copy(S.Concepts);
 			R.Enums = Copy(S.Enums);
 			R.Structs = Copy(S.Structs);
 			R.Classes = Copy(S.Classes);

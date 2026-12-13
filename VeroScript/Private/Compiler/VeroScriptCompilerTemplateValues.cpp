@@ -1021,6 +1021,19 @@ namespace VeroScript
 				}
 				return Symbol;
 			};
+			Context->ResolveConcept = [this, ReferenceModule, ReferenceNamespace, ReferenceBindings](
+			                              const std::string_view ConceptName,
+			                              const std::vector<std::string> &RawArgs,
+			                              const FSourceLocation &Location) -> FTemplateEvaluationResult
+			{
+				return EvaluateConceptReference(ConceptName, RawArgs, ReferenceModule, ReferenceNamespace, ReferenceBindings, Location);
+			};
+			Context->EvaluateRequires = [this, ReferenceModule, ReferenceNamespace, ReferenceBindings](
+			                                const FRequiresExpr &RequiresExpr,
+			                                const FSourceLocation &Location) -> FTemplateEvaluationResult
+			{
+				return EvaluateRequiresExpression(RequiresExpr, ReferenceModule, ReferenceNamespace, ReferenceBindings, Location);
+			};
 			return Context;
 		};
 		std::string Owner = (AllowLocals || Validation) ? CurrentOwnerTypeLinkage : std::string{};

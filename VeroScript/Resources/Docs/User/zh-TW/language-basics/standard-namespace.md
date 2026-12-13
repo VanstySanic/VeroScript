@@ -4,7 +4,7 @@ VeroScript 提供一個由語言保留的 `std` 命名空間，用於統一書�
 
 ## 解析規則
 
-`std::name` 和 `std.name` 都可以被辨識；公共代碼建議使用 `std::name`。這些名稱在編譯階段解析為現有的語言或標準函式庫宣告，不會建立第二套容器 ABI，也不會增加執行階段分派。格式化函式是編譯器提供的公開入口，其他原始碼標準函式庫函式仍遵循普通匯入規則。
+請使用 `std::name` 或根限定 `::std::name`（`std.name` 屬於編譯錯誤）。明確 `std::` 與 `::std::` 直接解析至標準語言或標準函式庫宣告，並與同名使用者型別或函式保持隔離：例如宣告使用者 `class pair<K, V>` 或 `class handle<T>` 不會劫持 `std::pair<K, V>`、`std::handle<T>` 或 `std::shared<T>`。當沒有使用者宣告遮蔽短名稱時，未限定的 `pair<K, V>` 與 `std::pair<K, V>` 指向同一標準型別。這些別名不會建立第二套容器 ABI，也不會增加執行階段分派。格式化函式是編譯器提供的公開入口，其他原始碼標準函式庫函式仍遵循普通匯入規則。
 
 ```VeroScript
 import "math.vs";
@@ -42,6 +42,7 @@ int main()
 | `type`、`field_info`、`method_info` | 反射資訊類型 |
 | `module_info`、`function_info`、`global_info` | 模組、函式與全域量資訊類型 |
 | `enum_member_info` | 枚舉成員資訊類型 |
+| `Equatable<T>`、`Hashable<K>` | 用於 `==` 可比性與容器鍵准入的標準 concept |
 
 類型別名只改變原始碼拼字。泛型參數仍以原始類型的規則檢查，例如 `std::map<string, int>` 仍是一個二元映射。
 
@@ -66,6 +67,7 @@ optional<int> narrowed = try_cast<int>(precise);
 | 輸出與格式化 | `print`、`eprint`、`printf`、`format`、`formatf`、`assert`、`std::console::{write, error, flush, clear, is_interactive}` |
 | 長度與轉換 | `len`、`to_string`、`to_wstring`、`to_int`、`to_unsigned`、`to_int64`、`to_uint64`、`to_double`、`to_float` |
 | 數值 | `abs`、`min`、`max` |
+| 容器鍵協定 | `std::hash(k)`、`std::key_equal(a, b)` |
 | 執行階段工具 | `range`、`exit` |
 
 時間、主控台、執行緒與環境功能只提供依職責分組的名稱：`std::chrono::now`、
@@ -105,15 +107,15 @@ int main()
 可見自由函式可以把第一個參數寫成接收者：
 
 ```VeroScript
-int grow(ref Counter self, int amount)
+int grow(Counter& self, int amount)
 {
 	/* ... */
 }
 
-counter.grow(2); // grow(ref counter, 2)
+counter.grow(2); // grow(counter, 2)
 ```
 
-真實腳本成員、虛擬呼叫、宿主成員和內建成員始終優先。只有當它們都不匹配時，編譯器才會嘗試等價的自由函式呼叫。泛型推導、重載決議、匯入、套件可見性、預設參數、轉換和 `ref`/`const ref` 均重複使用普通函式規則。引用接收者會隱式綁定；若複製與引用形式同時可用，優先選擇相容的引用接收者重載。該轉換只發生在編譯期。
+真實腳本成員、虛擬呼叫、宿主成員和內建成員始終優先。只有當它們都不匹配時，編譯器才會嘗試等價的自由函式呼叫。泛型推導、重載決議、匯入、套件可見性、預設參數、轉換和 `T&`/`const T&` 均重複使用普通函式規則。引用接收者會隱式綁定；若複製與引用形式同時可用，優先選擇相容的引用接收者重載。該轉換只發生在編譯期。
 
 `concurrent.vs` 使用此機制提供通道方法：
 
@@ -140,4 +142,4 @@ messages.close();
 
 [使用者文件](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../../en-US/language-basics/standard-namespace.md) · [fr-FR](../../fr-FR/language-basics/standard-namespace.md) · [ja-JP](../../ja-JP/language-basics/standard-namespace.md) · [ko-KR](../../ko-KR/language-basics/standard-namespace.md) · [zh-CN](../../zh-CN/language-basics/standard-namespace.md) · [zh-TW](standard-namespace.md)
+語言: [en-US](../../en-US/language-basics/standard-namespace.md) · [de-DE](../../de-DE/language-basics/standard-namespace.md) · [es-ES](../../es-ES/language-basics/standard-namespace.md) · [fr-FR](../../fr-FR/language-basics/standard-namespace.md) · [it-IT](../../it-IT/language-basics/standard-namespace.md) · [ja-JP](../../ja-JP/language-basics/standard-namespace.md) · [ko-KR](../../ko-KR/language-basics/standard-namespace.md) · [pt-BR](../../pt-BR/language-basics/standard-namespace.md) · [ru-RU](../../ru-RU/language-basics/standard-namespace.md) · [zh-CN](../../zh-CN/language-basics/standard-namespace.md) · [zh-TW](standard-namespace.md)

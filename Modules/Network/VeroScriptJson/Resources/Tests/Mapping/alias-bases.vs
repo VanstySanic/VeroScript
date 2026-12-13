@@ -26,7 +26,7 @@ int main()
 {
 	LocalAlias::Derived local=LocalAlias::Derived();
 	local.inherited=17;
-	VS::Json::value data=VS::Json::converter<LocalAlias::Derived>::write(ref local);
+	VS::Json::value data=VS::Json::converter<LocalAlias::Derived>::write(&local);
 	assert(data.get("inherited").as_int64()==17 && data.get("own").as_int64()==5);
 	LocalAlias::Derived local_copy=VS::Json::converter<LocalAlias::Derived>::read(data);
 	assert(local_copy.inherited==17 && local_copy.own==5);
@@ -35,7 +35,7 @@ int main()
 
 	ImportedDerived imported=ImportedDerived();
 	imported.inherited="base";
-	data=VS::Json::converter<ImportedDerived>::write(ref imported);
+	data=VS::Json::converter<ImportedDerived>::write(&imported);
 	assert(data.get("inherited").as_string()=="base" && data.get("count").as_int64()==7);
 	ImportedDerived imported_copy=VS::Json::converter<ImportedDerived>::read(data);
 	assert(imported_copy.inherited=="base" && imported_copy.count==7 && imported_copy.own==9);
@@ -44,7 +44,7 @@ int main()
 
 	OverloadedBase::One one=OverloadedBase::One();
 	one.exact=23;
-	data=VS::Json::converter<OverloadedBase::One>::write(ref one);
+	data=VS::Json::converter<OverloadedBase::One>::write(&one);
 	assert(data.get("exact").as_int64()==23 && !data.contains("first") && !data.contains("second"));
 	OverloadedBase::One one_copy=VS::Json::converter<OverloadedBase::One>::read(data);
 	assert(one_copy.exact==23);
@@ -54,7 +54,7 @@ int main()
 	OverloadedBase::Two two=OverloadedBase::Two();
 	two.first=31;
 	two.second="two";
-	data=VS::Json::converter<OverloadedBase::Two>::write(ref two);
+	data=VS::Json::converter<OverloadedBase::Two>::write(&two);
 	assert(data.get("first").as_int64()==31 && data.get("second").as_string()=="two" && !data.contains("exact"));
 	OverloadedBase::Two two_copy=VS::Json::converter<OverloadedBase::Two>::read(data);
 	assert(two_copy.first==31 && two_copy.second=="two");

@@ -1,0 +1,19 @@
+{
+  "Associations.Title": "Associazioni di file",
+  "Associations.Subtitle": "Impostazioni facoltative per l'utente Windows corrente.",
+  "Associations.Source": "Registra .vs per l'esecuzione con questo Runtime (con icona file)",
+  "Associations.Application": "Registra .vsapp per l'esecuzione con questo Runtime (con icona file)",
+  "Associations.PackageIcon": "Registra l'icona .vspkg se nessuna icona è già registrata",
+  "Associations.ChooseDefaults": "Scegli le app predefinite nelle Impostazioni di Windows dopo l'installazione",
+  "Associations.Description": "L'apertura di .vs o .vsapp esegue il file. L'opzione .vspkg aggiunge solo un'icona. Le impostazioni predefinite esistenti restano sotto il tuo controllo; Windows potrebbe usare l'icona dell'app selezionata.",
+  "Associations.OpenDefaults": "Apri impostazioni app predefinite",
+  "Associations.Review": "Gestori di esecuzione: {0}. Icona pacchetto: {1}. Le opzioni disabilitate rimuovono solo le impostazioni appartenenti a questa installazione.",
+  "Associations.DefaultReview": "Scegli le app predefinite per .vs e .vsapp nelle Impostazioni di Windows dopo l'installazione.",
+  "Associations.Remove": "Rimuovi solo i gestori e i riferimenti icona appartenenti a questa installazione; preserva le altre app e le modifiche successive dell'utente.",
+  "Associations.None": "disabilitato",
+  "Associations.Enabled": "abilitato",
+  "Associations.Preserved": "Alcuni valori di registrazione appartengono a un'altra installazione o sono stati modificati. Sono stati preservati.",
+  "Associations.DefaultRequested": "Sono state richieste le impostazioni delle app predefinite. Seleziona questo Runtime per .vs e/o .vsapp in Windows per confermare la scelta.",
+  "Associations.DefaultFailed": "Installazione riuscita, ma impossibile aprire le Impostazioni di Windows. Usa Impostazioni > App > App predefinite oppure prova il pulsante qui sotto.",
+  "Associations.DefaultUnavailable": "Installazione riuscita. Impossibile registrare un gestore di esecuzione completo senza sostituire modifiche esistenti; le impostazioni delle app predefinite non sono state aperte."
+}

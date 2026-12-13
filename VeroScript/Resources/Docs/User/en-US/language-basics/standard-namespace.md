@@ -4,7 +4,7 @@ VeroScript provides a language-reserved `std` namespace for built-in containers,
 
 ## Resolution rules
 
-Both `std::name` and `std.name` are accepted. Public code should use `std::name`. The compiler resolves these names to the existing language or standard-library declarations, so the aliases do not create a second container ABI or add runtime dispatch. Formatting functions are public compiler-provided entry points; other source standard-library functions still follow ordinary import rules.
+Use `std::name` or root-qualified `::std::name` (`std.name` is a compile-time error). Explicit `std::` and `::std::` resolve directly to the standard language or standard-library declaration and are isolated from user types or functions with the same short name: for example, declaring a user `class pair<K, V>` or `class handle<T>` does not hijack `std::pair<K, V>`, `std::handle<T>`, or `std::shared<T>`. When no user declaration shadows the short name, unqualified `pair<K, V>` and `std::pair<K, V>` refer to the same standard type. The aliases do not create a second container ABI or add runtime dispatch. Formatting functions are public compiler-provided entry points; other source standard-library functions still follow ordinary import rules.
 
 ```VeroScript
 import "math.vs";
@@ -42,6 +42,7 @@ The following table lists the public type aliases. The right-hand side is the ex
 | `type`, `field_info`, `method_info` | Reflection information types |
 | `module_info`, `function_info`, `global_info` | Module, function, and global information types |
 | `enum_member_info` | Enum-member information type |
+| `Equatable<T>`, `Hashable<K>` | Standard concepts for `==` comparability and container-key eligibility |
 
 The aliases change only source spelling. Generic arguments are still checked using the original type rules, so `std::map<string, int>` remains a two-parameter map.
 
@@ -66,6 +67,7 @@ These names refer to built-ins or functions supplied directly by the runtime:
 | Output and formatting | `print`, `eprint`, `printf`, `format`, `formatf`, `assert`, `std::console::{write, error, flush, clear, is_interactive}` |
 | Length and conversion | `len`, `to_string`, `to_wstring`, `to_int`, `to_unsigned`, `to_int64`, `to_uint64`, `to_double`, `to_float` |
 | Numeric | `abs`, `min`, `max` |
+| Container key protocol | `std::hash(k)`, `std::key_equal(a, b)` |
 | Runtime utilities | `range`, `exit` |
 
 Time, console, thread, and environment functions use responsibility-based
@@ -106,15 +108,15 @@ For example, `std::sqrt` is available in the preceding sample because it imports
 A visible free function can be called with its first argument as the receiver:
 
 ```VeroScript
-int grow(ref Counter self, int amount)
+int grow(Counter& self, int amount)
 {
 	/* ... */
 }
 
-counter.grow(2); // grow(ref counter, 2)
+counter.grow(2); // grow(counter, 2)
 ```
 
-Real script, virtual, host, and built-in members always win. Only when no real member matches does the compiler try the equivalent free-function call. Generic inference, overload resolution, imports, package visibility, defaults, conversions, and `ref`/`const ref` rules are shared with ordinary calls. A reference receiver binds implicitly; if both forms exist, a compatible reference-receiver overload is preferred over copying the receiver. This lowering is compile-time only.
+Real script, virtual, host, and built-in members always win. Only when no real member matches does the compiler try the equivalent free-function call. Generic inference, overload resolution, imports, package visibility, defaults, conversions, and `T&`/`const T&` rules are shared with ordinary calls. A reference receiver binds implicitly; if both forms exist, a compatible reference-receiver overload is preferred over copying the receiver. This lowering is compile-time only.
 
 `concurrent.vs` uses this mechanism for channels:
 
@@ -141,4 +143,4 @@ The complete alias table is maintained by the runtime standard-library registry.
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](standard-namespace.md) · [fr-FR](../../fr-FR/language-basics/standard-namespace.md) · [ja-JP](../../ja-JP/language-basics/standard-namespace.md) · [ko-KR](../../ko-KR/language-basics/standard-namespace.md) · [zh-CN](../../zh-CN/language-basics/standard-namespace.md) · [zh-TW](../../zh-TW/language-basics/standard-namespace.md)
+Language: [en-US](standard-namespace.md) · [de-DE](../../de-DE/language-basics/standard-namespace.md) · [es-ES](../../es-ES/language-basics/standard-namespace.md) · [fr-FR](../../fr-FR/language-basics/standard-namespace.md) · [it-IT](../../it-IT/language-basics/standard-namespace.md) · [ja-JP](../../ja-JP/language-basics/standard-namespace.md) · [ko-KR](../../ko-KR/language-basics/standard-namespace.md) · [pt-BR](../../pt-BR/language-basics/standard-namespace.md) · [ru-RU](../../ru-RU/language-basics/standard-namespace.md) · [zh-CN](../../zh-CN/language-basics/standard-namespace.md) · [zh-TW](../../zh-TW/language-basics/standard-namespace.md)

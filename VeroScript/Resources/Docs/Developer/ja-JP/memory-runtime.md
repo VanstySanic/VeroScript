@@ -24,11 +24,11 @@ VM と Mixed に対応します。AsmJit はアドレス依存とコアメモリ
 
 停止中デバッグはコア情報を表示します。DAP variablesReference はプロトコル ID のままで任意 readMemory/writeMemory は有効化しません。Android JNI と iOS Runner はコアを共有し、既定でアドレス権限を無効にします。C#/Python Session を直接使う場合、ホストが予算と権限を明示的に設定します。Wasm は bigint で ID、長さ、制限を保ち、インスタンス所属を確認し、ヒープ成長後にビューを作り直します。ホスト領域予算とスクリプト Session 予算は別で、既定は一領域 16 MiB、保持合計 32 MiB です。
 
-六つの Core 言語に同じキーと安定 ID の `memory.json` を維持します。所有・外部領域、ID、失効、予算、Busy、callback 所有権、別スレッド解放、Session 終了、reload、snapshot、worker 制限、AOT 拒否を確認します。Core/Cpp/Interop のメモリテスト、各 binding の契約、ロケール配布と文書検証を実行します。Web は heap 拡張と対話入力中の排他を検証し、モバイル実機検証は別途行います。
+登録済みのすべての Core 言語ディレクトリに同じキーと安定 ID の `memory.json` を維持します。所有・外部領域、ID、失効、予算、Busy、callback 所有権、別スレッド解放、Session 終了、reload、snapshot、worker 制限、AOT 拒否を確認します。Core/Cpp/Interop のメモリテスト、各 binding の契約、ロケール配布と文書検証を実行します。Web は heap 拡張と対話入力中の排他を検証し、モバイル実機検証は別途行います。
 
 
 <!-- docs-navigation -->
 
 ---
 
-[VeroScript](index.md) · [en-US](../en-US/memory-runtime.md) · [fr-FR](../fr-FR/memory-runtime.md) · [ja-JP](memory-runtime.md) · [ko-KR](../ko-KR/memory-runtime.md) · [zh-CN](../zh-CN/memory-runtime.md) · [zh-TW](../zh-TW/memory-runtime.md)
+[VeroScript](index.md) · [en-US](../en-US/memory-runtime.md) · [de-DE](../de-DE/memory-runtime.md) · [es-ES](../es-ES/memory-runtime.md) · [fr-FR](../fr-FR/memory-runtime.md) · [it-IT](../it-IT/memory-runtime.md) · [ja-JP](memory-runtime.md) · [ko-KR](../ko-KR/memory-runtime.md) · [pt-BR](../pt-BR/memory-runtime.md) · [ru-RU](../ru-RU/memory-runtime.md) · [zh-CN](../zh-CN/memory-runtime.md) · [zh-TW](../zh-TW/memory-runtime.md)

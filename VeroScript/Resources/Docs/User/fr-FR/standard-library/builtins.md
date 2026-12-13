@@ -173,4 +173,4 @@ Les noms commençant par `__` (par exemple, `__read_file` et `__format`) sont r�
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/standard-library/builtins.md) · [fr-FR](builtins.md) · [ja-JP](../../ja-JP/standard-library/builtins.md) · [ko-KR](../../ko-KR/standard-library/builtins.md) · [zh-CN](../../zh-CN/standard-library/builtins.md) · [zh-TW](../../zh-TW/standard-library/builtins.md)
+Langue: [en-US](../../en-US/standard-library/builtins.md) · [de-DE](../../de-DE/standard-library/builtins.md) · [es-ES](../../es-ES/standard-library/builtins.md) · [fr-FR](builtins.md) · [it-IT](../../it-IT/standard-library/builtins.md) · [ja-JP](../../ja-JP/standard-library/builtins.md) · [ko-KR](../../ko-KR/standard-library/builtins.md) · [pt-BR](../../pt-BR/standard-library/builtins.md) · [ru-RU](../../ru-RU/standard-library/builtins.md) · [zh-CN](../../zh-CN/standard-library/builtins.md) · [zh-TW](../../zh-TW/standard-library/builtins.md)

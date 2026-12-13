@@ -2,7 +2,7 @@
 
 <a id="graphics-service-contract"></a>
 
-Graphics 通过 VS::Graphics 提供设备、纹理、采样器、索引几何与 Renderer2D，公共原生契约不包含 SDL/Core 类型。模块与原生服务契约统一使用版本 0.6.1；更新时统一重建宿主和提供者。
+Graphics 通过 VS::Graphics 提供设备、纹理、采样器、索引几何与 Renderer2D，公共原生契约不包含 SDL/Core 类型。模块与原生服务契约统一使用版本 0.7.1；更新时统一重建宿主和提供者。
 
 脚本中的资源、能力、尺寸查询以及已完成请求的结果读取（`GetDevice`、`GetPixels`）标记为 const 方法，可从只读的按值捕获调用。绘制、更新、请求轮询或取消、关闭资源仍需要可写接收对象。`GetError` 也会轮询请求；这些主动操作应使用 `mutable` 或可写引用捕获。
 
@@ -39,7 +39,7 @@ SDL 窗口表面要求 SDR_LINEAR 合成，使混合与清屏保持线性色彩�
 ## 使用已安装的原生 SDK
 
 ```cmake
-find_package(VeroScriptGraphics 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptGraphics 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Graphics)
 ```
 
@@ -77,4 +77,4 @@ CreateDeviceAsync/RecoverDeviceAsync 返回 DeviceRequest；Device.ReadTextureAs
 
 [VeroScript](../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](index.md) · [zh-TW](../zh-TW/index.md)

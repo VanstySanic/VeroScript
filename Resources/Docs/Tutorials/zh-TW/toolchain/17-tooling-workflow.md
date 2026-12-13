@@ -185,4 +185,4 @@ LSP 工作階段應以 `shutdown` 後接 `exit` 結束。
 
 [教學](../index.md)
 
-語言: [en-US](../../en-US/toolchain/17-tooling-workflow.md) · [fr-FR](../../fr-FR/toolchain/17-tooling-workflow.md) · [ja-JP](../../ja-JP/toolchain/17-tooling-workflow.md) · [ko-KR](../../ko-KR/toolchain/17-tooling-workflow.md) · [zh-CN](../../zh-CN/toolchain/17-tooling-workflow.md) · [zh-TW](17-tooling-workflow.md)
+語言: [en-US](../../en-US/toolchain/17-tooling-workflow.md) · [de-DE](../../de-DE/toolchain/17-tooling-workflow.md) · [es-ES](../../es-ES/toolchain/17-tooling-workflow.md) · [fr-FR](../../fr-FR/toolchain/17-tooling-workflow.md) · [it-IT](../../it-IT/toolchain/17-tooling-workflow.md) · [ja-JP](../../ja-JP/toolchain/17-tooling-workflow.md) · [ko-KR](../../ko-KR/toolchain/17-tooling-workflow.md) · [pt-BR](../../pt-BR/toolchain/17-tooling-workflow.md) · [ru-RU](../../ru-RU/toolchain/17-tooling-workflow.md) · [zh-CN](../../zh-CN/toolchain/17-tooling-workflow.md) · [zh-TW](17-tooling-workflow.md)

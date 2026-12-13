@@ -976,6 +976,11 @@
 				std::string HandlePayload;
 				if (Source != "nullptr" && IsBuiltinHandleType(Target, HandlePayload))
 				{
+					std::string SourceHandlePayload;
+					if (IsBuiltinHandleType(Source, SourceHandlePayload))
+					{
+						return Expression;
+					}
 					return "new " + MapType(Target) + "(" + ConvertForTarget(Expression, Source, HandlePayload) + ")";
 				}
 				if (const auto Enum = EnumUnderlyingTypes.find(CanonicalSymbol(Target));
@@ -2193,12 +2198,9 @@
 				{
 					return EmitExpr(Argument, ExpectedType);
 				}
-				if (Argument.Kind != EExprKind::Ref)
-				{
-					Fail("reference parameter requires an explicit ref argument", Location);
-					return "default!";
-				}
-				const FExpr& Operand = *static_cast<const FRefExpr&>(Argument).Operand;
+				const FExpr& Operand = Argument.Kind == EExprKind::Ref
+				    ? *static_cast<const FRefExpr&>(Argument).Operand
+				    : Argument;
 				if (Parameter->bIsConst)
 				{
 					return EmitExpr(Operand, ExpectedType);
@@ -2456,7 +2458,7 @@
 						const auto& Assign = static_cast<const FAssignExpr&>(Expr);
 						const std::string Target = EmitExpr(*Assign.Target);
 						const std::string TargetType = NormalizeType(InferExprType(*Assign.Target));
-						if (Assign.bIsCompound && !Assign.bFromPrefixIncDec && !Assign.bFromPostfixIncDec && (Assign.CompoundOp == EBinaryOp::Add || Assign.CompoundOp == EBinaryOp::Subtract) && Runtime::IsMulticastDelegateTypeName(TargetType))
+						if (Assign.bIsCompound && !Assign.bFromPrefixIncDec && !Assign.bFromPostfixIncDec && (Assign.CompoundOp == EBinaryOp::Add || Assign.CompoundOp == EBinaryOp::Subtract) && (Runtime::IsMulticastDelegateTypeName(TargetType) || ResolveUserTypeSymbol(TargetType) == "multicast_delegate"))
 						{
 							const std::string MethodName = Assign.CompoundOp == EBinaryOp::Add ? "add" : "remove";
 							const std::vector<const FExpr*> Values{Assign.Value.get()};

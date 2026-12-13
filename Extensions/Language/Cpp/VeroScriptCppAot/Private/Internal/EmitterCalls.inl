@@ -2294,10 +2294,11 @@
 					// primary type-call: Callee holds the *full* "Base<Args>" text and
 					// Call.TypeArgs stays empty (unlike generic *function* calls).
 					std::string HandleInnerCheck;
-					std::vector<std::string> ScratchArgs;
-					const bool bBareHandle = Call.Callee == "handle" && !HasNonGenericHandleType() && OpenGenericTypes.find("handle") == OpenGenericTypes.end();
+					const bool bBareHandle = (Call.Callee == "handle" && !HasNonGenericHandleType() && OpenGenericTypes.find("handle") == OpenGenericTypes.end())
+						|| Call.Callee == "std.handle" || Call.Callee == "std::handle"
+						|| Call.Callee == "std.shared" || Call.Callee == "std::shared";
 					const bool bGenericHandle = TryParseHandleType(Call.Callee, HandleInnerCheck);
-					const bool bEventCtor = IsMulticastEventTypeName(Call.Callee) || TryParseTypeApplication(Call.Callee, "delegate", ScratchArgs);
+					const bool bEventCtor = IsEventTypeName(Call.Callee);
 					if (bBareHandle || bGenericHandle || bEventCtor)
 					{
 						std::string TypeApp = Call.Callee;
@@ -2331,7 +2332,11 @@
 						}
 						Out << "std::make_shared<" << Inner << ">(";
 						std::string PayloadType;
-						if (OpenGenericTypes.find("handle") == OpenGenericTypes.end() && TryParseHandleType(TypeApp, PayloadType) && EffectiveArguments.size() == 1)
+						const bool bExplicitStdHandle = TypeApp.compare(0, 11, "std.handle<") == 0
+							|| TypeApp.compare(0, 12, "std::handle<") == 0
+							|| TypeApp.compare(0, 11, "std.shared<") == 0
+							|| TypeApp.compare(0, 12, "std::shared<") == 0;
+						if ((bExplicitStdHandle || OpenGenericTypes.find("handle") == OpenGenericTypes.end()) && TryParseHandleType(TypeApp, PayloadType) && EffectiveArguments.size() == 1)
 						{
 							EmitCoercedValue(PayloadType, *EffectiveArguments[0]);
 						}

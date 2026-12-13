@@ -217,8 +217,8 @@ namespace VeroScript::Gui
 		}
 		if (Runtime::IsReferenceTypeName(Name))
 		{
-			return std::string(Runtime::IsConstReferenceTypeName(Name) ? "const ref " : "ref ") +
-				   GuiSourceType(std::string(Runtime::StripReferenceTypeName(Name)));
+			return GuiSourceType(std::string(Runtime::StripReferenceTypeName(Name))) +
+				   (Runtime::IsConstReferenceTypeName(Name) ? " const&" : "&");
 		}
 		std::vector<std::string> Parameters;
 		std::string ReturnType;

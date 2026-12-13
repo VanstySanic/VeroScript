@@ -20,7 +20,7 @@ Schema는 Draft 2020-12, 정확한 수치 제약, 동적 참조, unevaluated 조
 
 컴파일/검증은 작업, 취소, 노드, 텍스트와 깊이를 검사합니다. URI는 64 KiB, 정규식 패턴은 4096바이트, 정규식 실행 1회의 유지 할당은 16 MiB입니다. 스택/단계 보호도 Limit를 반환합니다. 보고서는 중첩 오류를 포함해 1–16384항목이며 잘림은 성공이 아닙니다. schema_report의 valid/truncated/size/issue 및 JSON details를 확인합니다.
 
-추가 검사 함수는 try_compile_schema, try_validate_schema, try_compile_schema_with_options(value,options,resources,ref schema,ref error), try_validate_schema_with_limits(schema,value,max_issues,limits,ref report,ref error), try_compile_pointer_with_limits, pointer.try_resolve[_with_limits], document.try_get입니다. 루트가 없으면 출력을 보존하고 false를 반환합니다. 컴파일된 Pointer도 사용 시 현재 token/depth/work 제한을 다시 검사합니다.
+추가 검사 함수는 try_compile_schema, try_validate_schema, try_compile_schema_with_options(value,options,resources,schema,error), try_validate_schema_with_limits(schema,value,max_issues,limits,report,error), try_compile_pointer_with_limits, pointer.try_resolve[_with_limits], document.try_get입니다. 루트가 없으면 출력을 보존하고 false를 반환합니다. 컴파일된 Pointer도 사용 시 현재 token/depth/work 제한을 다시 검사합니다.
 
 - [C++ 형식 매핑](native-mapping.md)
 - [스크립트 객체 매핑](script-mapping.md)
@@ -37,7 +37,7 @@ print(report.issue(0).get("keyword").as_string());
 ```
 
 ```cmake
-find_package(VeroScriptJson 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptJson 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Json)
 ```
 
@@ -49,4 +49,4 @@ target_link_libraries(app PRIVATE VeroScript::Json)
 
 [JSON](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-[en-US](../../en-US/Reference/README.md) · [fr-FR](../../fr-FR/Reference/README.md) · [ja-JP](../../ja-JP/Reference/README.md) · [ko-KR](README.md) · [zh-CN](../../zh-CN/Reference/README.md) · [zh-TW](../../zh-TW/Reference/README.md)
+[en-US](../../en-US/Reference/README.md) · [de-DE](../../de-DE/Reference/README.md) · [es-ES](../../es-ES/Reference/README.md) · [fr-FR](../../fr-FR/Reference/README.md) · [it-IT](../../it-IT/Reference/README.md) · [ja-JP](../../ja-JP/Reference/README.md) · [ko-KR](README.md) · [pt-BR](../../pt-BR/Reference/README.md) · [ru-RU](../../ru-RU/Reference/README.md) · [zh-CN](../../zh-CN/Reference/README.md) · [zh-TW](../../zh-TW/Reference/README.md)

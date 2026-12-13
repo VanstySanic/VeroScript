@@ -10,7 +10,7 @@ VeroScript 的问题通常分为编译诊断和运行时错误。编译诊断必
 veroscript --check script.vs
 ```
 
-检查模式不会调用 `main`，适合编辑器保存检查、CI 验证和包构建前检查。诊断通常包含文件、行列位置和错误说明；同一根因可能产生多个关联诊断，应先修复最早的错误。
+检查模式不会调用 `main`，适合编辑器保存检查、CI 验证和包构建前检查。诊断包含文件、行列位置，并输出清晰的源码名称（保留重载签名、作用域、泛型参数以及引用/`const` 层级，不暴露内部链接标记），同时精确定位非法的 `.` / `::` 访问分隔符；同一根因可能产生多个关联诊断，应先修复最早的错误。
 
 ## 运行时错误
 
@@ -55,4 +55,4 @@ veroscript --lang zh-CN --check script.vs
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/language-reference/diagnostics.md) · [fr-FR](../../fr-FR/language-reference/diagnostics.md) · [ja-JP](../../ja-JP/language-reference/diagnostics.md) · [ko-KR](../../ko-KR/language-reference/diagnostics.md) · [zh-CN](diagnostics.md) · [zh-TW](../../zh-TW/language-reference/diagnostics.md)
+语言: [en-US](../../en-US/language-reference/diagnostics.md) · [de-DE](../../de-DE/language-reference/diagnostics.md) · [es-ES](../../es-ES/language-reference/diagnostics.md) · [fr-FR](../../fr-FR/language-reference/diagnostics.md) · [it-IT](../../it-IT/language-reference/diagnostics.md) · [ja-JP](../../ja-JP/language-reference/diagnostics.md) · [ko-KR](../../ko-KR/language-reference/diagnostics.md) · [pt-BR](../../pt-BR/language-reference/diagnostics.md) · [ru-RU](../../ru-RU/language-reference/diagnostics.md) · [zh-CN](diagnostics.md) · [zh-TW](../../zh-TW/language-reference/diagnostics.md)

@@ -20,7 +20,7 @@ Schema suit Draft 2020-12 : nombres exacts, références dynamiques, combinaison
 
 Compilation/validation bornent travail, annulation, nœuds, texte et profondeur. URI : 64 Kio ; motif regex : 4096 octets ; allocations retenues d’une exécution regex : 16 Mio. Les protections de pile/étapes peuvent aussi produire Limit. Les rapports comprennent 1–16384 erreurs, enfants inclus ; tronquer ne signifie jamais réussir. schema_report : valid/truncated/size/issue, avec details JSON.
 
-Autres entrées : try_compile_schema, try_validate_schema, try_compile_schema_with_options(value,options,resources,ref schema,ref error), try_validate_schema_with_limits(schema,value,max_issues,limits,ref report,ref error), try_compile_pointer_with_limits, pointer.try_resolve[_with_limits], document.try_get. Une racine absente conserve la sortie et rend false. Les pointeurs compilés revérifient les limites de jetons/profondeur/travail à chaque utilisation.
+Autres entrées : try_compile_schema, try_validate_schema, try_compile_schema_with_options(value,options,resources,schema,error), try_validate_schema_with_limits(schema,value,max_issues,limits,report,error), try_compile_pointer_with_limits, pointer.try_resolve[_with_limits], document.try_get. Une racine absente conserve la sortie et rend false. Les pointeurs compilés revérifient les limites de jetons/profondeur/travail à chaque utilisation.
 
 - [Conversion C++](native-mapping.md)
 - [Conversion des objets de script](script-mapping.md)
@@ -37,7 +37,7 @@ print(report.issue(0).get("keyword").as_string());
 ```
 
 ```cmake
-find_package(VeroScriptJson 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptJson 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Json)
 ```
 
@@ -49,4 +49,4 @@ target_link_libraries(app PRIVATE VeroScript::Json)
 
 [JSON](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-[en-US](../../en-US/Reference/README.md) · [fr-FR](README.md) · [ja-JP](../../ja-JP/Reference/README.md) · [ko-KR](../../ko-KR/Reference/README.md) · [zh-CN](../../zh-CN/Reference/README.md) · [zh-TW](../../zh-TW/Reference/README.md)
+[en-US](../../en-US/Reference/README.md) · [de-DE](../../de-DE/Reference/README.md) · [es-ES](../../es-ES/Reference/README.md) · [fr-FR](README.md) · [it-IT](../../it-IT/Reference/README.md) · [ja-JP](../../ja-JP/Reference/README.md) · [ko-KR](../../ko-KR/Reference/README.md) · [pt-BR](../../pt-BR/Reference/README.md) · [ru-RU](../../ru-RU/Reference/README.md) · [zh-CN](../../zh-CN/Reference/README.md) · [zh-TW](../../zh-TW/Reference/README.md)

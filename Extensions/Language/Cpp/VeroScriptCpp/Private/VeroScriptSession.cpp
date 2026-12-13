@@ -3688,6 +3688,15 @@ namespace VeroScript
 							EnqueueValue(Entry);
 						}
 					}
+					if (Handle->StructEntries)
+					{
+						for (const auto& Entry : Handle->StructEntries->Order)
+						{
+							if (!Entry) continue;
+							if (Entry->Key) EnqueueHandle(Entry->Key);
+							if (Entry->ValueCell) EnqueueValue(Entry->ValueCell->Value);
+						}
+					}
 					for (const FHostObjectHandle& Key : Handle->HostKeyOrder)
 					{
 						EnqueueHandle(Key);
@@ -3722,6 +3731,18 @@ namespace VeroScript
 							EnqueueValue(Entry);
 						}
 					}
+					if ((*Handle)->StructEntries)
+					{
+						for (const auto& Bucket : (*Handle)->StructEntries->Buckets)
+						{
+							for (const auto& Entry : Bucket.second)
+							{
+								if (!Entry) continue;
+								if (Entry->Key) EnqueueHandle(Entry->Key);
+								if (Entry->ValueCell) EnqueueValue(Entry->ValueCell->Value);
+							}
+						}
+					}
 					for (const auto& Entry : (*Handle)->HostEntries)
 					{
 						EnqueueHandle(Entry.first);
@@ -3748,6 +3769,16 @@ namespace VeroScript
 						for (const auto& Key : *(*Handle)->ObjectElements)
 						{
 							EnqueueHandle(Key);
+						}
+					}
+					if ((*Handle)->StructElements)
+					{
+						for (const auto& Bucket : (*Handle)->StructElements->Buckets)
+						{
+							for (const auto& Key : Bucket.second)
+							{
+								if (Key) EnqueueHandle(Key);
+							}
 						}
 					}
 					return;

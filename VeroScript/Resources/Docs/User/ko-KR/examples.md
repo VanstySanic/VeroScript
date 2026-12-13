@@ -139,4 +139,4 @@ C# 모바일 가이드는 MAUI 예제를, Python 모바일 가이드는 임베�
 
 [사용자 문서](index.md) · [VeroScript](../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../en-US/examples.md) · [fr-FR](../fr-FR/examples.md) · [ja-JP](../ja-JP/examples.md) · [ko-KR](examples.md) · [zh-CN](../zh-CN/examples.md) · [zh-TW](../zh-TW/examples.md)
+언어: [en-US](../en-US/examples.md) · [de-DE](../de-DE/examples.md) · [es-ES](../es-ES/examples.md) · [fr-FR](../fr-FR/examples.md) · [it-IT](../it-IT/examples.md) · [ja-JP](../ja-JP/examples.md) · [ko-KR](examples.md) · [pt-BR](../pt-BR/examples.md) · [ru-RU](../ru-RU/examples.md) · [zh-CN](../zh-CN/examples.md) · [zh-TW](../zh-TW/examples.md)

@@ -6,15 +6,15 @@ Source-tree developer reference. Use the localized User guides below for consume
 
 <!-- locale-navigation -->
 
-> **Integrated overview / 综合总览:** [English](Overview/en-US/index.md) · [Français](Overview/fr-FR/index.md) · [日本語](Overview/ja-JP/index.md) · [한국어](Overview/ko-KR/index.md) · [简体中文](Overview/zh-CN/index.md) · [繁體中文](Overview/zh-TW/index.md)
+> **Integrated overview / 综合总览:** [English](Overview/en-US/index.md) · [Deutsch](Overview/de-DE/index.md) · [Español](Overview/es-ES/index.md) · [Français](Overview/fr-FR/index.md) · [Italiano](Overview/it-IT/index.md) · [日本語](Overview/ja-JP/index.md) · [한국어](Overview/ko-KR/index.md) · [Português](Overview/pt-BR/index.md) · [Русский](Overview/ru-RU/index.md) · [简体中文](Overview/zh-CN/index.md) · [繁體中文](Overview/zh-TW/index.md)
 
 <!-- locale-navigation -->
 
-> **User documentation:** [English](User/en-US/index.md) · [Français](User/fr-FR/index.md) · [日本語](User/ja-JP/index.md) · [한국어](User/ko-KR/index.md) · [简体中文](User/zh-CN/index.md) · [繁體中文](User/zh-TW/index.md)
+> **User documentation:** [English](User/en-US/index.md) · [Deutsch](User/de-DE/index.md) · [Español](User/es-ES/index.md) · [Français](User/fr-FR/index.md) · [Italiano](User/it-IT/index.md) · [日本語](User/ja-JP/index.md) · [한국어](User/ko-KR/index.md) · [Português](User/pt-BR/index.md) · [Русский](User/ru-RU/index.md) · [简体中文](User/zh-CN/index.md) · [繁體中文](User/zh-TW/index.md)
 
 <!-- locale-navigation -->
 
-> **Developer documentation:** [English](Developer/en-US/index.md) · [Français](Developer/fr-FR/index.md) · [日本語](Developer/ja-JP/index.md) · [한국어](Developer/ko-KR/index.md) · [简体中文](Developer/zh-CN/index.md) · [繁體中文](Developer/zh-TW/index.md)
+> **Developer documentation:** [English](Developer/en-US/index.md) · [Deutsch](Developer/de-DE/index.md) · [Español](Developer/es-ES/index.md) · [Français](Developer/fr-FR/index.md) · [Italiano](Developer/it-IT/index.md) · [日本語](Developer/ja-JP/index.md) · [한국어](Developer/ko-KR/index.md) · [Português](Developer/pt-BR/index.md) · [Русский](Developer/ru-RU/index.md) · [简体中文](Developer/zh-CN/index.md) · [繁體中文](Developer/zh-TW/index.md)
 
 This repository contains the VeroScript language implementation, its native
 embedding surfaces, developer tools, desktop applications, and shared runtime

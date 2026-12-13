@@ -1,0 +1,7 @@
+{
+  "Ready": "Bereit zur Installation.",
+  "UpdateReady": "Eine bestehende Installation wurde gefunden. Bereit zur Aktualisierung unter Beibehaltung von Benutzerdateien.",
+  "Loading": "Installationspaket wird geprüft…",
+  "Copying": "{0} wird installiert ({1}/{2})…",
+  "Committing": "Installation wird abgeschlossen…"
+}

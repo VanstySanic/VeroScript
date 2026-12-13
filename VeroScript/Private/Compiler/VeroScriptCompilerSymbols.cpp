@@ -389,69 +389,7 @@ namespace VeroScript
 		return false;
 	}
 
-	bool VeroScriptCompiler::IsAllowedMapOrSetKeyTypeForCompile(
-	    const std::string_view TypeName) const
-	{
-		if (TypeName == "variant") return false;
-		if (Runtime::IsAllowedMapOrSetKeyType(TypeName))
-		{
-			return true;
-		}
-		if (IsScopedEnumTypeName(TypeName))
-		{
-			return true;
-		}
-		const std::string KeyType(TypeName);
-		if (IsClassOrStructType(KeyType) && !IsStructType(KeyType))
-		{
-			return true;
-		}
-		if (!ActiveBindings)
-		{
-			return false;
-		}
-		const FHostTypeDesc* const HostType = ActiveBindings->FindType(TypeName);
-		return HostType && (HostType->Kind == EHostTypeKind::Class || (HostType->Kind == EHostTypeKind::Struct && HostType->CloneCallback && HostType->EqualsCallback && HostType->HashCallback));
-	}
-
-	bool VeroScriptCompiler::ParseMapTypeForCompile(
-	    const std::string_view TypeName,
-	    std::string& OutKeyType,
-	    std::string& OutValueType) const
-	{
-		if (!Runtime::SplitMapType(TypeName, OutKeyType, OutValueType) || !IsAllowedMapOrSetKeyTypeForCompile(OutKeyType))
-		{
-			return false;
-		}
-		if (Runtime::IsMultiMapTypeName(TypeName))
-		{
-			OutValueType = "array<" + OutValueType + ">";
-		}
-		return true;
-	}
-
-	bool VeroScriptCompiler::ParseSetElementTypeForCompile(
-	    const std::string_view TypeName,
-	    std::string& OutElementType) const
-	{
-		return Runtime::SplitSetElementType(TypeName, OutElementType) && IsAllowedMapOrSetKeyTypeForCompile(OutElementType);
-	}
-
-	bool VeroScriptCompiler::ParseOrderedMapTypeForCompile(
-	    const std::string_view TypeName,
-	    std::string& OutKeyType,
-	    std::string& OutValueType) const
-	{
-		if (!Runtime::SplitOrderedMapType(TypeName, OutKeyType, OutValueType) || !IsAllowedMapOrSetKeyTypeForCompile(OutKeyType))
-		{
-			return false;
-		}
-		if (Runtime::IsOrderedMultiMapTypeName(TypeName))
-		{
-			OutValueType = "array<" + OutValueType + ">";
-		}
-		return true;
-	}
+	// Container key eligibility and parsing live in VeroScriptCompilerKeys.cpp.
 
 	bool VeroScriptCompiler::NeedsPassByValueCopy(const std::string& TypeName) const
 	{
@@ -814,8 +752,49 @@ namespace VeroScript
 		}
 		if (!Alias)
 		{
-			// Recursively expand any nested user type aliases inside container or generic type arguments
-			// (e.g., `List<List<int>>` or `array<IntPair<string>>`).
+			// Recursively expand any nested user type aliases inside built-in container
+			// or user generic type arguments (e.g., `map<Index,int>`, `List<List<int>>`,
+			// `array<IntPair<string>>`).
+			if (Runtime::IsMapTypeName(LookupName) || Runtime::IsOrderedMapTypeName(LookupName))
+			{
+				std::string KeyArg;
+				std::string ValArg;
+				const bool bOrdered = Runtime::IsOrderedMapTypeName(LookupName);
+				const bool bSplit = bOrdered
+				    ? Runtime::SplitOrderedMapType(LookupName, KeyArg, ValArg)
+				    : Runtime::SplitMapType(LookupName, KeyArg, ValArg);
+				if (bSplit)
+				{
+					const std::string ExpKey = ExpandUserTypeAlias(KeyArg, ReferenceModulePath, Depth + 1);
+					const std::string ExpVal = ExpandUserTypeAlias(ValArg, ReferenceModulePath, Depth + 1);
+					if (ExpKey != KeyArg || ExpVal != ValArg)
+					{
+						const std::string Prefix = bOrdered
+						    ? (Runtime::IsOrderedMultiMapTypeName(LookupName) ? "ordered_multimap<" : "ordered_map<")
+						    : (Runtime::IsMultiMapTypeName(LookupName) ? "multimap<" : "map<");
+						return (bGlobalQualified ? "::" : "") + Prefix + ExpKey + "," + ExpVal + ">";
+					}
+				}
+				return TypeName;
+			}
+			if (Runtime::IsDynamicArrayTypeName(LookupName) || Runtime::IsSetTypeName(LookupName) ||
+			    Runtime::IsMultiSetTypeName(LookupName) || Runtime::IsOrderedMultiSetTypeName(LookupName) ||
+			    Runtime::IsQueueTypeName(LookupName) || Runtime::IsStackTypeName(LookupName) ||
+			    Runtime::IsDequeTypeName(LookupName) || Runtime::IsChannelTypeName(LookupName))
+			{
+				const std::size_t Open = LookupName.find('<');
+				if (Open != std::string::npos && LookupName.back() == '>')
+				{
+					const std::string Prefix = LookupName.substr(0, Open + 1);
+					const std::string ElemArg = LookupName.substr(Open + 1, LookupName.size() - Open - 2);
+					const std::string ExpElem = ExpandUserTypeAlias(ElemArg, ReferenceModulePath, Depth + 1);
+					if (ExpElem != ElemArg)
+					{
+						return (bGlobalQualified ? "::" : "") + Prefix + ExpElem + ">";
+					}
+				}
+				return TypeName;
+			}
 			std::string OuterBase;
 			std::vector<std::string> OuterArgs;
 			if (SplitUserGenericTypeApp(LookupName, OuterBase, OuterArgs) && !OuterArgs.empty())
@@ -1758,6 +1737,68 @@ namespace VeroScript
 		QualName += ".";
 		QualName += MemberName;
 		OutQualifiedName = std::move(QualName);
+		return true;
+	}
+
+	bool VeroScriptCompiler::AllScopeSeparators(
+	    const FExpr& Expression,
+	    FSourceLocation* OutFirstDotLocation) const
+	{
+		const FExpr* Cursor = &Expression;
+		while (Cursor && Cursor->Kind == EExprKind::MemberAccess)
+		{
+			const auto& Access = static_cast<const FMemberAccessExpr&>(*Cursor);
+			if (Access.Separator != EMemberAccessSeparator::Scope)
+			{
+				if (OutFirstDotLocation)
+				{
+					*OutFirstDotLocation = Access.SeparatorLocation.Line > 0
+					    ? Access.SeparatorLocation
+					    : Access.Location;
+				}
+				return false;
+			}
+			Cursor = Access.Object.get();
+		}
+		return true;
+	}
+
+	bool VeroScriptCompiler::ValidateScopeAccessSeparator(
+	    const FExpr& ObjectExpr,
+	    const EMemberAccessSeparator Separator,
+	    const FSourceLocation& SeparatorLocation,
+	    const FSourceLocation& FallbackLocation)
+	{
+		FSourceLocation FirstDot;
+		if (!AllScopeSeparators(ObjectExpr, &FirstDot))
+		{
+			ReportError(
+			    "use '::' instead of '.' for namespace, type, enum, static member, or 'Super' access",
+			    FirstDot.Line > 0 ? FirstDot : FallbackLocation);
+			return false;
+		}
+		if (Separator != EMemberAccessSeparator::Scope)
+		{
+			ReportError(
+			    "use '::' instead of '.' for namespace, type, enum, static member, or 'Super' access",
+			    SeparatorLocation.Line > 0 ? SeparatorLocation : FallbackLocation);
+			return false;
+		}
+		return true;
+	}
+
+	bool VeroScriptCompiler::ValidateValueAccessSeparator(
+	    const EMemberAccessSeparator Separator,
+	    const FSourceLocation& SeparatorLocation,
+	    const FSourceLocation& FallbackLocation)
+	{
+		if (Separator != EMemberAccessSeparator::Dot)
+		{
+			ReportError(
+			    "use '.' instead of '::' for value member access",
+			    SeparatorLocation.Line > 0 ? SeparatorLocation : FallbackLocation);
+			return false;
+		}
 		return true;
 	}
 

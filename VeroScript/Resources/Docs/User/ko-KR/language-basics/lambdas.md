@@ -49,7 +49,7 @@ int a = increment(41);
 int b = square(5);
 ```
 
-함수 유형에 참조 매개변수가 있는 경우 호출에서는 명시적인 참조 마커를 사용해야 합니다. 공개 예제에서는 `T&` 및 `&expression`을 선호합니다. `ref T` 및 `ref expression`은 계속 지원되는 철자법입니다.
+함수 유형에 참조 매개변수가 있는 경우 호출 시 참조가 자동으로 바인딩되며, 중의성 해소를 위해 명시적인 `&expression` 표식을 사용할 수도 있습니다.
 
 ```VeroScript
 void add_to(int& value, int amount)
@@ -59,7 +59,7 @@ void add_to(int& value, int amount)
 
 function(int&, int) -> void mutate = add_to;
 int value = 40;
-mutate(&value, 2);
+mutate(value, 2);
 ```
 
 ## 가치 포착
@@ -201,4 +201,4 @@ void capture_example()
 
 [사용자 문서](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../../en-US/language-basics/lambdas.md) · [fr-FR](../../fr-FR/language-basics/lambdas.md) · [ja-JP](../../ja-JP/language-basics/lambdas.md) · [ko-KR](lambdas.md) · [zh-CN](../../zh-CN/language-basics/lambdas.md) · [zh-TW](../../zh-TW/language-basics/lambdas.md)
+언어: [en-US](../../en-US/language-basics/lambdas.md) · [de-DE](../../de-DE/language-basics/lambdas.md) · [es-ES](../../es-ES/language-basics/lambdas.md) · [fr-FR](../../fr-FR/language-basics/lambdas.md) · [it-IT](../../it-IT/language-basics/lambdas.md) · [ja-JP](../../ja-JP/language-basics/lambdas.md) · [ko-KR](lambdas.md) · [pt-BR](../../pt-BR/language-basics/lambdas.md) · [ru-RU](../../ru-RU/language-basics/lambdas.md) · [zh-CN](../../zh-CN/language-basics/lambdas.md) · [zh-TW](../../zh-TW/language-basics/lambdas.md)

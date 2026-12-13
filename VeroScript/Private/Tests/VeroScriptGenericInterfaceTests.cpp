@@ -180,7 +180,7 @@ int main()
 	if (!Expect(Run(
 		"class Factory<T>{public:virtual fn()->const T& Create() const{throw 0;}};"
 		"void main(){Factory<int> f=Factory<int>();print(1);}", Output, &Error),
-		"generic parameter in a callable ref return") || !Expect(Output == "1\n", "callable ref return substitution"))
+		"generic parameter in a callable ref return") || !Expect(Output == "1\n", "callable return& substitution"))
 	{
 		std::cerr << Error << '\n';
 		return EXIT_FAILURE;
@@ -1496,7 +1496,7 @@ interface Child<W> : Left<W>, Right<W> {};
 class F : Child<int> {};
 void main() {
     Child<int> i = F(); int n = 7;
-    print(i.read(ref n));
+    print(i.read(&n));
     print(Child<int>::copy(8));
     print(Child<long>::copy(9i64));
 }

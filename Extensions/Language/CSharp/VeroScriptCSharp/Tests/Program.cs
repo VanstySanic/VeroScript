@@ -1465,7 +1465,7 @@ const string source = """
     int Double(int value) { return TWICE(value); }
     ManagedInt AliasDouble(ManagedInt value) { return value * 2; }
     int UseHost(int value) { return host_add_one(value); }
-    int UseHostRef(int value) { host_bump(ref value); return value; }
+    int UseHostRef(int value) { host_bump(value); return value; }
     void UseHostFailure() { host_fail(); }
     void UseEmptyException() { host_throw_empty(); }
     void UseInvalidMessageException() { host_throw_invalid_message(); }

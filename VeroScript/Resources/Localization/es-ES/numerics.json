@@ -1,0 +1,13 @@
+{
+  "diag.numeric_type_mismatch": "Se esperaba un valor numérico o tipo de origen admitido",
+  "diag.numeric_invalid_argument": "Argumento numérico no válido: {0}",
+  "diag.numeric_invalid_text": "Texto numérico no válido: {0} (byte {1})",
+  "diag.numeric_division_by_zero": "División numérica por cero",
+  "diag.numeric_out_of_range": "El valor numérico está fuera del rango de destino",
+  "diag.numeric_inexact_conversion": "La conversión numérica perdería precisión",
+  "diag.numeric_limit": "La operación numérica supera su límite de recursos: {0}",
+  "diag.numeric_out_of_memory": "Error de asignación de memoria numérica",
+  "diag.numeric_interrupted": "Operación numérica interrumpida",
+  "diag.numeric_internal": "Error en la operación numérica",
+  "diag.numeric_busy": "No se pueden cambiar los límites numéricos durante la ejecución"
+}

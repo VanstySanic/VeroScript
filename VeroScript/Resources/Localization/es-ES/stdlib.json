@@ -1,0 +1,11 @@
+{
+  "diag.stdlib_arguments": "Argumentos de la biblioteca estándar no válidos",
+  "diag.stdlib_eof": "Fin de entrada inesperado",
+  "diag.stdlib_interrupted": "Operación de la biblioteca estándar interrumpida",
+  "diag.stdlib_io": "Error en operación de entrada/salida de la biblioteca estándar",
+  "diag.stdlib_limit": "La operación de la biblioteca estándar supera su límite de recursos",
+  "diag.stdlib_range": "El texto numérico está fuera del rango de destino en el byte {0}",
+  "diag.stdlib_sync": "Error en la operación de sincronización: {0}",
+  "diag.stdlib_task": "Error en la operación de tarea: {0}",
+  "diag.stdlib_text": "Texto no válido en el byte {0}"
+}

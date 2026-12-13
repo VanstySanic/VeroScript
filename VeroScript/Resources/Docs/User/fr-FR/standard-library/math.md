@@ -48,4 +48,4 @@ Les erreurs de domaine flottant ou les dépassements peuvent produire NaN ou des
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/standard-library/math.md) · [fr-FR](math.md) · [ja-JP](../../ja-JP/standard-library/math.md) · [ko-KR](../../ko-KR/standard-library/math.md) · [zh-CN](../../zh-CN/standard-library/math.md) · [zh-TW](../../zh-TW/standard-library/math.md)
+Langue: [en-US](../../en-US/standard-library/math.md) · [de-DE](../../de-DE/standard-library/math.md) · [es-ES](../../es-ES/standard-library/math.md) · [fr-FR](math.md) · [it-IT](../../it-IT/standard-library/math.md) · [ja-JP](../../ja-JP/standard-library/math.md) · [ko-KR](../../ko-KR/standard-library/math.md) · [pt-BR](../../pt-BR/standard-library/math.md) · [ru-RU](../../ru-RU/standard-library/math.md) · [zh-CN](../../zh-CN/standard-library/math.md) · [zh-TW](../../zh-TW/standard-library/math.md)

@@ -191,9 +191,9 @@ class DocumentationTests(unittest.TestCase):
 		self.repo = checkout
 		self.root = checkout / 'Script/Core/Resources/Docs'
 		registry = load_locale_registry()
-		added = {**registry['en-US'], 'tag': 'de-DE', 'name': 'Deutsch',
-				 'documentation': {**registry['en-US']['documentation'], 'language': 'Sprache',
-								   'userGuide': 'Benutzerhandbuch'}}
+		added = {**registry['en-US'], 'tag': 'sv-SE', 'name': 'Svenska',
+				 'documentation': {**registry['en-US']['documentation'], 'language': 'Språk',
+								   'userGuide': 'Användarguide'}}
 		self.locales = [*registry, added['tag']]
 		self.write(f'Script/{REGISTRY}', json.dumps({'schemaVersion': 1,
 			'locales': [*registry.values(), added]}))
@@ -235,19 +235,19 @@ class DocumentationTests(unittest.TestCase):
 			publication_bundle(self.repo, 'All')
 		self.assertGreater(sync_navigation(self.repo), 0)
 		self.assertEqual(0, sync_navigation(self.repo))
-		self.assertIn('[Deutsch](Resources/Docs/Repository/README.de-DE.md)', (source_root / 'README.md').read_text(encoding='utf-8'))
-		self.assertIn('[Benutzerhandbuch](User/de-DE/index.md)', hub.read_text(encoding='utf-8'))
+		self.assertIn('[Svenska](Resources/Docs/Repository/README.sv-SE.md)', (source_root / 'README.md').read_text(encoding='utf-8'))
+		self.assertIn('[Användarguide](User/sv-SE/index.md)', hub.read_text(encoding='utf-8'))
 		self.assertIn(table_example, hub.read_text(encoding='utf-8'))
-		self.assertIn(comparison, (self.root / 'User/de-DE/page.md').read_text(encoding='utf-8'))
-		self.assertIn(b'# API Value\r\n\r\n', (self.root / 'User/de-DE/page.md').read_bytes())
-		german = (self.root / 'User/de-DE/page.md').read_text(encoding='utf-8')
-		self.assertIn(example, german)
-		self.assertIn('Sprache: [en-US](../en-US/page.md)', german)
-		self.assertIn('[de-DE](page.md)', german)
+		self.assertIn(comparison, (self.root / 'User/sv-SE/page.md').read_text(encoding='utf-8'))
+		self.assertIn(b'# API Value\r\n\r\n', (self.root / 'User/sv-SE/page.md').read_bytes())
+		swedish = (self.root / 'User/sv-SE/page.md').read_text(encoding='utf-8')
+		self.assertIn(example, swedish)
+		self.assertIn('Språk: [en-US](../en-US/page.md)', swedish)
+		self.assertIn('[sv-SE](page.md)', swedish)
 		for audience in ('All', 'User'):
 			destination = self.repo / '.tmp' / audience
 			publish_docs(self.repo, destination, audience)
-			self.assertIn('[de-DE](../de-DE/page.md)',
+			self.assertIn('[sv-SE](../sv-SE/page.md)',
 				(destination / 'User/en-US/page.md').read_text(encoding='utf-8'))
 
 	def test_locale_registry_rejects_editor_specific_fields(self):

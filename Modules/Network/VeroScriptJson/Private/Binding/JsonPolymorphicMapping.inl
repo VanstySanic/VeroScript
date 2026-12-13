@@ -171,12 +171,12 @@ void Polymorphic(const FCompileProcessingContext& C, const FAnnotationDeclaratio
 			  << "))return false;VS::Json::value body=VS::Json::value();"
 				 "bool ok=VS::Json::converter<"
 			  << Item.second
-			  << ">::encode(ref typed,ref body,context);"
+			  << ">::encode(&typed,&body,context);"
 				 "if(ok && body.kind()==0)ok=context.fail(\"A tagged polymorphic payload cannot be "
 				 "null\");context.pop();if(!ok)return false;"
 				 "VS::Json::value tag=VS::Json::value();if(!context.push("
 			  << DKey << "))return false;ok=context.write_string(" << Literal(Item.first)
-			  << ",ref tag);"
+			  << ",&tag);"
 				 "context.pop();if(!ok)return false;VS::Json::builder result=VS::Json::object_builder();result.set("
 			  << DKey << ",tag);result.set(" << PKey
 			  << ",body);"
@@ -199,7 +199,7 @@ void Polymorphic(const FCompileProcessingContext& C, const FAnnotationDeclaratio
 		  << ")){context.fail(\"Missing polymorphic discriminator\");"
 			 "context.pop();return false;}string tag=\"\";bool tag_ok=context.read_string(input.get("
 		  << DKey
-		  << "),ref tag);"
+		  << "),&tag);"
 			 "context.pop();if(!tag_ok)return false;";
 		for (std::size_t I = 0; I < Cases.size(); ++I)
 		{
@@ -211,7 +211,7 @@ void Polymorphic(const FCompileProcessingContext& C, const FAnnotationDeclaratio
 			  << ").kind()==0){context.fail(\"Missing or null polymorphic payload\");context.pop();return false;}"
 			  << Item.second << " candidate=nullptr;bool ok=VS::Json::converter<" << Item.second << ">::decode(input.get("
 			  << PKey
-			  << "),ref candidate,context);"
+			  << "),&candidate,context);"
 				 "if(ok && context.runtime_type(candidate)!=type<"
 			  << Item.second
 			  << ">().qualified_name)ok=context.fail(\"Polymorphic factory returned a different runtime type\");"
@@ -225,7 +225,7 @@ void Polymorphic(const FCompileProcessingContext& C, const FAnnotationDeclaratio
 		S << "public: static VS::Json::value schema(VS::Json::mapping_context context){VS::Json::value reference=VS::Json::value();"
 			 "if(context.schema_reference("
 		  << SchemaName
-		  << ",ref reference))return reference;VS::Json::builder choices=VS::Json::array_builder();"
+		  << ",&reference))return reference;VS::Json::builder choices=VS::Json::array_builder();"
 			 "choices.push(VS::Json::parse(\"{\\\"type\\\":\\\"null\\\"}\"));";
 		for (const auto& Item : Cases)
 		{

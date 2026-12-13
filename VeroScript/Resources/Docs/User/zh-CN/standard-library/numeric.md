@@ -49,4 +49,4 @@ assert(r.to_decimal(4) == "0.5000");
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/standard-library/numeric.md) · [fr-FR](../../fr-FR/standard-library/numeric.md) · [ja-JP](../../ja-JP/standard-library/numeric.md) · [ko-KR](../../ko-KR/standard-library/numeric.md) · [zh-CN](numeric.md) · [zh-TW](../../zh-TW/standard-library/numeric.md)
+语言: [en-US](../../en-US/standard-library/numeric.md) · [de-DE](../../de-DE/standard-library/numeric.md) · [es-ES](../../es-ES/standard-library/numeric.md) · [fr-FR](../../fr-FR/standard-library/numeric.md) · [it-IT](../../it-IT/standard-library/numeric.md) · [ja-JP](../../ja-JP/standard-library/numeric.md) · [ko-KR](../../ko-KR/standard-library/numeric.md) · [pt-BR](../../pt-BR/standard-library/numeric.md) · [ru-RU](../../ru-RU/standard-library/numeric.md) · [zh-CN](numeric.md) · [zh-TW](../../zh-TW/standard-library/numeric.md)

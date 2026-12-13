@@ -22,7 +22,7 @@ int current = Util::Seed;
 int next = Util::next_seed();
 ```
 
-限定名稱明確表示成員所屬的命名空間。對於型別成員、枚舉成員和靜態成員，也建議使用 `::`：
+限定名稱明確表示成員所屬的命名空間。命名空間成員、型別成員、枚舉成員與靜態成員皆應使用 `::`（`.` 保留給值／執行個體存取）：
 
 ```VeroScript
 enum class State
@@ -114,7 +114,7 @@ std::print(std::format("selected: {}", selected.get()));
 原有的 `array`、`optional`、`print`、`format` 等全域寫入方法繼續作為相容別名。
 `std::` 在編譯期解析，不會增加 VM 或 JIT 執行階段分派。 `std::sqrt` 等原始碼標準函式庫
 函式仍需正常匯入對應模組，限定名稱不會繞過 `import`/`export`。全域 `std`
-命名空間為語言保留，腳本不能向其中添加宣告。
+命名空間為語言保留，腳本不能向其中添加宣告。明確 `std::` 與 `::std::` 直接解析至標準宣告，並與同名使用者型別或函式保持隔離。
 
 命名空間用於名稱組織，不會自動改變成員的匯出狀態。模組外部是否能夠存取某個宣告，仍由模組的 `export` 規則決定。
 
@@ -149,4 +149,4 @@ int value = MathTools::base + 3;
 
 [使用者文件](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../../en-US/language-basics/namespaces.md) · [fr-FR](../../fr-FR/language-basics/namespaces.md) · [ja-JP](../../ja-JP/language-basics/namespaces.md) · [ko-KR](../../ko-KR/language-basics/namespaces.md) · [zh-CN](../../zh-CN/language-basics/namespaces.md) · [zh-TW](namespaces.md)
+語言: [en-US](../../en-US/language-basics/namespaces.md) · [de-DE](../../de-DE/language-basics/namespaces.md) · [es-ES](../../es-ES/language-basics/namespaces.md) · [fr-FR](../../fr-FR/language-basics/namespaces.md) · [it-IT](../../it-IT/language-basics/namespaces.md) · [ja-JP](../../ja-JP/language-basics/namespaces.md) · [ko-KR](../../ko-KR/language-basics/namespaces.md) · [pt-BR](../../pt-BR/language-basics/namespaces.md) · [ru-RU](../../ru-RU/language-basics/namespaces.md) · [zh-CN](../../zh-CN/language-basics/namespaces.md) · [zh-TW](namespaces.md)

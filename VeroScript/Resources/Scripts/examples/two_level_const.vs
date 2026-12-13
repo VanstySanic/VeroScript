@@ -39,7 +39,7 @@ void main()
 
 	const Counter view = writableCopy;
 	const Counter const fixedView = view;
-	print("refs={} {}", read_ref(ref view), fixedView.read());
+	print("refs={} {}", read_ref(&view), fixedView.read());
 
 	array<const Counter> views = {owner};
 	print("array={}", views[0].read());

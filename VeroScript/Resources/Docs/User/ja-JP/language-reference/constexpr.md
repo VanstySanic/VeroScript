@@ -60,4 +60,4 @@ constexpr 関数でも使用できますが、通常の引数は定数呼び出�
 
 [ユーザー文書](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../../en-US/language-reference/constexpr.md) · [fr-FR](../../fr-FR/language-reference/constexpr.md) · [ja-JP](constexpr.md) · [ko-KR](../../ko-KR/language-reference/constexpr.md) · [zh-CN](../../zh-CN/language-reference/constexpr.md) · [zh-TW](../../zh-TW/language-reference/constexpr.md)
+言語: [en-US](../../en-US/language-reference/constexpr.md) · [de-DE](../../de-DE/language-reference/constexpr.md) · [es-ES](../../es-ES/language-reference/constexpr.md) · [fr-FR](../../fr-FR/language-reference/constexpr.md) · [it-IT](../../it-IT/language-reference/constexpr.md) · [ja-JP](constexpr.md) · [ko-KR](../../ko-KR/language-reference/constexpr.md) · [pt-BR](../../pt-BR/language-reference/constexpr.md) · [ru-RU](../../ru-RU/language-reference/constexpr.md) · [zh-CN](../../zh-CN/language-reference/constexpr.md) · [zh-TW](../../zh-TW/language-reference/constexpr.md)

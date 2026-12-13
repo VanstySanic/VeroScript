@@ -69,7 +69,7 @@ python -B Resources/Tools/check-static.py
 Windows は `gradlew.bat`、POSIX は必要に応じ `bash ./gradlew`。
 `-PlocalIdePath=/absolute/path/to/Rider` で既存 SDK を選択できます。明示ルートタスクで
 兄弟プロジェクト全体のテストを不用意に選択しません。GUI 出力は独立した
-`VeroScriptGuiJetBrains-0.6.1.zip` です。統合 IDE パッケージでは GuiJetBrains を独立製品として登録し、
+`VeroScriptGuiJetBrains-0.7.1.zip` です。統合 IDE パッケージでは GuiJetBrains を独立製品として登録し、
 基本プラグインもビルドして、各製品のバージョンに従って両方のローカル ZIP を一緒に検証します。
 単独の開発ビルドには引き続き上記コマンドを使用できます。
 
@@ -83,7 +83,7 @@ java -jar /absolute/path/to/verifier-cli.jar check-plugin @/absolute/path/to/plu
 ```
 
 テスト対象はレクサー再開、不完全入力、カタログの継承/スタイル制約、パス移行、引数順と区切り、
-入口/フレーム制約、リソースと上書き、永続化、登録、六言語リソースです。
+入口/フレーム制約、リソースと上書き、永続化、登録、登録言語リソースです。
 実際の GUI Runtime で ML/VS/成果物の Check/Compile/Preview、移行、プロバイダー、非 ASCII/空白パス、
 停止・診断リンクを各 OS で確認してください。Rider でインライン強調、先頭候補、引用符/タグ、
 `src` 移動、基本 `.vs` の動作も確認が必要です。SDK フィクスチャは UI 受け入れの代わりではありません。
@@ -97,7 +97,7 @@ SDK の設定破損検出は、初期化済みの Rider 設定を基準に維持
 Rider の対話 UI、実際のウィンドウでの Preview/Stop、移行、他 OS、実際のホスト統合は別途受け入れが必要です。
 今回の結果は検証した環境に限ります。
 
-六言語の UI・User・Developer を同期してください。モジュールのマニフェストは共有文書カタログへ登録済みです。
+登録言語の UI・User・Developer を同期してください。モジュールのマニフェストは共有文書カタログへ登録済みです。
 文書を更新する際は公開検査を実行してください。
 
 [ユーザーガイド](../../User/ja-JP/index.md) · [規約](../../../../../../../../Resources/Docs/Standards/ja-JP/GENERAL.md)
@@ -114,4 +114,4 @@ Rider の対話 UI、実際のウィンドウでの Preview/Stop、移行、他 
 
 [開発者ドキュメント](../../../../../../../../Resources/Docs/Developer/ja-JP/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

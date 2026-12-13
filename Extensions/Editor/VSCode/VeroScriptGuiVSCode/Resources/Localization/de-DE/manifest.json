@@ -1,0 +1,19 @@
+{
+  "extension.description": "VSWML/VSWCSS-Bearbeitung sowie native Prüfung, Kompilierung und Vorschau für VeroScript GUI.",
+  "command.check": "GUI prüfen",
+  "command.build": "GUI-Anwendung kompilieren",
+  "command.preview": "GUI-Vorschau",
+  "command.selectEntry": "GUI-Einstiegspunkt auswählen",
+  "command.showOutput": "GUI-Ausgabe anzeigen",
+  "setting.entry": "GUI-Einstiegspunkt (.vs oder .vswml; .vsapp für Prüfung/Vorschau). Leer verwendet die ausgewählte Eingabe; eine Stildatei verwendet eine benachbarte .vswml-Datei.",
+  "setting.environmentPath": "Explizite CLI-Paketumgebung, die mit --path übergeben wird. Backend-Auswahlen haben Vorrang vor dem Laden der Umgebung.",
+  "setting.schemaFiles": "JSON-Dateien mit Editor-Hinweisen zur Erweiterung integrierter Widget-Metadaten. Sie registrieren keine Laufzeitbindungen oder GUI-Compiler-Prozessoren.",
+  "setting.assets": "Dateien, die bei der GUI-Kompilierung eingebettet werden. Pfade beziehen sich auf das zugehörige Arbeitsbereichs- oder Quellverzeichnis.",
+  "setting.packageName": "Paketname für kompilierte GUI-Anwendungen.",
+  "setting.previewFrames": "Frame-Limit ausschließlich für .vswml-Vorschauen. Null lässt die erzeugte Schleife unbegrenzt; VS-Einstiegspunkte steuern ihre eigene Schleife.",
+  "setting.backends": "Auswahl der Plattform-, Grafik-, GUI-, Bild-, Schriftart- und Textlayout-Backends. Leere oder ausgelassene Werte erben die native Umgebung; auto wählt einen nativen Kandidaten und none deaktiviert den Dienst.",
+  "task.action": "Native GUI-Aufgabenaktion.",
+  "task.input": "GUI-Einstiegspfad, aufgelöst auf dem Arbeitsbereichs-Erweiterungshost. Unterstützt workspaceFolder, file, fileDirname und env-Variablen.",
+  "task.output": "Kompilierungsausgabe mit der Endung .vsapp.",
+  "task.args": "Vorschau-Skriptargumente. Arrays ersetzen geerbte veroscript.run.args."
+}

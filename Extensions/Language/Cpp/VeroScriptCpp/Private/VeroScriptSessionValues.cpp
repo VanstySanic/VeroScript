@@ -689,6 +689,18 @@ namespace VeroScript
 				}
 				AppendEntries(*Map.ObjectEntries);
 			}
+			if (Map.StructEntries)
+			{
+				for (const auto& Bucket : Map.StructEntries->Buckets)
+				{
+					for (const auto& Entry : Bucket.second)
+					{
+						if (!Entry) continue;
+						if (Entry->Key) Keep.emplace_back(Entry->Key);
+						if (Entry->ValueCell) Keep.push_back(Entry->ValueCell->Value);
+					}
+				}
+			}
 		};
 		for (const auto& Undo : Rollback.Maps)
 		{
@@ -705,6 +717,16 @@ namespace VeroScript
 				for (const auto& Key : *Undo.Value.ObjectElements)
 				{
 					Keep.emplace_back(Key);
+				}
+			}
+			if (Undo.Value.StructElements)
+			{
+				for (const auto& Bucket : Undo.Value.StructElements->Buckets)
+				{
+					for (const auto& Key : Bucket.second)
+					{
+						if (Key) Keep.emplace_back(Key);
+					}
 				}
 			}
 		}

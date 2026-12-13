@@ -1,0 +1,20 @@
+{
+  "network.invalid_argument": "Ungültiges Argument: {0}",
+  "network.unsupported": "Nicht unterstützte Operation: {0}",
+  "network.queue_full": "Warteschlange voll: {0}",
+  "network.cancelled": "Abgebrochen: {0}",
+  "network.timed_out": "Zeitüberschreitung: {0}",
+  "network.closed": "Geschlossen: {0}",
+  "network.resolve": "Namensauflösung fehlgeschlagen: {0}",
+  "network.connect": "Verbindung fehlgeschlagen: {0}",
+  "network.read": "Lesen fehlgeschlagen: {0}",
+  "network.write": "Schreiben fehlgeschlagen: {0}",
+  "network.protocol": "Protokollfehler: {0}",
+  "network.limit": "Limit überschritten: {0}",
+  "network.state": "Ungültiger Zustand: {0}",
+  "network.callback": "Callback fehlgeschlagen: {0}",
+  "network.allocation": "Speicherzuweisung fehlgeschlagen: {0}",
+  "network.internal": "Interner Fehler: {0}",
+  "network.unknown": "Unbekannter Fehler: {0}",
+  "network.binding": "Bindung: {0}"
+}

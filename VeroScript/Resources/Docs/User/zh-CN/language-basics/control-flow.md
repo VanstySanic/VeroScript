@@ -184,7 +184,7 @@ int main()
 ```
 
 `catch` 子句按源码顺序检查。类型处理器可以写成 `catch (Type name)`、
-`catch (const Type& name)`、`catch (Type& name)` 或 `catch (ref Type name)`。也可以省略
+`catch (const Type& name)` 或 `catch (Type& name)`。也可以省略
 名称，写成 `catch (Type)`。`catch (...)` 接收任意脚本异常、不创建绑定，并且必须是最后一个
 `catch` 子句。类型处理器匹配抛出值的类型；对于类或接口，也会匹配可赋值的派生对象。为了
 让处理器匹配，不会执行数值转换。
@@ -223,7 +223,7 @@ int main()
 
 ## `return`
 
-`return` 结束当前函数。非 `void` 函数必须返回符合声明类型的值，`void` 函数可以不带返回值：
+`return` 结束当前函数。非 `void` 函数必须在所有可达的正常退出路径上返回符合声明类型的值；编译器会在编译期统一分析分支、循环、`switch`（`break` 与显式 `fallthrough;`）、`goto` 标签和 `try`/`catch`/`finally`。当 `int main()` 的正常退出路径可达且未写显式 `return` 时，会隐式返回 `0`。`void` 函数可以不带返回值：
 
 ```VeroScript
 int square(int value)
@@ -244,4 +244,4 @@ void log_done()
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/language-basics/control-flow.md) · [fr-FR](../../fr-FR/language-basics/control-flow.md) · [ja-JP](../../ja-JP/language-basics/control-flow.md) · [ko-KR](../../ko-KR/language-basics/control-flow.md) · [zh-CN](control-flow.md) · [zh-TW](../../zh-TW/language-basics/control-flow.md)
+语言: [en-US](../../en-US/language-basics/control-flow.md) · [de-DE](../../de-DE/language-basics/control-flow.md) · [es-ES](../../es-ES/language-basics/control-flow.md) · [fr-FR](../../fr-FR/language-basics/control-flow.md) · [it-IT](../../it-IT/language-basics/control-flow.md) · [ja-JP](../../ja-JP/language-basics/control-flow.md) · [ko-KR](../../ko-KR/language-basics/control-flow.md) · [pt-BR](../../pt-BR/language-basics/control-flow.md) · [ru-RU](../../ru-RU/language-basics/control-flow.md) · [zh-CN](control-flow.md) · [zh-TW](../../zh-TW/language-basics/control-flow.md)

@@ -52,7 +52,7 @@ int main(int Argc, char** Argv)
 	                                                                         "int returnedCallbackWork(){auto before=currentCallback();selectFirstCallback();selectZeroCallback();"
 	                                                                         "selectFirstCallback();auto read=currentCallback();return read();}"
 	                                                                         "int refCallbackWork(){CallbackConfig::read=callbackZero;auto before=CallbackConfig::read;"
-	                                                                         "selectSecondCallback(ref CallbackConfig::read);auto read=CallbackConfig::read;return read();}"
+	                                                                         "selectSecondCallback(&CallbackConfig::read);auto read=CallbackConfig::read;return read();}"
 	                                                                         "class CallbackState{public:static int first=returnedCallbackWork();static int second=refCallbackWork();};"
 	                                                                         "template<typename T,int N=4> struct Buffer{T values[N];};"
 	                                                                         "class Echo{public:template<typename T> T echo(T input){return input;}};"

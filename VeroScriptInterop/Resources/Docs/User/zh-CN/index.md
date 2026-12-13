@@ -251,7 +251,7 @@ Interop 的类型描述用 `vs_interop_native_type_desc` 递归表达宿主函�
 
 标量使用成对的 `vs_interop_value_set_*`/`get_*` 函数；字符串使用长度明确的 UTF-8 `vs_interop_string_view`，宽字符串使用 UTF-16 单元和长度。值句柄可创建、复制、重置和销毁；`clone` 复制值包装器的引用语义，不会自动深复制容器或对象载荷。使用 `vs_interop_value_assign(destination, source)` 可以将完整的运行时值复制到可写目标，同时保留容器和对象身份语义；只读借用目标会被拒绝。
 
-数组、队列、栈、双端队列、映射、集合和通道各有专用操作。映射和集合的键支持语言允许的整数、字符串、限定枚举、宿主值及脚本类对象。脚本对象按身份比较，派生对象可用于声明为其脚本基类的键。宿主值默认按身份比较，也可以注册相等和哈希协议。查不到映射键时返回成功，将 `out_found` 设为 `0` 并保留输出值。从打开的通道接收可能阻塞，关闭通道会唤醒等待者。
+数组、队列、栈、双端队列、映射、集合和通道各有专用操作。映射和集合的键支持语言允许的整数、字符串、限定枚举、宿主值及脚本类对象。脚本对象按身份比较，派生对象可用于声明为其脚本基类的键。宿主值默认按身份比较，也可以注册相等和哈希协议。查不到映射键时返回成功，将 `out_found` 设为 `0` 并保留输出值。对于以脚本结构体为键的容器，C Interop 支持 `count` 与枚举，而按键查找（`vs_interop_value_map_get`、`vs_interop_value_set_contains`）以及在 C 侧创建（`vs_interop_value_create_map*`、`vs_interop_value_create_set*`）会显式返回 `VS_INTEROP_STATUS_UNSUPPORTED`。从打开的通道接收可能阻塞，关闭通道会唤醒等待者。
 
 ## 原生绑定与调用
 
@@ -477,4 +477,4 @@ vs_interop_variant_get(box, output);
 
 [用户文档](index.md) · [VeroScript](../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](index.md) · [zh-TW](../zh-TW/index.md)
+语言: [en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](index.md) · [zh-TW](../zh-TW/index.md)

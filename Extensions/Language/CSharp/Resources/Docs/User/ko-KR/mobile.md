@@ -10,7 +10,7 @@ MAUI asset은 stream입니다. 절대 앱 소유 디렉터리와 asset opener를
 using VeroScript;
 
 string root = await VeroScriptMobileResources.InstallAsync(
-	Path.Combine(FileSystem.AppDataDirectory, "veroscript-0.6.1"),
+	Path.Combine(FileSystem.AppDataDirectory, "veroscript-0.7.1"),
 	(name, _) => FileSystem.OpenAppPackageFileAsync(name));
 
 string output = await Task.Run(() =>
@@ -49,4 +49,4 @@ string output = await Task.Run(() =>
 
 [사용자 문서](../../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-[en-US](../en-US/mobile.md) · [fr-FR](../fr-FR/mobile.md) · [ja-JP](../ja-JP/mobile.md) · [ko-KR](mobile.md) · [zh-CN](../zh-CN/mobile.md) · [zh-TW](../zh-TW/mobile.md)
+[en-US](../en-US/mobile.md) · [de-DE](../de-DE/mobile.md) · [es-ES](../es-ES/mobile.md) · [fr-FR](../fr-FR/mobile.md) · [it-IT](../it-IT/mobile.md) · [ja-JP](../ja-JP/mobile.md) · [ko-KR](mobile.md) · [pt-BR](../pt-BR/mobile.md) · [ru-RU](../ru-RU/mobile.md) · [zh-CN](../zh-CN/mobile.md) · [zh-TW](../zh-TW/mobile.md)

@@ -47,4 +47,4 @@ bool ok = TryMappingSchema<Settings>(EMappingDirection::Input, input_schema, err
 
 [JSON](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-[en-US](../../en-US/Reference/native-mapping.md) · [fr-FR](../../fr-FR/Reference/native-mapping.md) · [ja-JP](native-mapping.md) · [ko-KR](../../ko-KR/Reference/native-mapping.md) · [zh-CN](../../zh-CN/Reference/native-mapping.md) · [zh-TW](../../zh-TW/Reference/native-mapping.md)
+[en-US](../../en-US/Reference/native-mapping.md) · [de-DE](../../de-DE/Reference/native-mapping.md) · [es-ES](../../es-ES/Reference/native-mapping.md) · [fr-FR](../../fr-FR/Reference/native-mapping.md) · [it-IT](../../it-IT/Reference/native-mapping.md) · [ja-JP](native-mapping.md) · [ko-KR](../../ko-KR/Reference/native-mapping.md) · [pt-BR](../../pt-BR/Reference/native-mapping.md) · [ru-RU](../../ru-RU/Reference/native-mapping.md) · [zh-CN](../../zh-CN/Reference/native-mapping.md) · [zh-TW](../../zh-TW/Reference/native-mapping.md)

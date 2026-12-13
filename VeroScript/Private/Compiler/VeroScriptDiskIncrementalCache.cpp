@@ -6,12 +6,14 @@
 #include "VeroScriptCompileArena.h"
 #include "VeroScriptJitBuild.h"
 #include "VeroScriptPath.h"
+#include "VeroScriptTemplate.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <unordered_map>
 #include <unordered_set>
@@ -457,6 +459,93 @@ namespace VeroScript::DiskIncrementalCache
 			return true;
 		}
 
+		void WriteAnnotationArg(FWriter& W, const FAnnotationArgument& Arg)
+		{
+			W.WriteStr(Arg.Name);
+			W.WriteU8(static_cast<std::uint8_t>(Arg.Kind));
+			W.WriteU8(static_cast<std::uint8_t>(Arg.ScalarKind));
+			W.WriteStr(Arg.RawText);
+			W.WriteStr(Arg.Value);
+			W.WriteU32(static_cast<std::uint32_t>(Arg.Children.size()));
+			for (const auto& Child : Arg.Children)
+			{
+				WriteAnnotationArg(W, Child);
+			}
+		}
+
+		bool ReadAnnotationArg(FReader& R, FAnnotationArgument& Arg, const unsigned Depth = 0)
+		{
+			if (Depth > 32) return false;
+			std::uint8_t Kind = 0, ScalarKind = 0;
+			std::uint32_t ChildCount = 0;
+			if (!R.ReadStr(Arg.Name) || !R.ReadU8(Kind) || !R.ReadU8(ScalarKind) ||
+			    !R.ReadStr(Arg.RawText) || !R.ReadStr(Arg.Value) ||
+			    !R.ReadU32(ChildCount) || ChildCount > 4096u)
+			{
+				return false;
+			}
+			Arg.Kind = static_cast<EAnnotationArgumentKind>(Kind);
+			Arg.ScalarKind = static_cast<EAnnotationScalarKind>(ScalarKind);
+			Arg.Children.resize(ChildCount);
+			for (auto& Child : Arg.Children)
+			{
+				if (!ReadAnnotationArg(R, Child, Depth + 1)) return false;
+			}
+			return true;
+		}
+
+		void WriteDeclMeta(FWriter& W, const FDeclMeta& Meta)
+		{
+			W.WriteU32(static_cast<std::uint32_t>(Meta.size()));
+			for (const auto& [K, V] : Meta)
+			{
+				W.WriteStr(K);
+				W.WriteStr(V);
+			}
+			W.WriteU32(static_cast<std::uint32_t>(Meta.Annotations.size()));
+			for (const auto& Ann : Meta.Annotations)
+			{
+				W.WriteStr(Ann.Name);
+				W.WriteStr(Ann.RawText);
+				W.WriteStr(Ann.DefinitionId);
+				W.WriteU32(static_cast<std::uint32_t>(Ann.Arguments.size()));
+				for (const auto& Arg : Ann.Arguments)
+				{
+					WriteAnnotationArg(W, Arg);
+				}
+			}
+		}
+
+		bool ReadDeclMeta(FReader& R, FDeclMeta& Meta)
+		{
+			std::uint32_t EntryCount = 0;
+			if (!R.ReadU32(EntryCount) || EntryCount > 4096u) return false;
+			for (std::uint32_t I = 0; I < EntryCount; ++I)
+			{
+				std::string K, V;
+				if (!R.ReadStr(K) || !R.ReadStr(V)) return false;
+				Meta.emplace_back(std::move(K), std::move(V));
+			}
+			std::uint32_t AnnCount = 0;
+			if (!R.ReadU32(AnnCount) || AnnCount > 4096u) return false;
+			Meta.Annotations.resize(AnnCount);
+			for (auto& Ann : Meta.Annotations)
+			{
+				std::uint32_t ArgCount = 0;
+				if (!R.ReadStr(Ann.Name) || !R.ReadStr(Ann.RawText) || !R.ReadStr(Ann.DefinitionId) ||
+				    !R.ReadU32(ArgCount) || ArgCount > 4096u)
+				{
+					return false;
+				}
+				Ann.Arguments.resize(ArgCount);
+				for (auto& Arg : Ann.Arguments)
+				{
+					if (!ReadAnnotationArg(R, Arg)) return false;
+				}
+			}
+			return true;
+		}
+
 		void WriteRecord(FWriter& W, const FRelocatableFunctionRecord& Rec)
 		{
 			W.WriteStr(Rec.LinkageName);
@@ -470,7 +559,9 @@ namespace VeroScript::DiskIncrementalCache
 			W.WriteU64(Rec.HostFingerprint);
 			W.WriteU64(Rec.SymbolProofDigest);
 			W.WriteU64(Rec.OwnerLayoutFingerprint);
+			W.WriteU64(Rec.RelativeLocationDigest);
 			W.WriteU64(Rec.ConstexprWorkConsumed);
+			W.WriteBool(Rec.bAllowLocationShift);
 			W.WriteBool(Rec.bIsMethod);
 			W.WriteBool(Rec.bIsVirtual);
 			W.WriteBool(Rec.bIsConstMethod);
@@ -532,6 +623,15 @@ namespace VeroScript::DiskIncrementalCache
 			}
 			W.WriteU32(static_cast<std::uint32_t>(Rec.DebugFiles.size()));
 			for (const auto& [Idx, Path] : Rec.DebugFiles) { W.WriteU16(Idx); W.WriteStr(Path); }
+			W.WriteU32(static_cast<std::uint32_t>(Rec.RequiredExternalDependencies.size()));
+			for (const auto& Dep : Rec.RequiredExternalDependencies)
+			{
+				W.WriteStr(Dep.Id);
+				W.WriteStr(Dep.Version);
+				W.WriteStr(Dep.Abi);
+				W.WriteStr(Dep.BuildIdentity);
+				W.WriteStr(Dep.ContentIdentity);
+			}
 			W.WriteU32(static_cast<std::uint32_t>(Rec.LocalStatics.size()));
 			for (const auto& LS : Rec.LocalStatics)
 			{
@@ -545,6 +645,20 @@ namespace VeroScript::DiskIncrementalCache
 				W.WriteBool(LS.Metadata.bStaticMember);
 				W.WriteBool(LS.Metadata.bLocalStatic);
 				W.WriteBool(LS.Metadata.bConstexpr);
+				WriteDeclMeta(W, LS.Metadata.DeclMeta);
+				const bool bHasConstVal = LS.Metadata.ConstantValue.has_value();
+				W.WriteBool(bHasConstVal);
+				if (bHasConstVal)
+				{
+					const auto& CV = *LS.Metadata.ConstantValue;
+					W.WriteStr(CV.Type.Name);
+					W.WriteU8(CV.Type.Width);
+					W.WriteBool(CV.Type.bUnsigned);
+					W.WriteBool(CV.Type.bBoolean);
+					W.WriteBool(CV.Type.bEnum);
+					W.WriteBool(CV.Type.bScopedEnum);
+					W.WriteU64(CV.Bits);
+				}
 			}
 			W.WriteU32(static_cast<std::uint32_t>(Rec.NestedClosures.size()));
 			for (const auto& Closure : Rec.NestedClosures)
@@ -564,7 +678,8 @@ namespace VeroScript::DiskIncrementalCache
 			    !R.ReadU32(Rec->Location.Line) || !R.ReadU32(Rec->Location.Column) ||
 			    !R.ReadU64(Rec->BodySemanticHash) || !R.ReadU64(Rec->HostFingerprint) ||
 			    !R.ReadU64(Rec->SymbolProofDigest) || !R.ReadU64(Rec->OwnerLayoutFingerprint) ||
-			    !R.ReadU64(Rec->ConstexprWorkConsumed) ||
+			    !R.ReadU64(Rec->RelativeLocationDigest) || !R.ReadU64(Rec->ConstexprWorkConsumed) ||
+			    !R.ReadBool(Rec->bAllowLocationShift) ||
 			    !R.ReadBool(Rec->bIsMethod) || !R.ReadBool(Rec->bIsVirtual) ||
 			    !R.ReadBool(Rec->bIsConstMethod) || !R.ReadBool(Rec->bConstexpr) ||
 			    !R.ReadBool(Rec->bReturnsVoid) || !R.ReadBool(Rec->bReturnsRef) ||
@@ -573,9 +688,8 @@ namespace VeroScript::DiskIncrementalCache
 				return nullptr;
 			}
 			Rec->Location.FileLabel = Rec->OwnedLocationFileLabel;
-			std::string UnusedFnLabel;
-			if (!ReadBytecodeFunction(R, Rec->Function, UnusedFnLabel)) return nullptr;
-			Rec->Function.Location.FileLabel = Rec->OwnedLocationFileLabel;
+			if (!ReadBytecodeFunction(R, Rec->Function, Rec->OwnedFunctionLocationFileLabel)) return nullptr;
+			Rec->Function.Location.FileLabel = Rec->OwnedFunctionLocationFileLabel;
 
 			std::uint32_t Count = 0;
 			if (!R.ReadU32(Count) || Count > 65536u) return nullptr;
@@ -650,16 +764,54 @@ namespace VeroScript::DiskIncrementalCache
 			for (auto& [Idx, Path] : Rec->DebugFiles) if (!R.ReadU16(Idx) || !R.ReadStr(Path)) return nullptr;
 
 			if (!R.ReadU32(Count) || Count > 4096u) return nullptr;
+			Rec->RequiredExternalDependencies.resize(Count);
+			for (auto& Dep : Rec->RequiredExternalDependencies)
+			{
+				if (!R.ReadStr(Dep.Id) || !R.ReadStr(Dep.Version) || !R.ReadStr(Dep.Abi) ||
+				    !R.ReadStr(Dep.BuildIdentity) || !R.ReadStr(Dep.ContentIdentity))
+				{
+					return nullptr;
+				}
+			}
+
+			if (!R.ReadU32(Count) || Count > 4096u) return nullptr;
 			Rec->LocalStatics.resize(Count);
 			for (auto& LS : Rec->LocalStatics)
 			{
+				bool bHasConstVal = false;
 				if (!R.ReadU16(LS.OldSlot) || !R.ReadStr(LS.GlobalName) || !R.ReadStr(LS.TypeName) ||
 				    !R.ReadStr(LS.Metadata.ModulePath) || !R.ReadStr(LS.Metadata.DeclaredTypeName) ||
 				    !R.ReadBool(LS.Metadata.bConst) || !R.ReadBool(LS.Metadata.bExported) ||
 				    !R.ReadBool(LS.Metadata.bStaticMember) || !R.ReadBool(LS.Metadata.bLocalStatic) ||
-				    !R.ReadBool(LS.Metadata.bConstexpr))
+				    !R.ReadBool(LS.Metadata.bConstexpr) || !ReadDeclMeta(R, LS.Metadata.DeclMeta) ||
+				    !R.ReadBool(bHasConstVal))
 				{
 					return nullptr;
+				}
+				if (LS.Metadata.bConstexpr != bHasConstVal)
+				{
+					return nullptr;
+				}
+				if (bHasConstVal)
+				{
+					if (!LS.Metadata.bConst)
+					{
+						return nullptr;
+					}
+					FTemplateConstant CV;
+					if (!R.ReadStr(CV.Type.Name) || !R.ReadU8(CV.Type.Width) ||
+					    !R.ReadBool(CV.Type.bUnsigned) || !R.ReadBool(CV.Type.bBoolean) ||
+					    !R.ReadBool(CV.Type.bEnum) || !R.ReadBool(CV.Type.bScopedEnum) ||
+					    !R.ReadU64(CV.Bits))
+					{
+						return nullptr;
+					}
+					if (CV.Type.Name.empty() ||
+					    EncodeTemplateArgument({ETemplateParameterKind::Value, {}, CV}).empty())
+					{
+						return nullptr;
+					}
+					LS.Metadata.ConstantValue = std::move(CV);
 				}
 			}
 
@@ -675,7 +827,7 @@ namespace VeroScript::DiskIncrementalCache
 			}
 
 			std::uint64_t Weight = 0;
-			if (!R.ReadU64(Weight)) return nullptr;
+			if (!R.ReadU64(Weight) || Weight > (std::numeric_limits<std::size_t>::max)()) return nullptr;
 			Rec->Weight = static_cast<std::size_t>(Weight);
 			return Rec;
 		}

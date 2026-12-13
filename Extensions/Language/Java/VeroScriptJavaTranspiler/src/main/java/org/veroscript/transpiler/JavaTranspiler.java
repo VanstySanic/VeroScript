@@ -79,7 +79,7 @@ public final class JavaTranspiler {
 					&& m.modifiers().contains("public") && m.returnType().scriptName().equals("void") && m.parameters().size() == 1
 					&& m.parameters().get(0).type().javaName().equals("java.lang.String[]")).findFirst()
 					.orElseThrow(() -> new IllegalArgumentException("Entry requires public static void main(String[] args)"));
-				emitter.line(null, "int main(string[] arguments) { array<string> values = array<string>{}; for (string value : arguments) values.push(value); " + ScriptNames.qualified(entryClass) + ".main(values); return 0; }");
+				emitter.line(null, "int main(string[] arguments) { array<string> values = array<string>{}; for (string value : arguments) values.push(value); " + ScriptNames.qualified(entryClass) + "::main(values); return 0; }");
 			}
 		}
 		catch (Unsupported failure)
@@ -148,7 +148,14 @@ public final class JavaTranspiler {
 				line(method, (modifiers.contains(Modifier.STATIC) ? "static " : "") + result + name + "(" + String.join(", ", parameters) + ")");
 				TypeMirror previousReturnType = currentReturnType;
 				currentReturnType = method.getReturnType() == null ? null : mirror(method.getReturnType());
-				try { statement(method.getBody()); } finally { currentReturnType = previousReturnType; }
+				try
+				{
+					statement(method.getBody());
+				}
+				finally
+				{
+					currentReturnType = previousReturnType;
+				}
 			}
 			else if (member instanceof EmptyStatementTree)
 			{
@@ -284,6 +291,10 @@ public final class JavaTranspiler {
 				boolean shift = operation.equals("shl") || operation.equals("shr") || operation.equals("ushr");
 				return JavaArithmetic.PREFIX + operation + "(" + promoted(binary.getLeftOperand(), resultKind) + ", " + promoted(binary.getRightOperand(), shift ? javax.lang.model.type.TypeKind.LONG : resultKind) + ")";
 			}
+			if (numeric(mirror(binary.getLeftOperand())) && numeric(mirror(binary.getRightOperand()))) {
+				var commonKind = binaryPromotedKind(mirror(binary.getLeftOperand()), mirror(binary.getRightOperand()));
+				return "(" + promoted(binary.getLeftOperand(), commonKind) + " " + operator(tree.getKind(), tree) + " " + promoted(binary.getRightOperand(), commonKind) + ")";
+			}
 			return "(" + expression(binary.getLeftOperand()) + " " + operator(tree.getKind(), tree) + " " + expression(binary.getRightOperand()) + ")";
 		}
 		if (tree instanceof UnaryTree unary) {
@@ -295,7 +306,7 @@ public final class JavaTranspiler {
 				if (tree.getKind() == Tree.Kind.PREFIX_INCREMENT || tree.getKind() == Tree.Kind.PREFIX_DECREMENT || postfix) {
 					if (mirror(unary.getExpression()).getKind() != javax.lang.model.type.TypeKind.INT && mirror(unary.getExpression()).getKind() != javax.lang.model.type.TypeKind.LONG)
 						throw new Unsupported(tree, "Increment of a narrow Java integer requires explicit narrowing");
-					return JavaArithmetic.PREFIX + "step(ref " + expression(unary.getExpression()) + ", " + postfix + ", " + (tree.getKind() == Tree.Kind.PREFIX_DECREMENT || tree.getKind() == Tree.Kind.POSTFIX_DECREMENT ? "-" : "") + (mirror(tree).getKind() == javax.lang.model.type.TypeKind.LONG ? "1i64" : "1") + ")";
+					return JavaArithmetic.PREFIX + "step(&" + expression(unary.getExpression()) + ", " + postfix + ", " + (tree.getKind() == Tree.Kind.PREFIX_DECREMENT || tree.getKind() == Tree.Kind.POSTFIX_DECREMENT ? "-" : "") + (mirror(tree).getKind() == javax.lang.model.type.TypeKind.LONG ? "1i64" : "1") + ")";
 				}
 			}
 			String operator = operator(tree.getKind(), tree); return "(" + (postfix ? "" : operator) + expression(unary.getExpression()) + (postfix ? operator : "") + ")";
@@ -304,12 +315,21 @@ public final class JavaTranspiler {
 		if (tree instanceof CompoundAssignmentTree assign) {
 			if ((tree.getKind() == Tree.Kind.DIVIDE_ASSIGNMENT || tree.getKind() == Tree.Kind.REMAINDER_ASSIGNMENT) && !integer(mirror(tree)))
 				throw new Unsupported(tree, "Java IEEE floating division/remainder requires a host adapter");
-			if (mirror(assign.getVariable()).getKind() != mirror(assign.getExpression()).getKind() && !(mirror(tree).getKind() == javax.lang.model.type.TypeKind.LONG && integer(mirror(assign.getExpression())))) throw new Unsupported(tree, "Compound assignment with implicit narrowing requires an explicit cast");
+			var lhsKind = mirror(assign.getVariable()).getKind();
+			var rhsKind = mirror(assign.getExpression()).getKind();
+			boolean integralCompound = integer(mirror(assign.getVariable())) && integer(mirror(assign.getExpression()));
+			if (!integralCompound && lhsKind != rhsKind) throw new Unsupported(tree, "Compound assignment with implicit narrowing requires an explicit cast");
 			String operation = arithmetic(tree.getKind());
-			if (!operation.isEmpty() && integer(mirror(tree))) {
+			if (!operation.isEmpty() && integralCompound) {
 				if (!(assign.getVariable() instanceof IdentifierTree) || !pure(assign.getExpression())) throw new Unsupported(tree, "Compound assignment with side effects requires separate statements");
 				String target = expression(assign.getVariable());
-				return "(" + target + " = " + JavaArithmetic.PREFIX + operation + "(" + target + ", " + promoted(assign.getExpression(), mirror(tree).getKind()) + "))";
+				boolean shift = operation.equals("shl") || operation.equals("shr") || operation.equals("ushr");
+				var arithmeticKind = shift
+					? (lhsKind == javax.lang.model.type.TypeKind.LONG ? javax.lang.model.type.TypeKind.LONG : javax.lang.model.type.TypeKind.INT)
+					: (lhsKind == javax.lang.model.type.TypeKind.LONG || rhsKind == javax.lang.model.type.TypeKind.LONG
+						? javax.lang.model.type.TypeKind.LONG : javax.lang.model.type.TypeKind.INT);
+				String computed = JavaArithmetic.PREFIX + operation + "(" + promoted(assign.getVariable(), arithmeticKind) + ", " + promoted(assign.getExpression(), shift ? javax.lang.model.type.TypeKind.LONG : arithmeticKind) + ")";
+				return "(" + target + " = " + narrowInteger(computed, arithmeticKind, lhsKind) + ")";
 			}
 			return "(" + expression(assign.getVariable()) + " " + operator(tree.getKind(), tree) + " " + expression(assign.getExpression()) + ")";
 		}
@@ -331,8 +351,13 @@ public final class JavaTranspiler {
 		if (tree instanceof MemberSelectTree member) {
 			Element symbol = element(tree);
 			if (symbol instanceof TypeElement cls) return ScriptNames.qualified(cls.getQualifiedName().toString());
-			if (symbol != null && symbol.getKind() == ElementKind.ENUM_CONSTANT)
-				return ScriptNames.qualified(((TypeElement)symbol.getEnclosingElement()).getQualifiedName().toString()) + "::" + ScriptNames.name(member.getIdentifier());
+			if (symbol != null && symbol.getKind() == ElementKind.ENUM_CONSTANT) {
+				String enumType = ScriptNames.qualified(((TypeElement)symbol.getEnclosingElement()).getQualifiedName().toString());
+				String constant = enumType + "::" + ScriptNames.name(member.getIdentifier());
+				if (element(member.getExpression()) instanceof TypeElement) return constant;
+				String receiverType = type(mirror(member.getExpression()), member.getExpression());
+				return JavaArithmetic.PREFIX + "discard_then < " + receiverType + ", " + enumType + " > (" + expression(member.getExpression()) + ", " + constant + ")";
+			}
 			if (member.getIdentifier().contentEquals("length") && mirror(member.getExpression()).getKind() == javax.lang.model.type.TypeKind.ARRAY) return "cast<int>(len(" + expression(member.getExpression()) + "))";
 			if (symbol instanceof VariableElement field && symbol.getModifiers().contains(Modifier.STATIC)) {
 				if (!(element(member.getExpression()) instanceof TypeElement receiver))
@@ -364,7 +389,7 @@ public final class JavaTranspiler {
 				throw new Unsupported(tree, "Java call requires a host binding: " + owner + "." + method.getSimpleName());
 			if (method.getModifiers().contains(Modifier.STATIC) && call.getMethodSelect() instanceof MemberSelectTree select && !(element(select.getExpression()) instanceof TypeElement))
 				throw new Unsupported(tree, "A static method through an evaluated receiver requires a separate statement");
-			String target = method.getModifiers().contains(Modifier.STATIC) ? ScriptNames.qualified(scriptOwner) + "." + ScriptNames.name(method.getSimpleName()) : expression(call.getMethodSelect());
+			String target = method.getModifiers().contains(Modifier.STATIC) ? ScriptNames.qualified(scriptOwner) + "::" + ScriptNames.name(method.getSimpleName()) : expression(call.getMethodSelect());
 			return target + "(" + String.join(", ", arguments) + ")";
 		}
 		if (tree instanceof NewClassTree create) {
@@ -419,7 +444,7 @@ public final class JavaTranspiler {
 			: ((TypeElement)field.getEnclosingElement()).getQualifiedName().toString();
 		if (!sourceTypes.contains(owner) && !options.hostTypes().contains(owner))
 			throw new Unsupported(tree, "Java static field requires a host binding: " + owner + "." + field.getSimpleName());
-		return ScriptNames.qualified(owner) + "." + ScriptNames.name(field.getSimpleName());
+		return ScriptNames.qualified(owner) + "::" + ScriptNames.name(field.getSimpleName());
 	}
 	private static boolean isStringType(TypeMirror mirror) {
 		return mirror != null && JavaTypes.describe(mirror).javaName().equals("java.lang.String");
@@ -450,10 +475,33 @@ public final class JavaTranspiler {
 		};
 	}
 	private static boolean integer(TypeMirror type) { return Set.of(javax.lang.model.type.TypeKind.INT, javax.lang.model.type.TypeKind.LONG, javax.lang.model.type.TypeKind.BYTE, javax.lang.model.type.TypeKind.SHORT, javax.lang.model.type.TypeKind.CHAR).contains(type.getKind()); }
+	private static boolean numeric(TypeMirror type) { return integer(type) || type.getKind() == javax.lang.model.type.TypeKind.FLOAT || type.getKind() == javax.lang.model.type.TypeKind.DOUBLE; }
+	private static javax.lang.model.type.TypeKind binaryPromotedKind(TypeMirror left, TypeMirror right) {
+		var lk = left.getKind(); var rk = right.getKind();
+		if (lk == javax.lang.model.type.TypeKind.DOUBLE || rk == javax.lang.model.type.TypeKind.DOUBLE) return javax.lang.model.type.TypeKind.DOUBLE;
+		if (lk == javax.lang.model.type.TypeKind.FLOAT || rk == javax.lang.model.type.TypeKind.FLOAT) return javax.lang.model.type.TypeKind.FLOAT;
+		if (lk == javax.lang.model.type.TypeKind.LONG || rk == javax.lang.model.type.TypeKind.LONG) return javax.lang.model.type.TypeKind.LONG;
+		return javax.lang.model.type.TypeKind.INT;
+	}
+	private static String narrowInteger(String value, javax.lang.model.type.TypeKind from, javax.lang.model.type.TypeKind to) {
+		if (from == to) return value;
+		String wide = from == javax.lang.model.type.TypeKind.LONG ? value : "cast<int64>(" + value + ")";
+		return switch (to) {
+			case LONG -> wide;
+			case INT, BYTE, SHORT, CHAR -> JavaArithmetic.PREFIX + "to_" + to.name().toLowerCase(java.util.Locale.ROOT) + "(" + wide + ")";
+			default -> throw new AssertionError("Unexpected integral narrowing target: " + to);
+		};
+	}
 	private String promoted(ExpressionTree expression, javax.lang.model.type.TypeKind target) {
 		String result = expression(expression);
 		if (mirror(expression).getKind() == target || target == javax.lang.model.type.TypeKind.BOOLEAN) return result;
-		return "cast<" + (target == javax.lang.model.type.TypeKind.LONG ? "int64" : "int") + ">(" + result + ")";
+		String targetType = switch (target) {
+			case DOUBLE -> "double";
+			case FLOAT -> "float";
+			case LONG -> "int64";
+			default -> "int";
+		};
+		return "cast<" + targetType + ">(" + result + ")";
 	}
 	private static String scriptString(String text, Tree origin) {
 		StringBuilder result = new StringBuilder("\"");
@@ -473,13 +521,14 @@ public final class JavaTranspiler {
 			case PLUS, PLUS_ASSIGNMENT -> "add"; case MINUS, MINUS_ASSIGNMENT -> "sub"; case MULTIPLY, MULTIPLY_ASSIGNMENT -> "mul";
 			case DIVIDE, DIVIDE_ASSIGNMENT -> "div"; case REMAINDER, REMAINDER_ASSIGNMENT -> "mod";
 			case AND, AND_ASSIGNMENT -> "and"; case OR, OR_ASSIGNMENT -> "or"; case XOR, XOR_ASSIGNMENT -> "xor";
-			case LEFT_SHIFT -> "shl"; case RIGHT_SHIFT -> "shr"; case UNSIGNED_RIGHT_SHIFT -> "ushr";
+			case LEFT_SHIFT, LEFT_SHIFT_ASSIGNMENT -> "shl"; case RIGHT_SHIFT, RIGHT_SHIFT_ASSIGNMENT -> "shr"; case UNSIGNED_RIGHT_SHIFT, UNSIGNED_RIGHT_SHIFT_ASSIGNMENT -> "ushr";
 			default -> "";
 		};
 	}
 	private static boolean pure(ExpressionTree tree) {
 		if (tree instanceof LiteralTree || tree instanceof IdentifierTree) return true;
 		if (tree instanceof ParenthesizedTree p) return pure(p.getExpression());
+		if (tree instanceof UnaryTree u && (u.getKind() == Tree.Kind.UNARY_MINUS || u.getKind() == Tree.Kind.UNARY_PLUS || u.getKind() == Tree.Kind.BITWISE_COMPLEMENT || u.getKind() == Tree.Kind.LOGICAL_COMPLEMENT)) return pure(u.getExpression());
 		if (tree instanceof BinaryTree b) return pure(b.getLeftOperand()) && pure(b.getRightOperand());
 		return false;
 	}

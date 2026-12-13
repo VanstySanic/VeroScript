@@ -8,7 +8,7 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_CURRENT_BINARY_DIR)
 endif()
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-	project(VeroScriptJavaSuite VERSION 0.6.1 LANGUAGES C CXX)
+	project(VeroScriptJavaSuite VERSION 0.7.1 LANGUAGES C CXX)
 	get_filename_component(_java_repository "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
 	set(VEROSCRIPT_MODULE_ROOT "${_java_repository}")
 	set(VS_BUILD_VEROSCRIPT_EMBEDDED_ONLY ON CACHE BOOL "Build the Java runtime dependencies")

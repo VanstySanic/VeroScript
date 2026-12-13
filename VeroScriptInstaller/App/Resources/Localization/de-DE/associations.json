@@ -1,0 +1,19 @@
+{
+  "Associations.Title": "Dateizuordnungen",
+  "Associations.Subtitle": "Optionale Einstellungen für den aktuellen Windows-Benutzer.",
+  "Associations.Source": ".vs zum Ausführen mit dieser Runtime registrieren (mit Dateisymbol)",
+  "Associations.Application": ".vsapp zum Ausführen mit dieser Runtime registrieren (mit Dateisymbol)",
+  "Associations.PackageIcon": ".vspkg-Symbol registrieren, falls noch kein Symbol registriert ist",
+  "Associations.ChooseDefaults": "Standard-Apps nach der Installation in den Windows-Einstellungen auswählen",
+  "Associations.Description": "Das Öffnen von .vs oder .vsapp führt die Datei aus. Die .vspkg-Option fügt lediglich ein Symbol hinzu. Bestehende Standardeinstellungen bleiben unter Ihrer Kontrolle; Windows verwendet möglicherweise das Symbol der ausgewählten App.",
+  "Associations.OpenDefaults": "Standard-App-Einstellungen öffnen",
+  "Associations.Review": "Ausführungshandler: {0}. Paketsymbol: {1}. Deaktivierte Optionen entfernen nur Einstellungen, die zu dieser Installation gehören.",
+  "Associations.DefaultReview": "Wählen Sie nach der Installation Standard-Apps für .vs und .vsapp in den Windows-Einstellungen aus.",
+  "Associations.Remove": "Nur die zu dieser Installation gehörenden Handler und Symbolverweise entfernen; andere Apps und spätere Benutzeränderungen beibehalten.",
+  "Associations.None": "deaktiviert",
+  "Associations.Enabled": "aktiviert",
+  "Associations.Preserved": "Einige Registrierungswerte gehören zu einer anderen Installation oder wurden geändert. Sie wurden beibehalten.",
+  "Associations.DefaultRequested": "Standard-App-Einstellungen wurden angefordert. Wählen Sie diese Runtime in Windows für .vs und/oder .vsapp aus, um Ihre Auswahl zu bestätigen.",
+  "Associations.DefaultFailed": "Die Installation war erfolgreich, aber die Windows-Einstellungen konnten nicht geöffnet werden. Öffnen Sie Einstellungen > Apps > Standard-Apps oder versuchen Sie die Schaltfläche unten.",
+  "Associations.DefaultUnavailable": "Die Installation war erfolgreich. Ein vollständiger Ausführungshandler konnte nicht ohne Überschreiben bestehender Änderungen registriert werden; die Standard-App-Einstellungen wurden nicht geöffnet."
+}

@@ -1066,6 +1066,20 @@ namespace VeroScript::Tooling::Detail
 			OutSymbols.push_back(std::move(Pair));
 		}
 
+		{
+			FDocumentSymbol StdPair;
+			StdPair.Kind = EDocumentSymbolKind::Struct;
+			StdPair.Name = "std.pair<T, U>";
+			StdPair.Detail = "soft builtin";
+			StdPair.bExported = true;
+			StdPair.Children.push_back(MakeField("first", "T"));
+			StdPair.Children.push_back(MakeField("second", "U"));
+			StdPair.Children.push_back(MakeCtor("pair", "()"));
+			StdPair.Children.push_back(MakeCtor("pair", "(T first, U second)"));
+			MarkSoft(StdPair);
+			OutSymbols.push_back(std::move(StdPair));
+		}
+
 		if (!ProgramHasUserHandleArity1(Program))
 		{
 			FDocumentSymbol HandleSymbol;
@@ -1080,6 +1094,20 @@ namespace VeroScript::Tooling::Detail
 			HandleSymbol.Children.push_back(MakeMethodSymbol("get", "const T& () const"));
 			MarkSoft(HandleSymbol);
 			OutSymbols.push_back(std::move(HandleSymbol));
+		}
+		{
+			FDocumentSymbol StdHandleSymbol;
+			StdHandleSymbol.Kind = EDocumentSymbolKind::Class;
+			StdHandleSymbol.Name = "std.handle<T>";
+			StdHandleSymbol.Detail = "soft builtin";
+			StdHandleSymbol.bExported = true;
+			StdHandleSymbol.Children.push_back(MakeField("value", "T"));
+			StdHandleSymbol.Children.push_back(MakeCtor("handle", "()"));
+			StdHandleSymbol.Children.push_back(MakeCtor("handle", "(T v)"));
+			StdHandleSymbol.Children.push_back(MakeMethodSymbol("get", "T& ()"));
+			StdHandleSymbol.Children.push_back(MakeMethodSymbol("get", "const T& () const"));
+			MarkSoft(StdHandleSymbol);
+			OutSymbols.push_back(std::move(StdHandleSymbol));
 		}
 
 		if (!ProgramHasUserTypeArity(Program, "optional", 1))
@@ -1536,7 +1564,7 @@ namespace VeroScript::Tooling::Detail
 		AddFunctionSymbol(Program, OutSymbols, "__std_last_find", "int64 (string value, string needle)");
 		AddFunctionSymbol(Program, OutSymbols, "__std_repeat", "string (string value, int64 count)");
 		AddFunctionSymbol(Program, OutSymbols, "__std_parse<T>", "T (string text)", "Optional integer radix 2..36; parsing consumes the whole trimmed token.");
-		AddFunctionSymbol(Program, OutSymbols, "__std_try_parse<T>", "bool (string text, ref T result)", "Optional integer radix 2..36; format/range failure preserves result.");
+		AddFunctionSymbol(Program, OutSymbols, "__std_try_parse<T>", "bool (string text, T& result)", "Optional integer radix 2..36; format/range failure preserves result.");
 		AddFunctionSymbol(Program, OutSymbols, "__std_encode_utf8", "std::memory::buffer (string text)");
 		AddFunctionSymbol(Program, OutSymbols, "__std_decode_utf8", "string (std::memory::buffer bytes)", "Also accepts memory view and readonly_view; invalid UTF-8 is an error.");
 		AddFunctionSymbol(Program, OutSymbols, "__std_is_valid_utf8", "bool (string text)", "Also accepts memory buffer, view and readonly_view.");
@@ -1628,7 +1656,7 @@ namespace VeroScript::Tooling::Detail
 		AddFunctionSymbol(Program, OutSymbols, "random_next_bool", "bool (array<unsigned int> engine)");
 
 		AddFunctionSymbol(Program, OutSymbols, "__memory_available", "bool ()");
-		AddFunctionSymbol(Program, OutSymbols, "__memory_address", "uint64 (ref T value)");
+		AddFunctionSymbol(Program, OutSymbols, "__memory_address", "uint64 (T& value)");
 		AddFunctionSymbol(Program, OutSymbols, "__memory_object_id", "uint64 (T object)");
 		AddFunctionSymbol(Program, OutSymbols, "__memory_object_address", "uint64 (T object)");
 		AddFunctionSymbol(Program, OutSymbols, "__memory_data_address", "uint64 (region bytes)");
@@ -1856,9 +1884,9 @@ namespace VeroScript::Tooling::Detail
 			for (const auto& [Method, Signature] : SourceMetadataBuiltinMethods(Head))
 			{
 				if (std::none_of(Symbol.Children.begin(), Symbol.Children.end(),
-						[Method](const auto& Child)
+						[MethodName = Method](const auto& Child)
 						{
-							return Child.Name == Method;
+							return Child.Name == MethodName;
 						}))
 				{
 					Symbol.Children.push_back(MakeMethodSymbol(Method, Signature));

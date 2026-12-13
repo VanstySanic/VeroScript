@@ -14,4 +14,4 @@
 
 [Http](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-[en-US](../../en-US/Reference/multipart.md) · [fr-FR](../../fr-FR/Reference/multipart.md) · [ja-JP](../../ja-JP/Reference/multipart.md) · [ko-KR](../../ko-KR/Reference/multipart.md) · [zh-CN](../../zh-CN/Reference/multipart.md) · [zh-TW](multipart.md)
+[en-US](../../en-US/Reference/multipart.md) · [de-DE](../../de-DE/Reference/multipart.md) · [es-ES](../../es-ES/Reference/multipart.md) · [fr-FR](../../fr-FR/Reference/multipart.md) · [it-IT](../../it-IT/Reference/multipart.md) · [ja-JP](../../ja-JP/Reference/multipart.md) · [ko-KR](../../ko-KR/Reference/multipart.md) · [pt-BR](../../pt-BR/Reference/multipart.md) · [ru-RU](../../ru-RU/Reference/multipart.md) · [zh-CN](../../zh-CN/Reference/multipart.md) · [zh-TW](multipart.md)

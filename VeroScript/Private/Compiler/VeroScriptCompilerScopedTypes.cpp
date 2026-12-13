@@ -156,7 +156,16 @@ namespace VeroScript
 						{
 							continue;
 						}
-						if (Declaration.Bounds.empty())
+						bool bHasShorthandConcept = false;
+						for (const auto& Param : Declaration.TemplateParameters.GetParameters())
+						{
+							if (!Param.ConceptConstraintName.empty())
+							{
+								bHasShorthandConcept = true;
+								break;
+							}
+						}
+						if (Declaration.Bounds.empty() && !bHasShorthandConcept && !Declaration.RequiresClause.Condition)
 						{
 							return true;
 						}
@@ -199,8 +208,17 @@ namespace VeroScript
 						{
 							return false;
 						}
-						return CheckTypeParamBounds(TemplateParameterNames(Declaration), Declaration.Bounds, Concrete,
-						    Declaration.ModulePath, Use.Location, "type");
+						return RequireDeclarationConstraints(
+						    Declaration.TemplateParameters,
+						    Declaration.TypeParams,
+						    Declaration.Bounds,
+						    Declaration.RequiresClause,
+						    Concrete,
+						    Declaration.ModulePath,
+						    Declaration.Name.rfind('.') == std::string::npos ? std::string{} : Declaration.Name.substr(0, Declaration.Name.rfind('.')),
+						    Declaration.Name,
+						    Declaration.Location,
+						    Use.Location);
 					}
 					return true;
 				};

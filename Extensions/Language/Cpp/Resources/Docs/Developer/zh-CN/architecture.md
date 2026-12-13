@@ -43,4 +43,4 @@ TCP 示例测试使用独立子进程，限制网络等待并回收进程，不�
 
 [开发文档](index.md) · [VeroScript](../../../../../../../Resources/Docs/Developer/zh-CN/index.md)
 
-语言: [en-US](../en-US/architecture.md) · [fr-FR](../fr-FR/architecture.md) · [ja-JP](../ja-JP/architecture.md) · [ko-KR](../ko-KR/architecture.md) · [zh-CN](architecture.md) · [zh-TW](../zh-TW/architecture.md)
+语言: [en-US](../en-US/architecture.md) · [de-DE](../de-DE/architecture.md) · [es-ES](../es-ES/architecture.md) · [fr-FR](../fr-FR/architecture.md) · [it-IT](../it-IT/architecture.md) · [ja-JP](../ja-JP/architecture.md) · [ko-KR](../ko-KR/architecture.md) · [pt-BR](../pt-BR/architecture.md) · [ru-RU](../ru-RU/architecture.md) · [zh-CN](architecture.md) · [zh-TW](../zh-TW/architecture.md)

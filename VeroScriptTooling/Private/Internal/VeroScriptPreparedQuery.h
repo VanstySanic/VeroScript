@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "VeroScriptAnalysisControl.h"
 #include "VeroScriptAstClone.h"
 #include "VeroScriptPreparedQuerySession.h"
 #include "VeroScriptProgramPreparation.h"
@@ -151,7 +152,10 @@ namespace VeroScript::Tooling::Detail
 		}
 		// Query consumers retain their existing ownership shape. The complete clone
 		// carries preparation state and all generated source lifetime anchors.
-		Program = CloneProgram(Result.Prepared->GetProgram());
+		{
+			const FAnalysisStage CloneStage("prepare.clone");
+			Program = CloneProgram(Result.Prepared->GetProgram());
+		}
 		ApplyProcessingSourceMaps(Program->SourceMetadata.get(), Program->PreprocessLineMaps);
 		if (Shared)
 		{

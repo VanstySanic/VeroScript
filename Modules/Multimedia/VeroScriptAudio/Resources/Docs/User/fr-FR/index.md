@@ -1,6 +1,6 @@
 # VeroScriptAudio — Services audio
 
-Audio fournit des contrats natifs indépendants et des liaisons `VS::Audio` facultatives. Utilisez `find_package(VeroScriptAudio 0.6.1 EXACT CONFIG REQUIRED)` avec `VeroScript::Audio`, ou `VeroScriptVisual` avec `COMPONENTS Audio`. Le contrat de base ne dépend ni de SDL, Threads, Platform, ni de Core. Les scripts exigent le Core correspondant et une fabrique de service fournie par l’hôte. Installez le fournisseur choisi pour le matériel ; SDL utilise `audio/sdl3`, contrat `veroscript.audio`, version 0.6.1.
+Audio fournit des contrats natifs indépendants et des liaisons `VS::Audio` facultatives. Utilisez `find_package(VeroScriptAudio 0.7.1 EXACT CONFIG REQUIRED)` avec `VeroScript::Audio`, ou `VeroScriptVisual` avec `COMPONENTS Audio`. Le contrat de base ne dépend ni de SDL, Threads, Platform, ni de Core. Les scripts exigent le Core correspondant et une fabrique de service fournie par l’hôte. Installez le fournisseur choisi pour le matériel ; SDL utilise `audio/sdl3`, contrat `veroscript.audio`, version 0.7.1.
 
 Les requêtes de capacités, de périphériques, d’état des flux et de tampons immuables sont des méthodes const, utilisables dans une capture par valeur en lecture seule. Ajouter des échantillons, consommer les données enregistrées, modifier ou fermer un flux nécessite un récepteur modifiable ; utilisez `mutable` ou une capture par référence modifiable.
 
@@ -39,4 +39,4 @@ Voir [VeroScriptSdl3 — Fondations — Audio](../../../../../Backend/VeroScript
 
 [VeroScript](../../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

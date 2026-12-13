@@ -137,4 +137,4 @@ C 回归验证跨阶段状态、输入复制、生成／诊断、无效输入回
 
 [开发文档](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/zh-CN/index.md)
 
-语言: [en-US](../en-US/abi-and-lifetime.md) · [fr-FR](../fr-FR/abi-and-lifetime.md) · [ja-JP](../ja-JP/abi-and-lifetime.md) · [ko-KR](../ko-KR/abi-and-lifetime.md) · [zh-CN](abi-and-lifetime.md) · [zh-TW](../zh-TW/abi-and-lifetime.md)
+语言: [en-US](../en-US/abi-and-lifetime.md) · [de-DE](../de-DE/abi-and-lifetime.md) · [es-ES](../es-ES/abi-and-lifetime.md) · [fr-FR](../fr-FR/abi-and-lifetime.md) · [it-IT](../it-IT/abi-and-lifetime.md) · [ja-JP](../ja-JP/abi-and-lifetime.md) · [ko-KR](../ko-KR/abi-and-lifetime.md) · [pt-BR](../pt-BR/abi-and-lifetime.md) · [ru-RU](../ru-RU/abi-and-lifetime.md) · [zh-CN](abi-and-lifetime.md) · [zh-TW](../zh-TW/abi-and-lifetime.md)

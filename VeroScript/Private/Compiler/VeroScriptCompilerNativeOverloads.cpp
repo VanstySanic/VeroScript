@@ -106,20 +106,16 @@ namespace VeroScript
 		std::vector<std::string> Types;
 		for (const FExpr* Arg : Arguments)
 		{
-			std::string Type;
-			if (!Arg || !TryResolveExprTypeName(UnwrapRefOperand(*Arg), Type))
-			{
-				Type.clear();
-			}
-			else if (Arg->Kind == EExprKind::Ref)
-			{
-				Type = EncodeRefCallArgType(UnwrapRefOperand(*Arg), std::move(Type));
-			}
-			Types.push_back(std::move(Type));
+			Types.push_back(Arg ? EncodeOperatorArgType(*Arg) : std::string{});
 		}
-		int BestScore = (std::numeric_limits<int>::min)();
-		bool BestBoxing = true;
-		std::vector<FCandidate> Best;
+		struct FViableNative
+		{
+			FCandidate Candidate;
+			std::vector<std::string> Params;
+			bool Boxing = false;
+			int BaseBorrowPenalty = 0;
+		};
+		std::vector<FViableNative> ViableList;
 		for (const auto& C : Candidates)
 		{
 			const auto& N = (*ActiveNatives)[C.Index];
@@ -127,18 +123,18 @@ namespace VeroScript
 			{
 				continue;
 			}
-			int Score = 0;
 			std::vector<std::string> Params;
 			bool Viable = true;
+			int BaseBorrowPenalty = 0;
 			for (std::size_t I = 0; I < Types.size(); ++I)
 			{
 				const auto P = I + C.First;
 				std::string Type = ResolveNativeParamTypeName(N, P);
 				const auto Flags = NativeParamFlagAt(N, P);
-				int ReferencePenalty = 0;
+				const bool bExplicitRefArg = Types[I].rfind("ref ", 0) == 0 || Types[I].rfind("const ref ", 0) == 0;
 				if (NativeParamFlagIsRef(Flags))
 				{
-					if (Types[I].rfind("ref ", 0) == 0 || Types[I].rfind("const ref ", 0) == 0)
+					if (bExplicitRefArg)
 					{
 						const auto ArgumentType = CanonicalTypeNameForCoercion(std::string(Runtime::StripReferenceTypeName(Types[I])));
 						if (NativeParamFlagIsMutableRef(Flags) && ArgumentType != CanonicalTypeNameForCoercion(Type))
@@ -150,22 +146,25 @@ namespace VeroScript
 								break;
 							}
 							Type = ArgumentType;
-							ReferencePenalty = 1;
+							BaseBorrowPenalty += 1;
 						}
-						Type = ((Flags & NativeParamFlagConstRef) ? "const ref " : "ref ") + Type;
 					}
-					else
-					// Native value inputs may omit `ref` (no slot write-back).
-					// Prefer an ordinary value signature when both are viable.
-					{
-						ReferencePenalty = NativeParamFlagIsMutableRef(Flags) ? 2 : 1;
-					}
+					Type = ((Flags & NativeParamFlagConstRef) ? "const ref " : "ref ") + Type;
+				}
+				else if (bExplicitRefArg)
+				{
+					Viable = false;
+					break;
 				}
 				int Contribution = 0;
-				const bool NullHostArgument = Types[I] == "nullptr" && N.ParamTypes[P] == ENativeType::HostObject;
+				std::string NumericCheckType = Types[I];
+				if (NumericCheckType.rfind("const lvalue ", 0) == 0) NumericCheckType.erase(0, 13);
+				else if (NumericCheckType.rfind("lvalue ", 0) == 0) NumericCheckType.erase(0, 7);
+				else if (NumericCheckType.rfind("rvalue ", 0) == 0) NumericCheckType.erase(0, 7);
+				const bool NullHostArgument = NumericCheckType == "nullptr" && N.ParamTypes[P] == ENativeType::HostObject;
 				const bool Matches = NullHostArgument
 				    ? !NativeParamFlagIsMutableRef(Flags) && NativeHostParameterAllowsNull(ActiveBindings, N, P, Type)
-				    : !Types[I].empty() && Numerics::ValidateArgumentType(N, P, CanonicalTypeNameForCoercion(Types[I])) &&
+				    : !Types[I].empty() && Numerics::ValidateArgumentType(N, P, CanonicalTypeNameForCoercion(NumericCheckType)) &&
 				        TryScoreArgParamTypes(Types[I], Type, Contribution);
 				if (!Matches)
 				{
@@ -173,23 +172,38 @@ namespace VeroScript
 					break;
 				}
 				Params.push_back(std::move(Type));
-				Score += Contribution - ReferencePenalty;
 			}
 			if (!Viable)
 			{
 				continue;
 			}
 			const bool Boxing = CompilerDetail::NeedsVariantBoxing(Types, Params);
-			if (Best.empty() || (BestBoxing && !Boxing) || (BestBoxing == Boxing && Score > BestScore))
+			ViableList.push_back({C, std::move(Params), Boxing, BaseBorrowPenalty});
+		}
+		if (std::any_of(ViableList.begin(), ViableList.end(), [](const FViableNative& V) { return !V.Boxing; }))
+		{
+			ViableList.erase(std::remove_if(ViableList.begin(), ViableList.end(),
+			                     [](const FViableNative& V) { return V.Boxing; }),
+			    ViableList.end());
+		}
+		const auto OriginalViable = ViableList;
+		ViableList.erase(std::remove_if(ViableList.begin(), ViableList.end(), [&](const FViableNative& Candidate)
+		{
+			return std::any_of(OriginalViable.begin(), OriginalViable.end(), [&](const FViableNative& Other)
 			{
-				Best.assign(1, C);
-				BestScore = Score;
-				BestBoxing = Boxing;
-			}
-			else if (BestBoxing == Boxing && Score == BestScore)
-			{
-				Best.push_back(C);
-			}
+				if (Other.Candidate.Index == Candidate.Candidate.Index) return false;
+				if (PreferOperatorReferenceOverload(Types, Other.Params, Candidate.Params)) return true;
+				if (PreferOperatorReferenceOverload(Types, Candidate.Params, Other.Params)) return false;
+				if (Other.Params == Candidate.Params && Other.BaseBorrowPenalty < Candidate.BaseBorrowPenalty) return true;
+				return false;
+			});
+		}),
+		    ViableList.end());
+		std::vector<FCandidate> Best;
+		Best.reserve(ViableList.size());
+		for (const auto& V : ViableList)
+		{
+			Best.push_back(V.Candidate);
 		}
 		// Receiver constness breaks ties only between instance methods. A static
 		// method has no receiver conversion and must not silently win that tie.

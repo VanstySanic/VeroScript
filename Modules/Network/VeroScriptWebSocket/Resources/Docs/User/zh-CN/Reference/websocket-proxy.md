@@ -51,4 +51,4 @@ VS::WebSocket::operation opening=VS::WebSocket::connect_with_options(context,"ws
 
 [WebSocket](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-[en-US](../../en-US/Reference/websocket-proxy.md) · [fr-FR](../../fr-FR/Reference/websocket-proxy.md) · [ja-JP](../../ja-JP/Reference/websocket-proxy.md) · [ko-KR](../../ko-KR/Reference/websocket-proxy.md) · [zh-CN](websocket-proxy.md) · [zh-TW](../../zh-TW/Reference/websocket-proxy.md)
+[en-US](../../en-US/Reference/websocket-proxy.md) · [de-DE](../../de-DE/Reference/websocket-proxy.md) · [es-ES](../../es-ES/Reference/websocket-proxy.md) · [fr-FR](../../fr-FR/Reference/websocket-proxy.md) · [it-IT](../../it-IT/Reference/websocket-proxy.md) · [ja-JP](../../ja-JP/Reference/websocket-proxy.md) · [ko-KR](../../ko-KR/Reference/websocket-proxy.md) · [pt-BR](../../pt-BR/Reference/websocket-proxy.md) · [ru-RU](../../ru-RU/Reference/websocket-proxy.md) · [zh-CN](websocket-proxy.md) · [zh-TW](../../zh-TW/Reference/websocket-proxy.md)

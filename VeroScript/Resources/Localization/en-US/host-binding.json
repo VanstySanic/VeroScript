@@ -83,5 +83,7 @@
   "diag.hostbinding_function_metadata_requires_a_public_function": "host function metadata requires a public function",
   "diag.hostbinding_generic_cast_has_invalid_signature": "generic host-object cast has an invalid signature",
   "diag.hostbinding_param_metadata_count_mismatch": "host binding parameter metadata count must match the parameter-type count",
-  "diag.hostbinding_function_metadata_registration_failed": "host function metadata registration failed"
+  "diag.hostbinding_function_metadata_registration_failed": "host function metadata registration failed",
+  "diag.hostbinding_struct_key_maps_unsupported": "script struct-keyed maps are not supported across native host boundaries",
+  "diag.hostbinding_struct_key_sets_unsupported": "script struct-keyed sets are not supported across native host boundaries"
 }

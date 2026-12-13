@@ -83,7 +83,7 @@ interface IDescribable
 };
 ```
 
-A default method remains part of the interface contract; only an unimplemented pure virtual method prevents concrete instantiation.
+A default method remains part of the interface contract; only an unimplemented pure virtual method prevents concrete instantiation. An overriding type or external caller can explicitly invoke a specific interface's default implementation using `IDescribable::describe()` (inside an instance method) or `obj.IDescribable::describe()`, provided the static receiver type implements or inherits that interface and a unique executable default body exists.
 
 ## Interface inheritance
 
@@ -143,4 +143,4 @@ Nested types, local declarations, access rules and segmented generic arguments a
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](interfaces.md) · [fr-FR](../../fr-FR/language-basics/interfaces.md) · [ja-JP](../../ja-JP/language-basics/interfaces.md) · [ko-KR](../../ko-KR/language-basics/interfaces.md) · [zh-CN](../../zh-CN/language-basics/interfaces.md) · [zh-TW](../../zh-TW/language-basics/interfaces.md)
+Language: [en-US](interfaces.md) · [de-DE](../../de-DE/language-basics/interfaces.md) · [es-ES](../../es-ES/language-basics/interfaces.md) · [fr-FR](../../fr-FR/language-basics/interfaces.md) · [it-IT](../../it-IT/language-basics/interfaces.md) · [ja-JP](../../ja-JP/language-basics/interfaces.md) · [ko-KR](../../ko-KR/language-basics/interfaces.md) · [pt-BR](../../pt-BR/language-basics/interfaces.md) · [ru-RU](../../ru-RU/language-basics/interfaces.md) · [zh-CN](../../zh-CN/language-basics/interfaces.md) · [zh-TW](../../zh-TW/language-basics/interfaces.md)

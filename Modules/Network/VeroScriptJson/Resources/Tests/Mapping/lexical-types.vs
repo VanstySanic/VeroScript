@@ -19,11 +19,11 @@ public:
 	static Outer::Item create(VS::Json::value input,VS::Json::mapping_context context) { return Outer::Item(); }
 	static bool encode(const Outer::Item& input,VS::Json::value& output,VS::Json::mapping_context context)
 	{
-		return VS::Json::converter<int>::encode(ref input.value,ref output,context);
+		return VS::Json::converter<int>::encode(&input.value,&output,context);
 	}
 	static bool decode(VS::Json::value input,Outer::Item& output,VS::Json::mapping_context context)
 	{
-		return VS::Json::converter<int>::decode(input,ref output.value,context);
+		return VS::Json::converter<int>::decode(input,&output.value,context);
 	}
 	static VS::Json::value schema(VS::Json::mapping_context context)
 	{
@@ -52,7 +52,7 @@ int local_table()
 	@JsonPolymorphic(base="ScopedBase",variants=(item="ScopedCase"))
 	class Table {};
 	ScopedBase input=ScopedCase();
-	VS::Json::value data=VS::Json::custom_converter<ScopedBase,Table>::write(ref input);
+	VS::Json::value data=VS::Json::custom_converter<ScopedBase,Table>::write(&input);
 	ScopedBase copy=VS::Json::custom_converter<ScopedBase,Table>::read(data);
 	assert(data.get("kind").as_string()=="item" && copy.marker==2);
 	return 0;
@@ -61,21 +61,21 @@ int local_table()
 int main()
 {
 	JsonGuard guard=JsonGuard();
-	VS::Json::value guard_data=VS::Json::converter<JsonGuard>::write(ref guard);
+	VS::Json::value guard_data=VS::Json::converter<JsonGuard>::write(&guard);
 	assert(guard_data.get("value").as_int64()==29);
 	JsonGuard guard_copy=VS::Json::converter<JsonGuard>::read(guard_data);
 	assert(guard_copy.value==29);
 	Outer outer=Outer();
 	assert(outer.read()==5 && local_value()==11 && cast<int>(Outer::State::Ready)==1);
 	Outer::Item item=Outer::Item();
-	VS::Json::value data=VS::Json::custom_converter<Outer::Item,ItemAdapter>::write(ref item);
+	VS::Json::value data=VS::Json::custom_converter<Outer::Item,ItemAdapter>::write(&item);
 	assert(data.as_int64()==7);
 	Outer::Item copy=VS::Json::custom_converter<Outer::Item,ItemAdapter>::read(VS::Json::from_int(19));
 	assert(copy.value==19);
 	VS::Json::schema schema=VS::Json::compile_schema(VS::Json::custom_converter<Outer::Item,ItemAdapter>::schema());
 	assert(schema.is_valid(data));
 	ScopedBase input=ScopedCase();
-	data=VS::Json::custom_converter<ScopedBase,Tables::Table>::write(ref input);
+	data=VS::Json::custom_converter<ScopedBase,Tables::Table>::write(&input);
 	ScopedBase restored=VS::Json::custom_converter<ScopedBase,Tables::Table>::read(data);
 	assert(restored.marker==2 && data.get("value").get("value").as_int64()==3);
 	schema=VS::Json::compile_schema(VS::Json::custom_converter<ScopedBase,Tables::Table>::schema());

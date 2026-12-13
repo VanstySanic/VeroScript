@@ -6,7 +6,7 @@
 
 デスクトップの既定は VEROSCRIPT_BUILD_PACKAGE_MANAGER=ON、embedded/mobile/Wasm/Python-only は OFF です。固定した静的 curl、miniz、nlohmann/json、PicoSHA2 とライセンスをモジュールで保持します。VEROSCRIPT_PACKAGE_MANAGER_USE_SYSTEM_CURL または既存 CURL ターゲットでは CURL 7.85+ と対応依存が必要です。同梱 curl は SHA-256 で固定します。
 
-VeroScriptPackageManager のインストールコンポーネントはヘッダー、ライブラリ、スキーマ、依存識別情報、法的通知を出力します。サンプルと README はインストールせず、六言語文書は Resources で公開します。同梱 curl のビルドコンポーネントも導入し、Core SDK のパッケージ処理は両方を実行します。その後、公開する Core SDK バージョンと実際の一時配置 Core ライブラリの SHA-256 に依存情報を確定します。シンボル除去後も対象とし、ネイティブ製品版や以前のハッシュだけでは不十分です。外部 Core SDK 利用テストでは HTTP トランスポートも作成し、ZIP/HTTP のリンク依存を検証します。ソース API の英語診断と構造化 code はパッケージの表示文から独立して保持します。
+VeroScriptPackageManager のインストールコンポーネントはヘッダー、ライブラリ、スキーマ、依存識別情報、法的通知を出力します。サンプルと README はインストールせず、多言語文書は Resources で公開します。同梱 curl のビルドコンポーネントも導入し、Core SDK のパッケージ処理は両方を実行します。その後、公開する Core SDK バージョンと実際の一時配置 Core ライブラリの SHA-256 に依存情報を確定します。シンボル除去後も対象とし、ネイティブ製品版や以前のハッシュだけでは不十分です。外部 Core SDK 利用テストでは HTTP トランスポートも作成し、ZIP/HTTP のリンク依存を検証します。ソース API の英語診断と構造化 code はパッケージの表示文から独立して保持します。
 
 <a id="native-module-compatibility"></a>
 
@@ -76,4 +76,4 @@ python Resources/Tools/Packaging/veroscript_docs.py check-collection
 
 ---
 
-[VeroScript](../../../../../Resources/Docs/Developer/ja-JP/index.md) · [en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[VeroScript](../../../../../Resources/Docs/Developer/ja-JP/index.md) · [en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

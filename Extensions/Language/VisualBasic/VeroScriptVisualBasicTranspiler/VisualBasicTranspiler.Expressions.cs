@@ -129,7 +129,7 @@ public static partial class VisualBasicTranspiler
 					{
 						throw Unsupported(argument.Syntax, "ByRef field on a conditional receiver");
 					}
-					expression = "ref " + expression;
+					expression = "&" + expression;
 				}
 				arguments[parameter.Ordinal] = expression;
 			}

@@ -103,14 +103,14 @@ namespace
 		Session.SetJitBackendFactory(JitFactory);
 		Session.SetExecutionBackend(Backend);
 		const auto Load = Session.LoadSource(R"VS(
-int return_zero(ref int value) { value = 91; return 0; }
-int exit_zero(ref int value) { value = 91; exit(0); return 0; }
-int exit_nonzero(ref int value) { value = 91; exit(13); return 0; }
-int fail(ref int value) { value = 91; assert(value == 0); return 0; }
-int call_return() { function(ref int)->int f = return_zero; return host_nested(f); }
-int call_exit_zero() { function(ref int)->int f = exit_zero; return host_nested(f); }
-int call_exit_nonzero() { function(ref int)->int f = exit_nonzero; return host_nested(f); }
-int call_failure() { function(ref int)->int f = fail; return host_nested(f); }
+int return_zero(int& value) { value = 91; return 0; }
+int exit_zero(int& value) { value = 91; exit(0); return 0; }
+int exit_nonzero(int& value) { value = 91; exit(13); return 0; }
+int fail(int& value) { value = 91; assert(value == 0); return 0; }
+int call_return() { function(int&)->int f = return_zero; return host_nested(f); }
+int call_exit_zero() { function(int&)->int f = exit_zero; return host_nested(f); }
+int call_exit_nonzero() { function(int&)->int f = exit_nonzero; return host_nested(f); }
+int call_failure() { function(int&)->int f = fail; return host_nested(f); }
 int reuse() { return 42; }
 )VS", "<sdk-nested-calls>");
 		if (!Load.bSuccess)

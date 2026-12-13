@@ -92,4 +92,4 @@ C++ 会话默认将执行取消控制器用于编译扩展；通过 `SetExecutio
 
 [开发文档](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/zh-CN/index.md)
 
-语言: [en-US](../en-US/script-compile-extensions.md) · [fr-FR](../fr-FR/script-compile-extensions.md) · [ja-JP](../ja-JP/script-compile-extensions.md) · [ko-KR](../ko-KR/script-compile-extensions.md) · [zh-CN](script-compile-extensions.md) · [zh-TW](../zh-TW/script-compile-extensions.md)
+语言: [en-US](../en-US/script-compile-extensions.md) · [de-DE](../de-DE/script-compile-extensions.md) · [es-ES](../es-ES/script-compile-extensions.md) · [fr-FR](../fr-FR/script-compile-extensions.md) · [it-IT](../it-IT/script-compile-extensions.md) · [ja-JP](../ja-JP/script-compile-extensions.md) · [ko-KR](../ko-KR/script-compile-extensions.md) · [pt-BR](../pt-BR/script-compile-extensions.md) · [ru-RU](../ru-RU/script-compile-extensions.md) · [zh-CN](script-compile-extensions.md) · [zh-TW](../zh-TW/script-compile-extensions.md)

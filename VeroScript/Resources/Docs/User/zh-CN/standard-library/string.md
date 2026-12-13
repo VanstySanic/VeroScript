@@ -106,4 +106,4 @@ format 的 x/X 现在完整支持 64 位十进制整数：正数可达 UINT64_MA
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/standard-library/string.md) · [fr-FR](../../fr-FR/standard-library/string.md) · [ja-JP](../../ja-JP/standard-library/string.md) · [ko-KR](../../ko-KR/standard-library/string.md) · [zh-CN](string.md) · [zh-TW](../../zh-TW/standard-library/string.md)
+语言: [en-US](../../en-US/standard-library/string.md) · [de-DE](../../de-DE/standard-library/string.md) · [es-ES](../../es-ES/standard-library/string.md) · [fr-FR](../../fr-FR/standard-library/string.md) · [it-IT](../../it-IT/standard-library/string.md) · [ja-JP](../../ja-JP/standard-library/string.md) · [ko-KR](../../ko-KR/standard-library/string.md) · [pt-BR](../../pt-BR/standard-library/string.md) · [ru-RU](../../ru-RU/standard-library/string.md) · [zh-CN](string.md) · [zh-TW](../../zh-TW/standard-library/string.md)

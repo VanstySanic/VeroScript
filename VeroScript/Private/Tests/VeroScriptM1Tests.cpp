@@ -188,7 +188,7 @@ int main()
 				"int i = 0; int limit = 5; while (i < limit) { "
 				"i = i + 1; if (i == 3) limit = 3; } print(i); }",
 				"17\n1\n18\n0\n19\n0\n1\n1\n3\n",
-				"local comparison branches preserve stack values, ref bounds and integer precision",
+				"local comparison branches preserve stack values, bounds& and integer precision",
 				Backend))
 		{
 			return EXIT_FAILURE;
@@ -271,7 +271,7 @@ int main()
 		"void main() {\n"
 		"\tint first = 1, second = first + 2, third = second + 3;\n"
 		"\tconst int copied = third, next = copied + 1;\n"
-		"\tint storage = 4; ref int left = storage, right = left; left = 9;\n"
+		"\tint storage = 4; int& left = storage, right = left; left = 9;\n"
 		"\tint total = 0; for (int i = 0, end = 3; i < end; i++) { total += i; }\n"
 		"\tif (true) int scoped = 5, derived = scoped + 1;\n"
 		"\tfn()->int capture = [=]() -> int => third;\n"
@@ -387,7 +387,7 @@ int main()
 			"void main() { for (int a; a < 3;) {} }", "use of unassigned local variable 'a'",
 			"reading an unassigned for-init variable is diagnosed")
 		|| !ExpectCompileFailureAt(
-			"void main() { for (ref int a; false;) {} }", "reference variable requires an initializer that binds it to a target", 29,
+			"void main() { for (int& a; false;) {} }", "reference variable requires an initializer that binds it to a target", 26,
 			"for-init reference requires a binding", "diag.compiler_reference_variable_requires_an_initializer")
 		|| !ExpectCompileFailureContaining(
 			"void main() { int first = 1, second; int third = second; }", "use of unassigned local variable 'second'",
@@ -790,9 +790,9 @@ int main()
 
 	if (!ExpectOutput(
 			"void bump(uint64& value){value+=1u64;}"
-			"void main(){uint64 value=18446744073709551615u64;bump(ref value);print(value);"
-			"fn(ref unsigned long)->void add=[](unsigned long& item)->void{item+=2u64;};"
-			"add(ref value);print(value);}",
+			"void main(){uint64 value=18446744073709551615u64;bump(&value);print(value);"
+			"fn(unsigned long&)->void add=[](unsigned long& item)->void{item+=2u64;};"
+			"add(&value);print(value);}",
 			"0\n2\n", "fused unsigned reference and lambda addition retains unsigned storage"))
 	{
 		return EXIT_FAILURE;

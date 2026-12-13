@@ -1468,7 +1468,7 @@ namespace VeroScript
 					{
 						std::string PairBase;
 						std::vector<std::string> PairArgs;
-						if (SplitUserGenericTypeApp(DeclaredElementType, PairBase, PairArgs) && PairBase == "pair" && PairArgs.size() == 2)
+						if (SplitUserGenericTypeApp(DeclaredElementType, PairBase, PairArgs) && (PairBase == "pair" || PairBase == "std.pair") && PairArgs.size() == 2)
 						{
 							PairFirst = PairArgs[0];
 							PairSecond = PairArgs[1];
@@ -3010,40 +3010,79 @@ namespace VeroScript
 			ReplayConstexprWorkBefore = ConstantEvaluationState ? ConstantEvaluationState->Work : 0u;
 		}
 
-		if (!RunBlockDefiniteAssignment(Body) || !CompileBlock(Body))
+		if (!RunBlockDefiniteAssignment(Body))
 		{
 			RestoreOuterFunctionState();
 			return false;
 		}
-		if (EffectiveReturnType == "void" && !CompilerDetail::BlockAlwaysReturns(Body))
+		const bool bNormalExitReachable =
+		    ActiveDefiniteAssignment ? ActiveDefiniteAssignment->bNormalExitReachable : true;
+		if (!CompileBlock(Body))
+		{
+			RestoreOuterFunctionState();
+			return false;
+		}
+		if (bNormalExitReachable && (EffectiveReturnType == "void" || bAllowImplicitZeroReturn))
 		{
 			FBytecodeConstant Zero;
 			Zero.Kind = EConstantKind::I32;
 			FEmitter Emitter = MakeEmitter();
 			Emitter.EmitU16Operand(EOpcode::ConstI32, AddConstant(Zero));
 			Emitter.Emit(EOpcode::Return);
-		}
-
-		if (EffectiveReturnType != "void" && !CompilerDetail::BlockAlwaysReturns(Body) && bAllowImplicitZeroReturn)
-		{
-			FBytecodeConstant Zero;
-			Zero.Kind = EConstantKind::I32;
-			FEmitter Emitter = MakeEmitter();
-			Emitter.EmitU16Operand(EOpcode::ConstI32, AddConstant(Zero));
-			Emitter.Emit(EOpcode::Return);
-		}
-
-		if (EffectiveReturnType != "void" && !CompilerDetail::BlockAlwaysReturns(Body) && !bAllowImplicitZeroReturn)
-		{
-			ReportErrorId("diag.missing_return_in_function", Location, {Name});
-			RestoreOuterFunctionState();
-			return false;
 		}
 
 		if (!ResolveAndPatchGotos())
 		{
 			RestoreOuterFunctionState();
 			return false;
+		}
+
+		if (EffectiveReturnType != "void" && bNormalExitReachable && !bAllowImplicitZeroReturn)
+		{
+			ReportErrorId("diag.missing_return_in_function", Location, {DisplayFunctionName(Name)});
+			RestoreOuterFunctionState();
+			return false;
+		}
+
+		// When normal exit is statically unreachable (e.g. `while (true) {}` or
+		// exhaustive `if/else` returns), a control-flow instruction such as
+		// `JmpIfFalse` or `Jmp` may still target `Code.size()`. Emit an unreachable
+		// sentinel return so branch targets always land on a valid instruction
+		// boundary for both the VM and compiled backends (`BuildCompiledFunctionPlan`).
+		if (!bNormalExitReachable && CurrentFunction)
+		{
+			bool bHasEndBranchTarget = false;
+			const auto& Code = CurrentFunction->Code;
+			for (std::size_t Ip = 0; Ip < Code.size();)
+			{
+				const EOpcode Op = static_cast<EOpcode>(Code[Ip]);
+				const std::size_t Size = Bytecode::InstructionSize(Op);
+				if (Size == 0 || Size > Code.size() - Ip)
+				{
+					break;
+				}
+				if (Op == EOpcode::Jmp || Op == EOpcode::JmpIfFalse ||
+				    Op == EOpcode::JmpIfLocalGeImm || Op == EOpcode::BeginLocalStatic)
+				{
+					const std::int64_t Target =
+					    static_cast<std::int64_t>(Ip + Size) +
+					    Bytecode::ReadI32LE(Code.data() + Ip + Size - 4);
+					if (Target == static_cast<std::int64_t>(Code.size()))
+					{
+						bHasEndBranchTarget = true;
+						break;
+					}
+				}
+				Ip += Size;
+			}
+			if (bHasEndBranchTarget)
+			{
+				FBytecodeConstant Zero;
+				Zero.Kind = EConstantKind::I32;
+				FEmitter Emitter = MakeEmitter();
+				Emitter.EmitU16Operand(EOpcode::ConstI32, AddConstant(Zero));
+				Emitter.Emit(EOpcode::Return);
+			}
 		}
 
 		// Close the function parameter/capture scope so LocalDebugInfos records
@@ -3065,6 +3104,10 @@ namespace VeroScript
 		if (bCanReplayOrCapture)
 		{
 			++FCompileEmissionScope::Current->Stats.EmittedFunctions;
+			if (FCompileEmissionScope::Current->bRecordIdentities)
+			{
+				FCompileEmissionScope::Current->EmittedFunctionNames.push_back(Name);
+			}
 			if (!HasError() &&
 			    ReplayTypesBefore == Module->Types.size() &&
 			    ReplayMethodBindingsBefore == MethodBindingCodegenInfo.size() &&
@@ -3080,6 +3123,7 @@ namespace VeroScript
 			else if (!HasError())
 			{
 				++FCompileEmissionScope::Current->Stats.FallbackSideEffect;
+				++FCompileEmissionScope::Current->Stats.CaptureRejectSideEffect;
 			}
 		}
 
@@ -3280,8 +3324,23 @@ namespace VeroScript
 			};
 			Callbacks.TryEvaluateConstantBool = [this](const FExpr& Expression) -> std::optional<bool>
 			{
+				const bool bSavedHasError = bHasError;
+				const auto SavedError = Error;
+				const std::size_t SavedDiagCount = Diagnostics.size();
+				const std::uint64_t SavedWork = ConstantEvaluationState ? ConstantEvaluationState->Work : 0;
 				const FTemplateEvaluationResult Value = EvaluateTemplateExpression(
 					Expression, CurrentModulePath, ActiveTypeSubst, CurrentNamespacePrefix, true, nullptr, true);
+				if (ConstantEvaluationState)
+				{
+					ConstantEvaluationState->Work = SavedWork;
+				}
+				if (bHasError && !bSavedHasError)
+				{
+					bHasError = false;
+					Error = SavedError;
+					Diagnostics.resize(SavedDiagCount);
+					return std::nullopt;
+				}
 				if (!Value.Succeeded() || Value.Value.Type.bScopedEnum)
 				{
 					return std::nullopt;
@@ -3337,13 +3396,28 @@ namespace VeroScript
 					return;
 				}
 				Scopes.back().Locals[Decl.Name] = 0;
+				const bool bSavedHasError = bHasError;
+				const auto SavedError = Error;
+				const std::size_t SavedDiagCount = Diagnostics.size();
+				const std::uint64_t SavedWork = ConstantEvaluationState ? ConstantEvaluationState->Work : 0;
 				FTemplateEvaluationResult Constant = EvaluateTemplateExpression(
-					*Decl.Initializer, CurrentModulePath, ActiveTypeSubst, CurrentNamespacePrefix, true, nullptr, true);
+					*Decl.Initializer, CurrentModulePath, ActiveTypeSubst, CurrentNamespacePrefix, true, nullptr, Decl.bConstexpr);
+				if (ConstantEvaluationState)
+				{
+					ConstantEvaluationState->Work = SavedWork;
+				}
+				if (bHasError && !bSavedHasError)
+				{
+					bHasError = false;
+					Error = SavedError;
+					Diagnostics.resize(SavedDiagCount);
+					return;
+				}
+				const std::string EffectiveType = SubstituteTypeName(Decl.TypeName);
 				if (!Constant.Succeeded())
 				{
 					return;
 				}
-				const std::string EffectiveType = SubstituteTypeName(Decl.TypeName);
 				if (EffectiveType != "auto")
 				{
 					FTemplateValueType ScalarType;
@@ -3525,8 +3599,23 @@ namespace VeroScript
 		};
 		Callbacks.TryEvaluateConstantBool = [this](const FExpr& Expression) -> std::optional<bool>
 		{
+			const bool bSavedHasError = bHasError;
+			const auto SavedError = Error;
+			const std::size_t SavedDiagCount = Diagnostics.size();
+			const std::uint64_t SavedWork = ConstantEvaluationState ? ConstantEvaluationState->Work : 0;
 			const FTemplateEvaluationResult Value = EvaluateTemplateExpression(
 				Expression, CurrentModulePath, ActiveTypeSubst, CurrentNamespacePrefix, true, nullptr, true);
+			if (ConstantEvaluationState)
+			{
+				ConstantEvaluationState->Work = SavedWork;
+			}
+			if (bHasError && !bSavedHasError)
+			{
+				bHasError = false;
+				Error = SavedError;
+				Diagnostics.resize(SavedDiagCount);
+				return std::nullopt;
+			}
 			if (!Value.Succeeded() || Value.Value.Type.bScopedEnum)
 			{
 				return std::nullopt;
@@ -3582,13 +3671,28 @@ namespace VeroScript
 				return;
 			}
 			Scopes.back().Locals[Decl.Name] = 0;
+			const bool bSavedHasError = bHasError;
+			const auto SavedError = Error;
+			const std::size_t SavedDiagCount = Diagnostics.size();
+			const std::uint64_t SavedWork = ConstantEvaluationState ? ConstantEvaluationState->Work : 0;
 			FTemplateEvaluationResult Constant = EvaluateTemplateExpression(
-				*Decl.Initializer, CurrentModulePath, ActiveTypeSubst, CurrentNamespacePrefix, true, nullptr, true);
+				*Decl.Initializer, CurrentModulePath, ActiveTypeSubst, CurrentNamespacePrefix, true, nullptr, Decl.bConstexpr);
+			if (ConstantEvaluationState)
+			{
+				ConstantEvaluationState->Work = SavedWork;
+			}
+			if (bHasError && !bSavedHasError)
+			{
+				bHasError = false;
+				Error = SavedError;
+				Diagnostics.resize(SavedDiagCount);
+				return;
+			}
+			const std::string EffectiveType = SubstituteTypeName(Decl.TypeName);
 			if (!Constant.Succeeded())
 			{
 				return;
 			}
-			const std::string EffectiveType = SubstituteTypeName(Decl.TypeName);
 			if (EffectiveType != "auto")
 			{
 				FTemplateValueType ScalarType;

@@ -43,7 +43,7 @@ callable handle には explicit retain、validity、invoke、destroy operation �
 
 ## ローカライズ ABI
 
-`vs_interop_locale_translate` は通常の初期化とプロセス言語に従い、モジュール所有のバッファーを確保します。不明なバイトと NUL を保持し、無効入力では出力をクリアします。すべての経路でバッファーを解放してください。C ヘッダーと `.def` エクスポートを揃え、ネイティブ検証と六言語の置換を確認します。メモリ確保失敗時は英語フォールバックが残る場合があります。
+`vs_interop_locale_translate` は通常の初期化とプロセス言語に従い、モジュール所有のバッファーを確保します。不明なバイトと NUL を保持し、無効入力では出力をクリアします。すべての経路でバッファーを解放してください。C ヘッダーと `.def` エクスポートを揃え、ネイティブ検証と全登録言語の置換を確認します。メモリ確保失敗時は英語フォールバックが残る場合があります。
 
 ## 公開前の検証
 
@@ -131,4 +131,4 @@ CMake の検証対象には `VeroScriptInteropTests`、`VeroScriptInteropExtende
 
 [開発者文書](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/ja-JP/index.md)
 
-言語: [en-US](../en-US/abi-and-lifetime.md) · [fr-FR](../fr-FR/abi-and-lifetime.md) · [ja-JP](abi-and-lifetime.md) · [ko-KR](../ko-KR/abi-and-lifetime.md) · [zh-CN](../zh-CN/abi-and-lifetime.md) · [zh-TW](../zh-TW/abi-and-lifetime.md)
+言語: [en-US](../en-US/abi-and-lifetime.md) · [de-DE](../de-DE/abi-and-lifetime.md) · [es-ES](../es-ES/abi-and-lifetime.md) · [fr-FR](../fr-FR/abi-and-lifetime.md) · [it-IT](../it-IT/abi-and-lifetime.md) · [ja-JP](abi-and-lifetime.md) · [ko-KR](../ko-KR/abi-and-lifetime.md) · [pt-BR](../pt-BR/abi-and-lifetime.md) · [ru-RU](../ru-RU/abi-and-lifetime.md) · [zh-CN](../zh-CN/abi-and-lifetime.md) · [zh-TW](../zh-TW/abi-and-lifetime.md)

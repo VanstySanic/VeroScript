@@ -64,6 +64,10 @@ namespace VeroScript
 		{
 			return Compiler.GetSymbolLinkageName(Module, Exported, Name);
 		}
+		const FConceptDecl* FindConcept(std::string_view Name, const std::string& Module, const std::string& Namespace) const
+		{
+			return Compiler.FindConceptDecl(Name, Module, Namespace);
+		}
 		void RefreshDeclarationIndexes()
 		{
 			Compiler.IndexSourceDeclarations(*Compiler.ActiveProgram);
@@ -114,7 +118,7 @@ namespace VeroScript
 			return Compiler.CanonicalTypeNameForCoercion(Type(T, Module, Namespace));
 		}
 
-		bool ValidateTemplateDeclarations(const FProgram& Program)
+		bool ValidateTemplateDeclarations(FProgram& Program)
 		{
 			// Defaults are checked before the runtime module and interface tables
 			// exist. Validate signatures without attempting runtime type layouts.
@@ -128,11 +132,123 @@ namespace VeroScript
 				std::unique_ptr<FBytecodeModule> Original;
 			} RestoreModule{Compiler.Module, std::move(Compiler.Module)};
 
-			const auto Check = [&](const FTemplateParameterList& Parameters, const std::string& Module,
+			const auto Check = [&](FTemplateParameterList& Parameters,
+			                       std::vector<std::string>& TypeParams,
+			                       std::vector<std::string>& TypeParamDefaults,
+			                       const std::string& Module,
 			                       std::unordered_map<std::string, std::string> Bindings)
 			{
 				bool Defaulted = false;
 				Compiler.CurrentModulePath = Module;
+				// First resolve any deferred shorthand parameters now that all declarations
+				// (including processor-generated enums/types/concepts) are present.
+				bool bModifiedParams = false;
+				auto MutableParams = Parameters.GetParameters();
+				std::unordered_map<std::string, std::string> DisambigBindings = Bindings;
+				for (std::size_t Index = 0; Index < Parameters.GetEnclosingCount(); ++Index)
+				{
+					const auto& EnclosingParam = MutableParams[Index];
+					if (EnclosingParam.Kind == ETemplateParameterKind::Type)
+					{
+						DisambigBindings.emplace(EnclosingParam.Name, "@type_parameter_" + EnclosingParam.Id);
+					}
+				}
+				for (std::size_t Index = 0; Index < MutableParams.size(); ++Index)
+				{
+					auto& Param = MutableParams[Index];
+					if (!Param.bPendingShorthandDisambiguation)
+					{
+						DisambigBindings.emplace(Param.Name, Param.Kind == ETemplateParameterKind::Type ? "@type_parameter_" + std::to_string(Index) : "@dependent-value:" + Param.ValueTypeName);
+						continue;
+					}
+					Compiler.CurrentNamespacePrefix = Param.Namespace;
+					std::string AmbiguousConcept;
+					const FConceptDecl* const Concept = Compiler.FindConceptDecl(
+					    Param.PendingLeadingName, Module, Param.Namespace, &AmbiguousConcept);
+					if (!AmbiguousConcept.empty())
+					{
+						Compiler.ReportError(AmbiguousConcept, Param.Location);
+						return false;
+					}
+					FTemplateValueType DummyValType;
+					const bool bIsValueType = Compiler.ResolveTemplateValueType(Param.PendingLeadingName, Module, DisambigBindings, DummyValType);
+					const std::string QualifiedLead = Compiler.QualifyTypeName(
+					    Compiler.NormalizeTypeAlias(Param.PendingLeadingName, Module), Module);
+					const bool bIsAnyType = bIsValueType ||
+					    Compiler.IsClassOrStructType(QualifiedLead) ||
+					    Compiler.IsInterfaceTypeName(QualifiedLead) ||
+					    Compiler.FindEnumDeclaration(QualifiedLead) != nullptr;
+					if (Concept && bIsAnyType)
+					{
+						Compiler.ReportError(
+						    "ambiguous template parameter constraint/type '" + Param.PendingLeadingName +
+						        "': matches both concept '" + Concept->Name + "' and a visible type; qualify explicitly",
+						    Param.Location);
+						return false;
+					}
+					if (!Concept && !bIsAnyType)
+					{
+						Compiler.ReportError(
+						    "unknown concept or value type '" + Param.PendingLeadingName + "' in template parameter",
+						    Param.Location);
+						return false;
+					}
+					if (!Concept && bIsValueType)
+					{
+						Param.Kind = ETemplateParameterKind::Value;
+						Param.ValueTypeName = Param.PendingLeadingName;
+						Param.DefaultTypeName.clear();
+						Param.bPendingShorthandDisambiguation = false;
+						if (!Param.PendingDefaultSource.empty())
+						{
+							Param.DefaultSource = Param.PendingDefaultSource;
+							VeroScriptLexer DefLexer(Param.DefaultSource, Module);
+							VeroScriptParser DefParser(DefLexer.Tokenize(), Module, &Program);
+							std::vector<std::string> ActiveT;
+							for (const auto& KV : DisambigBindings) ActiveT.push_back(KV.first);
+							Param.DefaultValue = DefParser.ParseExpressionFragment(Param.Namespace, ActiveT);
+							if (!Param.DefaultValue || DefParser.HasError())
+							{
+								Compiler.ReportError("invalid template value default: " + DefParser.GetError().Message, Param.PendingDefaultLocation);
+								return false;
+							}
+						}
+						bModifiedParams = true;
+					}
+					else if (!Concept && bIsAnyType)
+					{
+						Compiler.ReportError(
+						    "template value parameter requires an integral, bool, or enum type (if '" +
+						        Param.PendingLeadingName + "' is an interface, use 'where " + Param.Name +
+						        " : " + Param.PendingLeadingName + "')",
+						    Param.Location);
+						return false;
+					}
+					else
+					{
+						Param.Kind = ETemplateParameterKind::Type;
+						Param.ConceptConstraintName = Param.PendingLeadingName;
+						Param.bPendingShorthandDisambiguation = false;
+						bModifiedParams = true;
+					}
+					DisambigBindings.emplace(Param.Name, Param.Kind == ETemplateParameterKind::Type ? "@type_parameter_" + std::to_string(Index) : "@dependent-value:" + Param.ValueTypeName);
+				}
+				if (bModifiedParams)
+				{
+					const std::size_t Enclosing = Parameters.GetEnclosingCount();
+					Parameters.Assign(std::move(MutableParams), Enclosing);
+					TypeParams.clear();
+					TypeParamDefaults.clear();
+					for (std::size_t I = Enclosing; I < Parameters.GetParameters().size(); ++I)
+					{
+						const auto& P = Parameters.GetParameters()[I];
+						if (P.Kind == ETemplateParameterKind::Type)
+						{
+							TypeParams.push_back(P.Name);
+							TypeParamDefaults.push_back(P.DefaultTypeName);
+						}
+					}
+				}
 				// Captured environments are already bound as a whole, independently
 				// of the local declaration's own left-to-right parameter list.
 				for (std::size_t Index = 0; Index < Parameters.GetEnclosingCount(); ++Index)
@@ -148,6 +264,44 @@ namespace VeroScript
 					CheckAnalysisCancellation();
 					const auto& Parameter = Parameters.GetParameters()[Index];
 					Compiler.CurrentNamespacePrefix = Parameter.Namespace;
+					if (!Parameter.ConceptConstraintName.empty())
+					{
+						std::string AmbiguousConcept;
+						const FConceptDecl* const Concept = Compiler.FindConceptDecl(
+						    Parameter.ConceptConstraintName, Module, Parameter.Namespace, &AmbiguousConcept);
+						if (!AmbiguousConcept.empty())
+						{
+							Compiler.ReportError(AmbiguousConcept, Parameter.Location);
+							return false;
+						}
+						if (!Concept)
+						{
+							Compiler.ReportError(
+							    "unknown concept '" + Parameter.ConceptConstraintName + "' in template parameter",
+							    Parameter.Location);
+							return false;
+						}
+						const auto& CParams = Concept->TemplateParameters.GetParameters();
+						if (CParams.empty() || CParams.front().Kind != ETemplateParameterKind::Type)
+						{
+							Compiler.ReportError(
+							    "concept '" + Concept->Name + "' cannot be used as a type parameter shorthand because its first parameter is a value parameter; use a trailing 'requires " +
+							        Parameter.ConceptConstraintName + "<...>' clause",
+							    Parameter.Location);
+							return false;
+						}
+						for (std::size_t CI = 1; CI < CParams.size(); ++CI)
+						{
+							if (!CParams[CI].HasDefault())
+							{
+								Compiler.ReportError(
+								    "concept '" + Concept->Name + "' requires additional arguments without defaults and cannot be used as a type parameter shorthand; use a trailing 'requires " +
+								        Parameter.ConceptConstraintName + "<...>' clause",
+								    Parameter.Location);
+								return false;
+							}
+						}
+					}
 					if (Index >= Parameters.GetEnclosingCount() && Bindings.count(Parameter.Name))
 					{
 						Compiler.ReportError("template parameter shadows an enclosing parameter", Parameter.Location);
@@ -209,23 +363,23 @@ namespace VeroScript
 				}
 				return true;
 			};
-			const auto Types = [&](const auto& Declarations)
+			const auto Types = [&](auto& Declarations)
 			{
-				for (const auto& Declaration : Declarations)
+				for (auto& Declaration : Declarations)
 				{
 					if (!Compiler.ConstantBranchState->Includes(Declaration.Scope.ScopeId))
 					{
 						continue;
 					}
-					if (!Check(Declaration.TemplateParameters, Declaration.ModulePath, {})) return false;
+					if (!Check(Declaration.TemplateParameters, Declaration.TypeParams, Declaration.TypeParamDefaults, Declaration.ModulePath, {})) return false;
 					std::unordered_map<std::string, std::string> Owner;
 					for (const auto& Parameter : Declaration.TemplateParameters.GetParameters())
 					{
 						Owner.emplace(Parameter.Name, Parameter.Kind == ETemplateParameterKind::Type ? "@type_parameter_" + Parameter.Id : "@dependent-value:" + Parameter.ValueTypeName);
 					}
-					for (const auto& Method : Declaration.Methods)
+					for (auto& Method : Declaration.Methods)
 					{
-						if (!Check(Method.TemplateParameters, Declaration.ModulePath, Owner)) return false;
+						if (!Check(Method.TemplateParameters, Method.TypeParams, Method.TypeParamDefaults, Declaration.ModulePath, Owner)) return false;
 						if (!TemplateParameterNames(Method).empty())
 						{
 							auto Names = Declaration.TypeParams;
@@ -246,9 +400,9 @@ namespace VeroScript
 				return true;
 			};
 			if (!Types(Program.Classes) || !Types(Program.Structs) || !Types(Program.Interfaces)) return false;
-			for (const auto& Function : Program.Functions)
+			for (auto& Function : Program.Functions)
 			{
-				if (!Check(Function.TemplateParameters, Function.ModulePath, {})) return false;
+				if (!Check(Function.TemplateParameters, Function.TypeParams, Function.TypeParamDefaults, Function.ModulePath, {})) return false;
 			}
 			return !Compiler.HasError();
 		}
@@ -729,31 +883,132 @@ namespace VeroScript
 		    const TDeclaration& Definition, const std::string& DeclarationModule = {},
 		    const std::string& DefinitionModule = {})
 		{
-			// Binding transfers only the body; the declaration retains its bounds.
-			// Omitted `where` therefore inherits the contract, while an explicit
+			// Binding transfers only the body; the declaration retains its bounds and constraints.
+			// Omitted `where` / `requires` / shorthand therefore inherits the contract, while an explicit
 			// definition clause must still be equivalent in its own module.
-			if (Definition.Bounds.empty())
+			const auto HasShorthand = [](const TDeclaration& D)
+			{
+				for (const auto& P : D.TemplateParameters.GetParameters())
+				{
+					if (!P.ConceptConstraintName.empty()) return true;
+				}
+				return false;
+			};
+			if (!Definition.Bounds.empty())
+			{
+				const auto Canonical = [&](const TDeclaration& F, const std::string& ContextModule)
+				{
+					std::string Module = ContextModule;
+					if constexpr (std::is_same_v<TDeclaration, FFunctionDecl>)
+					{
+						Module = F.ModulePath;
+					}
+					std::multiset<std::pair<std::string, std::string>> Bounds;
+					for (const auto& B : F.Bounds)
+					{
+						Bounds.emplace(
+						    TemplatePattern(F, B.TypeParam), A.Type(TemplatePattern(F, B.InterfaceTypeName), Module, NamespaceOf(F.Name)));
+					}
+
+					return Bounds;
+				};
+				if (Canonical(Declaration, DeclarationModule) != Canonical(Definition, DefinitionModule))
+				{
+					return false;
+				}
+			}
+			const bool bDefHasConstraints = HasShorthand(Definition) || Definition.RequiresClause.Condition != nullptr;
+			if (!bDefHasConstraints)
 			{
 				return true;
 			}
-
-			const auto Canonical = [&](const TDeclaration& F, const std::string& ContextModule)
+			const auto CanonicalConstraints = [&](const TDeclaration& F, const std::string& ContextModule)
 			{
 				std::string Module = ContextModule;
 				if constexpr (std::is_same_v<TDeclaration, FFunctionDecl>)
 				{
 					Module = F.ModulePath;
 				}
-				std::multiset<std::pair<std::string, std::string>> Bounds;
-				for (const auto& B : F.Bounds)
+				const std::string Ns = NamespaceOf(F.Name);
+				std::vector<std::string> Clauses;
+				const auto& Params = F.TemplateParameters.GetParameters();
+				for (std::size_t I = 0; I < Params.size(); ++I)
 				{
-					Bounds.emplace(
-					    TemplatePattern(F, B.TypeParam), A.Type(TemplatePattern(F, B.InterfaceTypeName), Module, NamespaceOf(F.Name)));
+					if (!Params[I].ConceptConstraintName.empty())
+					{
+						const FConceptDecl* C = A.FindConcept(Params[I].ConceptConstraintName, Module, Ns);
+						const std::string CId = C ? (C->ModulePath + ":" + C->Name) : Params[I].ConceptConstraintName;
+						Clauses.push_back(CId + "<__template_parameter_" + std::to_string(I) + ">");
+					}
 				}
-
-				return Bounds;
+				if (F.RequiresClause.Condition)
+				{
+					// Normalize single concept ref `C<T>` identically to shorthand `C T`,
+					// and normalize general expressions by positional template parameter replacement.
+					const FExpr& Cond = *F.RequiresClause.Condition;
+					auto TryCanonicalConceptRef = [&](const FExpr& E, std::string& Out) -> bool
+					{
+						std::string Name;
+						const std::vector<std::string>* Args = nullptr;
+						if (E.Kind == EExprKind::Identifier)
+						{
+							const auto& Id = static_cast<const FIdentifierExpr&>(E);
+							if (!Id.bExplicitTemplateArguments) return false;
+							Name = Id.Name;
+							Args = &Id.TypeArgs;
+						}
+						else if (E.Kind == EExprKind::MemberAccess)
+						{
+							const auto& Mem = static_cast<const FMemberAccessExpr&>(E);
+							if (!Mem.bExplicitTemplateArguments) return false;
+							Name = Mem.Member;
+							const FExpr* Obj = Mem.Object.get();
+							while (Obj)
+							{
+								if (Obj->Kind == EExprKind::Identifier)
+								{
+									Name = static_cast<const FIdentifierExpr*>(Obj)->Name + "." + Name;
+									break;
+								}
+								if (Obj->Kind == EExprKind::MemberAccess)
+								{
+									const auto* P = static_cast<const FMemberAccessExpr*>(Obj);
+									Name = P->Member + "." + Name;
+									Obj = P->Object.get();
+									continue;
+								}
+								return false;
+							}
+							Args = &Mem.TypeArgs;
+						}
+						else
+						{
+							return false;
+						}
+						const FConceptDecl* C = A.FindConcept(Name, Module, Ns);
+						const std::string CId = C ? (C->ModulePath + ":" + C->Name) : Name;
+						Out = CId + "<";
+						for (std::size_t AI = 0; AI < Args->size(); ++AI)
+						{
+							if (AI > 0) Out += ",";
+							Out += TemplatePattern(F, (*Args)[AI]);
+						}
+						Out += ">";
+						return true;
+					};
+					std::string SingleRef;
+					if (TryCanonicalConceptRef(Cond, SingleRef))
+					{
+						Clauses.push_back(std::move(SingleRef));
+					}
+					else
+					{
+						Clauses.push_back("expr:" + TemplatePattern(F, F.RequiresClause.ConditionSource));
+					}
+				}
+				return Clauses;
 			};
-			return Canonical(Declaration, DeclarationModule) == Canonical(Definition, DefinitionModule);
+			return CanonicalConstraints(Declaration, DeclarationModule) == CanonicalConstraints(Definition, DefinitionModule);
 		}
 		bool BindSource(FProgram& P, FProgramPreparationAccess& A, std::vector<FOwner>& Os,
 		    std::vector<FScriptError>& Diagnostics, const FAnnotationProcessingOptions& Options)

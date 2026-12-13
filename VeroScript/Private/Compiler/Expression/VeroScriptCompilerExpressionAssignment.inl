@@ -210,18 +210,54 @@
 							Emitter.EmitU16Operand(EOpcode::LoadLocal, OldValueSlot);
 						}
 						std::string RightType;
-						if (!TryResolveExprTypeName(*Assign.Value, RightType) || (!TryEmitIncDecUnitOne(Emitter, Assign, ValueType, RightType) && !CompileExpression(*Assign.Value)))
+						if (!TryResolveExprTypeName(*Assign.Value, RightType))
+						{
+							ReportError("compound assignment value type could not be resolved", Expression.Location);
+							return false;
+						}
+						if (ValueType == "void" || RightType == "void")
+						{
+							ReportError("cannot use void value in expression", Expression.Location);
+							return false;
+						}
+						if (!TryEmitIncDecUnitOne(Emitter, Assign, ValueType, RightType) && !CompileExpression(*Assign.Value))
 						{
 							return false;
 						}
+						std::string OverloadedResultType;
 						if (!EmitCompoundAssignOp(
 						        Emitter,
 						        Assign.CompoundOp,
 						        ValueType,
 						        RightType,
-						        Expression.Location, nullptr, Assign.Value.get()))
+						        Expression.Location, &OverloadedResultType, Assign.Value.get()))
 						{
 							return false;
+						}
+						if (OverloadedResultType == "void")
+						{
+							Emitter.Emit(EOpcode::Pop);
+							Emitter.EmitU16Operand(
+							    EOpcode::LoadLocal,
+							    Assign.bFromPostfixIncDec ? OldValueSlot : RefSlot);
+							return true;
+						}
+						const std::string ResultTypeName = ResolveCompoundAssignResultType(
+						    Assign.CompoundOp,
+						    ValueType,
+						    RightType,
+						    OverloadedResultType);
+						if (!EmitValueCoercionBetweenTypes(
+						        Emitter,
+						        ValueType,
+						        ResultTypeName,
+						        Expression.Location))
+						{
+							return false;
+						}
+						if (NeedsPassByValueCopy(ValueType))
+						{
+							EmitValueCopy(Emitter, ValueType);
 						}
 					}
 					else
@@ -320,6 +356,17 @@
 						        StaticAccessOwner,
 						        bStaticTypeNameReceiver))
 						{
+							if (bStaticTypeNameReceiver)
+							{
+								if (!ValidateScopeAccessSeparator(*StaticMember.Object, StaticMember.Separator, StaticMember.SeparatorLocation, Expression.Location))
+								{
+									return false;
+								}
+							}
+							else if (!ValidateValueAccessSeparator(StaticMember.Separator, StaticMember.SeparatorLocation, Expression.Location))
+							{
+								return false;
+							}
 							if (!ValidateMemberAccess(
 							        Expression.Location,
 							        StaticAccessOwner,
@@ -423,6 +470,10 @@
 						        StaticMember.Member,
 						        NsGlobalLinkageName))
 						{
+							if (!ValidateScopeAccessSeparator(*StaticMember.Object, StaticMember.Separator, StaticMember.SeparatorLocation, Expression.Location))
+							{
+								return false;
+							}
 							if (GlobalVarConsts.find(NsGlobalLinkageName) != GlobalVarConsts.end())
 							{
 								ReportError("cannot assign to const", Expression.Location);
@@ -786,7 +837,11 @@
 							{
 								const std::string& OwnerName =
 								    static_cast<const FIdentifierExpr&>(*MemberAccess.Object).Name;
-								FScope::FMapEntryViewBinding EntryView;
+								if (!ValidateValueAccessSeparator(MemberAccess.Separator, MemberAccess.SeparatorLocation, Expression.Location))
+					{
+						return false;
+					}
+					FScope::FMapEntryViewBinding EntryView;
 								if (TryGetMapEntryViewBinding(OwnerName, EntryView))
 								{
 									if (!CanEmitGetIndexRefChain(*Assign.Target, false))
@@ -1128,6 +1183,10 @@
 						    static_cast<const FMemberAccessExpr&>(*Assign.Target);
 						if (MemberAccess.Object && IsSuperReceiver(*MemberAccess.Object))
 						{
+							if (!ValidateScopeAccessSeparator(*MemberAccess.Object, MemberAccess.Separator, MemberAccess.SeparatorLocation, Expression.Location))
+							{
+								return false;
+							}
 							if (!CurrentFunction || !CurrentFunction->bIsMethod)
 							{
 								ReportError(
@@ -1190,7 +1249,11 @@
 							    RightTypeName,
 							    Expression.Location);
 						}
-						FScope::FMapEntryViewBinding EntryView;
+						if (!ValidateValueAccessSeparator(MemberAccess.Separator, MemberAccess.SeparatorLocation, Expression.Location))
+					{
+						return false;
+					}
+					FScope::FMapEntryViewBinding EntryView;
 						std::vector<std::string> EntryMembers;
 						if (TryGetMapEntryViewMemberPath(*Assign.Target, EntryView, EntryMembers))
 						{
@@ -1774,7 +1837,11 @@
 						{
 							const std::string& OwnerName =
 							    static_cast<const FIdentifierExpr&>(*MemberAccess.Object).Name;
-							FScope::FMapEntryViewBinding EntryView;
+							if (!ValidateValueAccessSeparator(MemberAccess.Separator, MemberAccess.SeparatorLocation, Expression.Location))
+					{
+						return false;
+					}
+					FScope::FMapEntryViewBinding EntryView;
 							if (TryGetMapEntryViewBinding(OwnerName, EntryView))
 							{
 								if (!CanEmitGetIndexRefChain(*Assign.Target, false))
@@ -1921,6 +1988,10 @@
 					const FMemberAccessExpr& MemberAccess = static_cast<const FMemberAccessExpr&>(*Assign.Target);
 					if (MemberAccess.Object && IsSuperReceiver(*MemberAccess.Object))
 					{
+						if (!ValidateScopeAccessSeparator(*MemberAccess.Object, MemberAccess.Separator, MemberAccess.SeparatorLocation, Expression.Location))
+						{
+							return false;
+						}
 						if (!CurrentFunction || !CurrentFunction->bIsMethod)
 						{
 							ReportError(
@@ -2014,6 +2085,17 @@
 						        StaticAccessOwner,
 						        bStaticTypeNameReceiver))
 						{
+							if (bStaticTypeNameReceiver)
+							{
+								if (!ValidateScopeAccessSeparator(*MemberAccess.Object, MemberAccess.Separator, MemberAccess.SeparatorLocation, Expression.Location))
+								{
+									return false;
+								}
+							}
+							else if (!ValidateValueAccessSeparator(MemberAccess.Separator, MemberAccess.SeparatorLocation, Expression.Location))
+							{
+								return false;
+							}
 							if (!ValidateMemberAccess(
 							        Expression.Location,
 							        StaticAccessOwner,
@@ -2068,6 +2150,10 @@
 						        MemberAccess.Member,
 						        GlobalLinkageName))
 						{
+							if (!ValidateScopeAccessSeparator(*MemberAccess.Object, MemberAccess.Separator, MemberAccess.SeparatorLocation, Expression.Location))
+							{
+								return false;
+							}
 							std::uint16_t GlobalSlot = 0;
 							if (!GlobalLinkageName.empty() && ResolveGlobal(GlobalLinkageName, GlobalSlot))
 							{
@@ -2100,6 +2186,10 @@
 								return true;
 							}
 						}
+					}
+					if (!ValidateValueAccessSeparator(MemberAccess.Separator, MemberAccess.SeparatorLocation, Expression.Location))
+					{
+						return false;
 					}
 					FScope::FMapEntryViewBinding EntryView;
 					std::vector<std::string> EntryMembers;

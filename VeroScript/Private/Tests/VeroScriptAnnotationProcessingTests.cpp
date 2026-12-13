@@ -223,7 +223,9 @@ int main()
 		    "using Number=int;class Converter{private:Number operator Number(){return 1;}};"
 		    "void main(){Converter c=Converter();int n=c;}",
 		    "private-conversion.vs");
-		Expect(!PrivateConversion.bSuccess && PrivateConversion.Error.Message.find("private") != std::string::npos,
+		Expect(!PrivateConversion.bSuccess &&
+		        (PrivateConversion.Error.MessageId == "diag.inaccessible_member" ||
+		            PrivateConversion.Error.Message.find("cannot access member") != std::string::npos),
 		    "canonical conversion lookup still checks member access");
 		auto ConversionLibrary = VeroScriptCompile::CompileSource(
 		    "namespace N{export using Number=int;export using Other=int;}"
@@ -364,7 +366,7 @@ int main()
 			        "&>(value);print(view);}if(method.name()==\"Bump\"){method.invoke<void>(value,&n);print(n);}}}",
 			    "fixed-width-scalar-reflection.vs");
 			Expect(Run(ScalarReflection, "1\n9\n6\n"),
-			    "fixed-width reflection aliases preserve field access, ref returns, const refs and argument storage");
+			    "fixed-width reflection aliases preserve field access, &returns, const refs and argument storage");
 		}
 		FCompileOptions SeparateTargets = VeroScript::Test::MakeCompileOptions();
 		SeparateTargets.SourceOverlays = {
@@ -505,9 +507,9 @@ int main()
 				        "Acc& Target(Acc& target){return target;}"
 				        "const Convert& Operand(const Convert& operand){return operand;}"
 				        "void main(){const Convert operand=Convert();Acc a=Acc();a+=operand;"
-				        "Add(ref a,ref operand);Storage s=Storage();s.field+=operand;"
+				        "Add(&a,&operand);Storage s=Storage();s.field+=operand;"
 				        "array<Acc> items=array<Acc>();items.push(Acc());items[0]+=operand;"
-				        "global+=operand;Target(ref a)+=Operand(ref operand);"
+				        "global+=operand;Target(&a)+=Operand(&operand);"
 				        "print(a.value);print(s.field.value);print(items[0].value);print(global.value);}",
 				    "compound-const-runtime.vs");
 				Expect(Run(RuntimeCompound, "21\n7\n7\n7\n"),

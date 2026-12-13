@@ -286,7 +286,7 @@ namespace
 		Options.ModuleEnvironment = Make(Description);
 		const std::string Allowed = "import \"attribute.vs\"; int main(){"
 		    "std::attribute<NativeScope::Argument> value=std::attribute<NativeScope::Argument>();"
-		    "if(value.has_same_configuration(ref value)){return 0;} return 1;}";
+		    "if(value.has_same_configuration(&value)){return 0;} return 1;}";
 		const auto Compiled = VeroScriptCompile::CompileSource(Allowed, Main, Options);
 		Expect(Compiled.bSuccess && Compiled.Module &&
 		        Compiled.Module->RequiredExternalDependencies == Description.AvailableDependencies,

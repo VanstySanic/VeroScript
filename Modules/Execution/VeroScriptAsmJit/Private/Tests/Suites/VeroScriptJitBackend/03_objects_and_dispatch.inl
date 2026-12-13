@@ -807,7 +807,7 @@ void main() { print("{}", lookup()); }
 			"\tm[1] = 17;\n"
 			"\treturn m;\n"
 			"}\n"
-			"void set_map(ref map<int,int> out) {\n"
+			"void set_map(map<int,int>& out) {\n"
 			"\tmap<int,int> m = map<int,int>();\n"
 			"\tm[2] = 29;\n"
 			"\tout = m;\n"
@@ -816,7 +816,7 @@ void main() { print("{}", lookup()); }
 			"\tmap<int,int> a = make_map();\n"
 			"\tprint(a[1]);\n"
 			"\tmap<int,int> b = map<int,int>();\n"
-			"\tset_map(ref b);\n"
+			"\tset_map(&b);\n"
 			"\tprint(b[2]);\n"
 			"}\n";
 	std::unique_ptr<VeroScript::FBytecodeModule> Module = CompileSource(Source);
@@ -879,14 +879,14 @@ void main() { print("{}", lookup()); }
 {
 	// Ref params + index refs on the linear frame path (ResolveRefStorage).
 	const std::string Source =
-			"void bump(ref int x) { x = x + 1; }\n"
-			"void bump_at(ref array<int> xs, int i) { xs[i] = xs[i] + 1; }\n"
+			"void bump(int& x) { x = x + 1; }\n"
+			"void bump_at(array<int>& xs, int i) { xs[i] = xs[i] + 1; }\n"
 			"int ref_demo() {\n"
 			"\tint n = 10;\n"
-			"\tbump(ref n);\n"
+			"\tbump(&n);\n"
 			"\tarray<int> a = array<int>();\n"
 			"\ta.push(5);\n"
-			"\tbump(ref a[0]);\n"
+			"\tbump(&a[0]);\n"
 			"\treturn n + a[0];\n"
 			"}\n"
 			"int map_demo() {\n"
@@ -1273,7 +1273,7 @@ if (!TestAdditivePolymorphicTransformLoop())
 			"void main() { FieldBox value = FieldBox(); FieldBox other = FieldBox(); "
 			"print(touch(value, 3)); print(sum_field(value, 3)); "
 			"print(sum_field(other, 2)); print(sum_double(other, 2)); "
-			"int referenced = 1; sum_into(ref referenced, value, 3); print(referenced); }\n";
+			"int referenced = 1; sum_into(&referenced, value, 3); print(referenced); }\n";
 	std::unique_ptr<VeroScript::FBytecodeModule> Module = CompileSource(Source);
 	if (!Expect(static_cast<bool>(Module), "compile dynamic object-field suite"))
 	{
@@ -2281,7 +2281,7 @@ if (!TestAdditivePolymorphicTransformLoop())
 {
 	// ParamFlags mark refs; native leaves stay off ref functions; deque SetIndex is direct.
 	const std::string Source =
-			"void bump(ref int x) { x = x + 1; }\n"
+			"void bump(int& x) { x = x + 1; }\n"
 			"int leaf_method_host() {\n"
 			"\treturn 9;\n"
 			"}\n"
@@ -2298,7 +2298,7 @@ if (!TestAdditivePolymorphicTransformLoop())
 			"}\n"
 			"void main() {\n"
 			"\tint n = 3;\n"
-			"\tbump(ref n);\n"
+			"\tbump(&n);\n"
 			"\tprint(n);\n"
 			"\tprint(leaf_method_host());\n"
 			"\tHolder h = Holder();\n"

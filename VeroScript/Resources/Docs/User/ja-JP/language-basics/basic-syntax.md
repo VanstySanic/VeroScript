@@ -70,11 +70,13 @@ fn function
 if else while do for switch case default return break continue fallthrough goto
 try catch finally throw struct class interface enum
 import export using typedef namespace friend
-new delete this const ref static explicit
+new delete this const constexpr static explicit
 public protected private virtual override final
 where operator template in
-true false nullptr
+true false null nullptr
 ```
+
+`null` と `nullptr` は同一の null ハンドル意味論を持つ予約リテラルです。`concept`、`requires`、`mutable` は文脈依存キーワードであり、それぞれコンセプト宣言、テンプレート制約、フィールド宣言では言語定義の意味を持ちますが、それ以外の場所では通常の識別子として使用できます。従来の `ref` キーワードは `T&` および `&x` の導入に伴い 0.7.1 で廃止されました。
 
 キーワード セットは言語文法の一部です。新しいキーワードを使用すると、有効な識別子が使用できなくなる可能性があるため、ライブラリ コードではキーワードをパブリック名として使用しないようにする必要があります。
 
@@ -82,7 +84,7 @@ true false nullptr
 
 ## 同型の宣言グループと生文字列
 
-トップレベル、名前空間、ローカルの宣言では、その位置で有効な `const` / `ref` 修飾子と先頭の完全な型が同じ場合に複数の変数を導入できます。初期化子は左から右へ評価され、名前も同じ順で可視になります。
+トップレベル、名前空間、ローカルの宣言では、その位置で有効な `const` / `&` 修飾子と先頭の完全な型が同じ場合に複数の変数を導入できます。初期化子は左から右へ評価され、名前も同じ順で可視になります。
 
 ```VeroScript
 const int first = 1, second = first + 1;
@@ -104,6 +106,20 @@ second line";
 
 次に現れる最初の `"` がリテラルを閉じるため、生テキストには引用符を含められません。ワイド生文字列、カスタム区切り、文字列補間はありません。
 
+## 維持される同値構文
+
+VeroScript は、同一の意味論と実行時型に対応付けられる少数の同値なソース表記を意図的に維持しています。
+
+| 同値な表記 | 備考 |
+| --- | --- |
+| `typedef` と `using` | いずれも第 2 の実行時型を作らずに通常の型エイリアス、ジェネリック型エイリアス、エクスポート型エイリアスを宣言します。 |
+| `function` と `fn` | 同値な関数型表記です。値、クロージャ、デリゲート、オーバーロード間で互換的に使用できます。 |
+| `handle<T>` と `shared<T>` | 標準ラッパー型に束縛される際の同値な標準共有ボックス表記です。 |
+| `null` と `nullptr` | 同値な null ハンドルリテラルです。 |
+| `int main()` と `void main()` | いずれも有効なエントリポイントです。`int main()` は明示的な `return` なしで末尾に到達すると暗黙的に `0` を返します。 |
+| `template<T>` と名前後置の `<T>` | 関数、メソッド、クラス、構造体、インターフェース、コンセプトにおける同値なテンプレートパラメータヘッダーです。 |
+| `where` | 後置 `requires (...)` や `concept` 制約と並行して、インターフェース適合制約（`where T : IReader`）向けに維持されます。 |
+
 ## 意図的な構文境界
 
 VeroScript は単独の空文 `;` を拒否します。意図的に空の本体には `{}` を使用してください。一般的なコンマ式、`f(value: 1)` のような名前付き引数、`auto` 戻り値推論、構造化束縛、`sizeof` や `alignof` などの C++ レイアウト演算子には対応しません。宣言グループは同型の宣言にだけ使用し、明示的な戻り値型と言語またはコンテナー API を使用してください。
@@ -122,4 +138,4 @@ nested too deeply`、`expression chain is too long` などの diagnostic が出�
 
 [ユーザー文書](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../../en-US/language-basics/basic-syntax.md) · [fr-FR](../../fr-FR/language-basics/basic-syntax.md) · [ja-JP](basic-syntax.md) · [ko-KR](../../ko-KR/language-basics/basic-syntax.md) · [zh-CN](../../zh-CN/language-basics/basic-syntax.md) · [zh-TW](../../zh-TW/language-basics/basic-syntax.md)
+言語: [en-US](../../en-US/language-basics/basic-syntax.md) · [de-DE](../../de-DE/language-basics/basic-syntax.md) · [es-ES](../../es-ES/language-basics/basic-syntax.md) · [fr-FR](../../fr-FR/language-basics/basic-syntax.md) · [it-IT](../../it-IT/language-basics/basic-syntax.md) · [ja-JP](basic-syntax.md) · [ko-KR](../../ko-KR/language-basics/basic-syntax.md) · [pt-BR](../../pt-BR/language-basics/basic-syntax.md) · [ru-RU](../../ru-RU/language-basics/basic-syntax.md) · [zh-CN](../../zh-CN/language-basics/basic-syntax.md) · [zh-TW](../../zh-TW/language-basics/basic-syntax.md)

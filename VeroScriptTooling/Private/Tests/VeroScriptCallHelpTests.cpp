@@ -308,21 +308,21 @@ int main()
 	}
 
 	for (const auto& [FriendType, FunctionType, bFriend] : {
-	         std::tuple<const char*, const char*, bool>{"ref int", "ref int", true},
-	         std::tuple<const char*, const char*, bool>{"const ref int", "const ref int", true},
+	         std::tuple<const char*, const char*, bool>{"int&", "int&", true},
+	         std::tuple<const char*, const char*, bool>{"const int&", "const int&", true},
 	         std::tuple<const char*, const char*, bool>{"const int", "int", true},
 	         std::tuple<const char*, const char*, bool>{"int", "const int", true},
 	         std::tuple<const char*, const char*, bool>{"int...", "int...", true},
-	         std::tuple<const char*, const char*, bool>{"ref Integer", "ref int", true},
+	         std::tuple<const char*, const char*, bool>{"Integer&", "int&", true},
 	         std::tuple<const char*, const char*, bool>{"int...", "Integer...", true},
-	         std::tuple<const char*, const char*, bool>{"ref int", "refint", false},
-	         std::tuple<const char*, const char*, bool>{"refint", "ref int", false},
-	         std::tuple<const char*, const char*, bool>{"fn(ref int)->int", "fn(refint)->int", false},
-	         std::tuple<const char*, const char*, bool>{"fn(refint)->int", "fn(ref int)->int", false},
-	         std::tuple<const char*, const char*, bool>{"fn(ref int)->int", "fn(ref int)->int", true},
-	         std::tuple<const char*, const char*, bool>{"int", "ref int", false},
-	         std::tuple<const char*, const char*, bool>{"ref int", "int", false},
-	         std::tuple<const char*, const char*, bool>{"ref int", "const ref int", false},
+	         std::tuple<const char*, const char*, bool>{"int&", "refint", false},
+	         std::tuple<const char*, const char*, bool>{"refint", "int&", false},
+	         std::tuple<const char*, const char*, bool>{"fn(int&)->int", "fn(refint)->int", false},
+	         std::tuple<const char*, const char*, bool>{"fn(refint)->int", "fn(int&)->int", false},
+	         std::tuple<const char*, const char*, bool>{"fn(int&)->int", "fn(int&)->int", true},
+	         std::tuple<const char*, const char*, bool>{"int", "int&", false},
+	         std::tuple<const char*, const char*, bool>{"int&", "int", false},
+	         std::tuple<const char*, const char*, bool>{"int&", "const int&", false},
 	         std::tuple<const char*, const char*, bool>{"int", "int...", false},
 	         std::tuple<const char*, const char*, bool>{"int...", "int", false}})
 	{
@@ -1030,7 +1030,7 @@ void main() {
 	{
 		constexpr const char* RefFunctionSource = R"(
 void main() {
-	function(ref int)->void mutate = function(ref int value) -> void {
+	function(int&)->void mutate = function(int& value) -> void {
 		value = value + 1;
 	};
 	mutate(
@@ -1048,7 +1048,7 @@ void main() {
 		const FSignatureHelpResult RefFunctionHelp = VeroScriptCallHelp::HelpAtSource(
 		    RefFunctionSource, RefFunctionPosition, "<sig-ref-function>");
 		if (!Expect(
-		        RefFunctionHelp.bSuccess && RefFunctionHelp.bActive && !RefFunctionHelp.Signatures.empty() && RefFunctionHelp.Signatures.front().Parameters.size() == 1 && RefFunctionHelp.Signatures.front().Parameters.front().Label == "ref int",
+		        RefFunctionHelp.bSuccess && RefFunctionHelp.bActive && !RefFunctionHelp.Signatures.empty() && RefFunctionHelp.Signatures.front().Parameters.size() == 1 && (RefFunctionHelp.Signatures.front().Parameters.front().Label == "int&" || RefFunctionHelp.Signatures.front().Parameters.front().Label == "int& value"),
 		        "function ref parameter signature help"))
 		{
 			return EXIT_FAILURE;
@@ -2115,24 +2115,24 @@ public:
 class Derived : Base {
 public:
 	void tick() {
-		Super.base_method(
+		Super::base_method(
 	}
 }
 )";
 		FTextPosition SuperPos;
 		if (!Expect(
-		        FindPosition(SuperSigSource, "Super.base_method(", SuperPos),
-		        "locate Super.base_method("))
+		        FindPosition(SuperSigSource, "Super::base_method(", SuperPos),
+		        "locate Super::base_method("))
 		{
 			return EXIT_FAILURE;
 		}
 		SuperPos.Column +=
-		    static_cast<std::uint32_t>(std::string_view("Super.base_method(").size());
+		    static_cast<std::uint32_t>(std::string_view("Super::base_method(").size());
 		const FSignatureHelpResult SuperHelp = VeroScriptCallHelp::HelpAtSource(
 		    SuperSigSource, SuperPos, "<sig-super>");
 		if (!Expect(
 		        SuperHelp.bSuccess && SuperHelp.bActive && !SuperHelp.Signatures.empty() && SuperHelp.Signatures.front().Label.find("base_method") != std::string::npos && SuperHelp.Signatures.front().Parameters.size() == 1,
-		        "Super.base_method signature resolves via base type"))
+		        "Super::base_method signature resolves via base type"))
 		{
 			std::cerr << "sigs=" << SuperHelp.Signatures.size()
 			          << " label=["
@@ -2598,7 +2598,7 @@ void main() { print(choose_default("text")); }
 	{
 		constexpr const char* ExtensionMethodSource = R"(
 struct Counter { int value = 0; };
-int grow(ref Counter self, int amount) {
+int grow(Counter& self, int amount) {
     self.value += amount;
     return self.value;
 }

@@ -115,14 +115,14 @@ namespace VeroScript
 			FDefiniteAssignmentResult AnalyzeBlock(const FBlockStmt& Block)
 			{
 				CollectTrackedLocalsInBlock(Block);
-				if (TrackedDecls.empty())
-				{
-					return Result;
-				}
 				RunFixedPoint([&]()
 				{
 					FFlowState Entry = FFlowState::Reachable(TrackedDecls.size());
-					(void)VisitBlock(Block, Entry, true);
+					const FFlowState Exit = VisitBlock(Block, Entry, true);
+					if (bEmitDiagnostics)
+					{
+						Result.bNormalExitReachable = Exit.bReachable;
+					}
 				});
 				return std::move(Result);
 			}
@@ -130,14 +130,14 @@ namespace VeroScript
 			FDefiniteAssignmentResult AnalyzeStatement(const FStmt& Statement)
 			{
 				CollectTrackedLocalsInStatement(Statement);
-				if (TrackedDecls.empty())
-				{
-					return Result;
-				}
 				RunFixedPoint([&]()
 				{
 					FFlowState Entry = FFlowState::Reachable(TrackedDecls.size());
-					(void)VisitStatement(Statement, Entry);
+					const FFlowState Exit = VisitStatement(Statement, Entry);
+					if (bEmitDiagnostics)
+					{
+						Result.bNormalExitReachable = Exit.bReachable;
+					}
 				});
 				return std::move(Result);
 			}
@@ -1877,6 +1877,7 @@ namespace VeroScript
 						}
 						const FLoopFrame SwitchFrame = std::move(LoopFrames.back());
 						LoopFrames.pop_back();
+						MergeInto(ExitState, FallthroughState);
 						MergeInto(ExitState, SwitchFrame.BreakState);
 						return ExitState;
 					}
@@ -1927,12 +1928,11 @@ namespace VeroScript
 						const auto& GotoStmt = static_cast<const FGotoStmt&>(Statement);
 						if (State.bReachable)
 						{
-							auto& EntryState = LabelStates[GotoStmt.Name];
-							if (EntryState.Vars.empty())
-							{
-								EntryState = FFlowState::Unreachable(TrackedDecls.size());
-							}
-							if (MergeInto(EntryState, State))
+							auto [It, bInserted] = LabelStates.emplace(
+								GotoStmt.Name,
+								FFlowState::Unreachable(TrackedDecls.size()));
+							(void)bInserted;
+							if (MergeInto(It->second, State))
 							{
 								bLabelsChanged = true;
 							}

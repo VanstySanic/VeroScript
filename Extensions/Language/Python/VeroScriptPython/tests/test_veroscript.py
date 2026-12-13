@@ -41,7 +41,7 @@ SOURCE = r"""
 export int SharedValue = 9;
 
 int Add(int left, int right) { return left + right; }
-void Bump(ref int value) { value += 1; }
+void Bump(int& value) { value += 1; }
 
 class Counter {
 public:
@@ -781,8 +781,8 @@ d.subscriptions=array<std::compiler::subscription>{s};reg.register_processor(d,c
 				loaded = session.load_source("""
                     int check() {
                         int value = 7;
-                        uint64 first = inspect_ref(ref value);
-                        uint64 second = inspect_ref(ref value);
+                        uint64 first = inspect_ref(&value);
+                        uint64 second = inspect_ref(&value);
                         assert(first == second);
                         return value;
                     }
@@ -1749,9 +1749,9 @@ d.subscriptions=array<std::compiler::subscription>{s};reg.register_processor(d,c
 	def test_value_only_calls_report_explicit_script_exit(self) -> None:
 		source = """
         int Stop(int code) { exit(code); return 99; }
-        int ReturnZero(ref int value) { value = 91; return 0; }
-        int StopAfterWrite(ref int value, int code) { value = 91; exit(code); return 99; }
-        int FailAfterWrite(ref int value) { value = 91; assert(value == 0); return 99; }
+        int ReturnZero(int& value) { value = 91; return 0; }
+        int StopAfterWrite(int& value, int code) { value = 91; exit(code); return 99; }
+        int FailAfterWrite(int& value) { value = 91; assert(value == 0); return 99; }
         function(int)->int GetStop() { return Stop; }
         class Counter {
         public:
@@ -2013,12 +2013,12 @@ d.subscriptions=array<std::compiler::subscription>{s};reg.register_processor(d,c
 
 				source = """
                 int UsePython(int value) {
-                    py_bump(ref value);
+                    py_bump(&value);
                     return py_add(value, 2);
                 }
                 int UseCapturedPython(int value) {
                     auto bump_capture=[&captured=value]()->int {
-                        py_bump(ref captured);
+                        py_bump(&captured);
                         return captured;
                     };
                     int result=bump_capture();
@@ -2210,8 +2210,8 @@ d.subscriptions=array<std::compiler::subscription>{s};reg.register_processor(d,c
 
 	def test_retained_function_closure_and_ref_writeback(self) -> None:
 		source = """
-        int ScriptRef(ref int value) { value += 3; return value; }
-        function(ref int)->int GetRefCallable() { return ScriptRef; }
+        int ScriptRef(int& value) { value += 3; return value; }
+        function(int&)->int GetRefCallable() { return ScriptRef; }
         function(int)->int MakeAdder(int base) {
             return [base](int value) -> int { return base + value; };
         }
@@ -3183,7 +3183,7 @@ d.subscriptions=array<std::compiler::subscription>{s};reg.register_processor(d,c
             counter.Current += 2;
             counter.RawValue = 20;
             counter.RawValue += 3;
-            return counter.Current + counter.RawValue + PythonCounter.Twice(3);
+            return counter.Current + counter.RawValue + PythonCounter::Twice(3);
         }
         void main() {}
         """

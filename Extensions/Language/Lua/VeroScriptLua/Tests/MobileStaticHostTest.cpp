@@ -125,7 +125,7 @@ namespace
 				int64 call_boom(int64 x) { return fail_host(x); }
 				int64 run_ref(int64 a, int64 b) {
 					int64 v = a;
-					int64 d = step_ref(ref v, b);
+					int64 d = step_ref(&v, b);
 					return d + v;
 				}
 				int main() { return 0; }

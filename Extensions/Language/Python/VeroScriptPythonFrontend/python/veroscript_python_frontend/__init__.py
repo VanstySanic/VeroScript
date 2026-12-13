@@ -82,7 +82,6 @@ _VEROSCRIPT_KEYWORDS = frozenset(
 		"protected",
 		"public",
 		"queue",
-		"ref",
 		"return",
 		"set",
 		"short",

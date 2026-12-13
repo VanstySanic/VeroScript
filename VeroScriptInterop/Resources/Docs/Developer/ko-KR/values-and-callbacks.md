@@ -12,7 +12,7 @@ map/set 키 타입 선언은 빈 컨테이너와 multimap/multiset에서도 검�
 스크립트 기반 클래스로 선언할 수 있습니다. 인터페이스로 선언된 키에 객체를
 넘기면 `TYPE_MISMATCH`를 반환하고 대상 값을 유지합니다. C에서 만든 빈 객체 키
 컨테이너는 해당 키 타입을 스크립트 클래스로 해석하는 세션에서 처음 사용할 때
-그 세션에 귀속됩니다. 작업 스레드는 이 컨테이너를 소유 C 값으로 내보낼 수 없습니다.
+그 세션에 귀속됩니다. 작업 스레드는 이 컨테이너를 소유 C 값으로 내보낼 수 없습니다. 스크립트 구조체를 키로 사용하는 컨테이너의 경우 C Interop은 `count`와 열거를 지원하며, 키 조회(`vs_interop_value_map_get`, `vs_interop_value_set_contains`) 및 C 측 생성(`vs_interop_value_create_map*`, `vs_interop_value_create_set*`)은 명시적으로 `VS_INTEROP_STATUS_UNSUPPORTED`를 반환합니다.
 
 channel capacity는 first use 전에 configure합니다. send, receive, try, timed, count, capacity, closed, close는 separate status behavior를 가집니다. closing은 blocked operation을 wake하고 API가 제공하면 error text는 owned UTF-8 buffer로 반환됩니다.
 
@@ -95,4 +95,4 @@ C 함수 값과 보존된 callable은 Core의 클로저 규칙을 따릅니다. 
 
 [개발자 문서](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/ko-KR/index.md)
 
-언어: [en-US](../en-US/values-and-callbacks.md) · [fr-FR](../fr-FR/values-and-callbacks.md) · [ja-JP](../ja-JP/values-and-callbacks.md) · [ko-KR](values-and-callbacks.md) · [zh-CN](../zh-CN/values-and-callbacks.md) · [zh-TW](../zh-TW/values-and-callbacks.md)
+언어: [en-US](../en-US/values-and-callbacks.md) · [de-DE](../de-DE/values-and-callbacks.md) · [es-ES](../es-ES/values-and-callbacks.md) · [fr-FR](../fr-FR/values-and-callbacks.md) · [it-IT](../it-IT/values-and-callbacks.md) · [ja-JP](../ja-JP/values-and-callbacks.md) · [ko-KR](values-and-callbacks.md) · [pt-BR](../pt-BR/values-and-callbacks.md) · [ru-RU](../ru-RU/values-and-callbacks.md) · [zh-CN](../zh-CN/values-and-callbacks.md) · [zh-TW](../zh-TW/values-and-callbacks.md)

@@ -22,4 +22,4 @@ Les membres `operator()` et `operator[]` conservent leurs surcharges et paramèt
 
 [Documentation développeur](index.md) · [VeroScript](../../../../../../../Resources/Docs/Developer/fr-FR/index.md)
 
-Langue: [en-US](../en-US/frontend-and-tools.md) · [fr-FR](frontend-and-tools.md) · [ja-JP](../ja-JP/frontend-and-tools.md) · [ko-KR](../ko-KR/frontend-and-tools.md) · [zh-CN](../zh-CN/frontend-and-tools.md) · [zh-TW](../zh-TW/frontend-and-tools.md)
+Langue: [en-US](../en-US/frontend-and-tools.md) · [de-DE](../de-DE/frontend-and-tools.md) · [es-ES](../es-ES/frontend-and-tools.md) · [fr-FR](frontend-and-tools.md) · [it-IT](../it-IT/frontend-and-tools.md) · [ja-JP](../ja-JP/frontend-and-tools.md) · [ko-KR](../ko-KR/frontend-and-tools.md) · [pt-BR](../pt-BR/frontend-and-tools.md) · [ru-RU](../ru-RU/frontend-and-tools.md) · [zh-CN](../zh-CN/frontend-and-tools.md) · [zh-TW](../zh-TW/frontend-and-tools.md)

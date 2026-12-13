@@ -56,4 +56,4 @@ Python 配接器將 `reuse_session_code`、`enable_controlled_mixed`、快取限
 
 [開發文件](index.md) · [VeroScript](../../../../../../../Resources/Docs/Developer/zh-TW/index.md)
 
-語言: [en-US](../en-US/runtime-and-tools.md) · [fr-FR](../fr-FR/runtime-and-tools.md) · [ja-JP](../ja-JP/runtime-and-tools.md) · [ko-KR](../ko-KR/runtime-and-tools.md) · [zh-CN](../zh-CN/runtime-and-tools.md) · [zh-TW](runtime-and-tools.md)
+語言: [en-US](../en-US/runtime-and-tools.md) · [de-DE](../de-DE/runtime-and-tools.md) · [es-ES](../es-ES/runtime-and-tools.md) · [fr-FR](../fr-FR/runtime-and-tools.md) · [it-IT](../it-IT/runtime-and-tools.md) · [ja-JP](../ja-JP/runtime-and-tools.md) · [ko-KR](../ko-KR/runtime-and-tools.md) · [pt-BR](../pt-BR/runtime-and-tools.md) · [ru-RU](../ru-RU/runtime-and-tools.md) · [zh-CN](../zh-CN/runtime-and-tools.md) · [zh-TW](runtime-and-tools.md)

@@ -96,6 +96,11 @@ namespace VeroScript::VmDetail
 			using TContainer = typename decltype(Owner)::element_type;
 			if constexpr (std::is_same_v<TContainer, FMap> || std::is_same_v<TContainer, FOrderedMap>)
 			{
+				if (Target.bStructValueCellBound)
+				{
+					const auto Cell = Target.StructValueCell.lock();
+					return Cell ? &Cell->Value : nullptr;
+				}
 				return Target.Key ? FindReferenceEntry(*Owner, *Target.Key) : nullptr;
 			}
 			else

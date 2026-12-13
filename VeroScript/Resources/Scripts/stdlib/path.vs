@@ -131,8 +131,24 @@ export string __std_extension(string path)
 
 export string __std_change_extension(string path, string new_ext)
 {
-	string name = __std_basename(path);
-	string dir = __std_dirname(path);
+	int64 path_len = len(path);
+	int64 sep = path_len - 1;
+	while (sep >= 0)
+	{
+		int c = __char_code(path, sep);
+		if (c == 47 || c == 92)
+		{
+			break;
+		}
+		sep = sep - 1;
+	}
+	string prefix = "";
+	string name = path;
+	if (sep >= 0)
+	{
+		prefix = __substr(path, 0, sep + 1);
+		name = __substr(path, sep + 1, path_len - sep - 1);
+	}
 	int64 n = len(name);
 	int64 i = n - 1;
 	int64 dot = -1;
@@ -155,10 +171,5 @@ export string __std_change_extension(string path, string new_ext)
 	{
 		ext = "." + ext;
 	}
-	// dirname of a bare filename is "."; keep a bare result (not "./name").
-	if (dir == ".")
-	{
-		return stem + ext;
-	}
-	return __std_join_path(dir, stem + ext);
+	return prefix + stem + ext;
 }

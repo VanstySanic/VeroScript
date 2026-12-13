@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1
+
+- Align the companion extension, bundled GUI schema, and Runtime verification with VeroScript 0.7.1 (`GUI-01..04`, `TOOL-01..03`, `L10N-11`).
+- Support Runtime 0.7.1 GUI regression fixes for `ListView.BindVirtualData` rebinding, multi-selection state/notification consistency, table filter data replacement, and combo-box filter visibility/binding preservation.
+
 ## 0.6.1
 
 - Align the companion extension and bundled built-in GUI schema with VeroScript 0.6.1 (`GUI-01..29`, `TOOL-05`, `L10N-02`).

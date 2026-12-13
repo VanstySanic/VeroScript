@@ -14,12 +14,14 @@
 #include "ModuleSupport/VeroScriptModuleSupport.h"
 #include "ModuleSupport/VeroScriptPhysicalImportOverlay.h"
 
+#include "Parser/VeroScriptParserBindings.h"
 #include "Parser/VeroScriptParserDetail.h"
 #include "Parser/VeroScriptParserLookup.h"
 #include "VeroScriptModuleAnalysisInternal.h"
 
 #include "VeroScriptAst.h"
 #include "VeroScriptAstClone.h"
+#include "VeroScriptAstTraversal.h"
 #include "VeroScriptDiagnostics.h"
 #include "VeroScriptEnvironment.h"
 #include "VeroScriptLexer.h"
@@ -300,19 +302,26 @@ namespace VeroScript
 			std::shared_ptr<const FBlockStmt> Body;
 			std::shared_ptr<const FExpr> Expr;
 			std::shared_ptr<const VeroScriptParser::FLookupProof> Proof;
+			std::vector<FScopedTypeUse> ScopedTypeUses;
+			std::shared_ptr<std::vector<std::string>> OwnedTypeUseFileLabels;
+			std::uint32_t OriginLine = 0;
+			std::uint32_t OriginColumn = 0;
+			std::size_t OriginBegin = 0;
 			std::vector<std::shared_ptr<const void>> Anchors;
 			std::size_t Weight = 0;
 		};
 
 		static constexpr std::size_t MaxStageSnapshots = 4;
-		static constexpr std::size_t MaxDeferredFragments = 512;
-		static constexpr std::size_t MaxDeferredWeight = 8u * 1024u * 1024u;
+		std::size_t MaxDeferredFragments = 512;
+		std::size_t MaxDeferredWeight = 8u * 1024u * 1024u;
+		std::size_t MaxDeferredSingleEntryWeight = 0;
 
 		std::mutex Mutex;
 		std::shared_ptr<const FArtifacts> Artifacts;
 		std::vector<std::shared_ptr<const FArtifacts>> StageSnapshots;
 		std::list<FDeferredFragmentEntry> DeferredLru;
 		std::unordered_map<std::string, std::list<FDeferredFragmentEntry>::iterator> DeferredIndex;
+		std::unordered_set<std::string> DeferredEvictedKeys;
 		std::size_t DeferredWeight = 0;
 		std::size_t CurrentMemoryBytes = 0;
 		std::size_t PeakMemoryBytes = 0;
@@ -320,6 +329,13 @@ namespace VeroScript
 		std::atomic<std::uint64_t> NextModuleId{1};
 		std::atomic<std::size_t> ActiveDeferredParsed{0};
 		std::atomic<std::size_t> ActiveDeferredReused{0};
+		std::atomic<std::size_t> ActiveDeferredMissNotWritten{0};
+		std::atomic<std::size_t> ActiveDeferredMissEvicted{0};
+		std::atomic<std::size_t> ActiveDeferredProofFailed{0};
+		std::atomic<std::size_t> ActiveDeferredCloneFailed{0};
+		std::atomic<std::size_t> ActiveDeferredNotWrittenTooLarge{0};
+		std::atomic<std::size_t> ActiveDeferredNotWrittenIncompleteProof{0};
+		std::atomic<std::size_t> ActiveDeferredEvictions{0};
 
 		void RecomputeMemoryLocked()
 		{
@@ -373,6 +389,14 @@ namespace VeroScript
 	{
 	}
 
+	FModuleAnalysisSession::FModuleAnalysisSession(const FModuleAnalysisSessionOptions& Options)
+	    : Impl(std::make_unique<FImpl>())
+	{
+		Impl->MaxDeferredFragments = Options.MaxDeferredFragments ? Options.MaxDeferredFragments : 1;
+		Impl->MaxDeferredWeight = Options.MaxDeferredFragmentBytes ? Options.MaxDeferredFragmentBytes : 1024u;
+		Impl->MaxDeferredSingleEntryWeight = Options.MaxDeferredSingleEntryBytes;
+	}
+
 	FModuleAnalysisSession::~FModuleAnalysisSession() = default;
 
 	struct FModuleAnalysisInternalAccess
@@ -383,11 +407,17 @@ namespace VeroScript
 			return (Scope && Scope->Session) ? Scope->Session->Impl.get() : nullptr;
 		}
 
+		static bool SourceHasPositionDependentDirective(const std::string& Source)
+		{
+			return Source.find("__LINE__") != std::string::npos ||
+			    Source.find("#line") != std::string::npos;
+		}
+
 		static std::string BuildDeferredKey(const ModuleAnalysisInternal::FDeferredFragmentRequest& Req)
 		{
 			const auto& D = *Req.Deferred;
 			std::string Key;
-			Key.reserve(D.Source.size() + D.ModulePath.size() + D.Namespace.size() + 128);
+			Key.reserve(D.Source.size() + D.ModulePath.size() + D.Namespace.size() + 256);
 			Key += Req.bBody ? "B|" : "E|";
 			Key += Req.bOutlineOnly ? "1|" : "0|";
 			Key += D.bAllowInternalBuiltins ? "1|" : "0|";
@@ -398,17 +428,32 @@ namespace VeroScript
 			Key += '|';
 			Key += D.Range.SourceId;
 			Key += '|';
-			Key += std::to_string(D.Range.Position.Begin.Line);
-			Key += ':';
-			Key += std::to_string(D.Range.Position.Begin.Column);
-			Key += ':';
-			Key += std::to_string(D.Range.Begin);
+			if (SourceHasPositionDependentDirective(D.Source))
+			{
+				Key += std::to_string(D.Range.Position.Begin.Line);
+				Key += ':';
+				Key += std::to_string(D.Range.Position.Begin.Column);
+				Key += ':';
+				Key += std::to_string(D.Range.Begin);
+			}
 			Key += '|';
 			Key += D.InitializerType;
 			Key += '|';
 			Key += D.TypeOwner;
 			Key += '|';
-			Key += D.ScopeId;
+			{
+				const std::string PosSuffix = std::to_string(D.Range.Position.Begin.Line) + ":" +
+				    std::to_string(D.Range.Position.Begin.Column);
+				const std::string ExpectedBlockScope = TypeScopeIdentity(D.ParentScopeId, "block", PosSuffix);
+				if (D.ScopeId == ExpectedBlockScope)
+				{
+					Key += "@block";
+				}
+				else
+				{
+					Key += D.ScopeId;
+				}
+			}
 			Key += '|';
 			Key += D.ParentScopeId;
 			Key += '|';
@@ -420,56 +465,405 @@ namespace VeroScript
 				Key += ',';
 			}
 			Key += '|';
-			for (const auto& [Name, Param] : D.ValueParameters)
+			for (const auto& Tp : D.FunctionTypeParameters)
 			{
-				Key += Name;
-				Key += '=';
-				Key += Param.ValueTypeName;
+				Key += Tp;
 				Key += ',';
+			}
+			Key += '|';
+			for (const auto& Tp : D.CallableTemplateParameters.GetParameters())
+			{
+				Key += std::to_string(static_cast<unsigned>(Tp.Kind));
+				Key += ':';
+				Key += Tp.Name;
+				Key += '=';
+				Key += Tp.ValueTypeName;
+				Key += ',';
+			}
+			Key += '|';
+			{
+				std::vector<std::pair<std::string, std::string>> SortedValues;
+				SortedValues.reserve(D.ValueParameters.size());
+				for (const auto& [Name, Param] : D.ValueParameters)
+				{
+					SortedValues.emplace_back(Name, Param.ValueTypeName);
+				}
+				std::sort(SortedValues.begin(), SortedValues.end());
+				for (const auto& [Name, TypeName] : SortedValues)
+				{
+					Key += Name;
+					Key += '=';
+					Key += TypeName;
+					Key += ',';
+				}
+			}
+			Key += '|';
+			for (const auto Boundary : D.TypeAliasBoundaries)
+			{
+				Key += std::to_string(Boundary);
+				Key += ',';
+			}
+			Key += '|';
+			if (D.Bindings && D.Bindings->Arena)
+			{
+				const auto& B = *D.Bindings;
+				const auto AppendChain = [&](const std::vector<std::size_t>& Heads, const std::vector<std::size_t>& Orders)
+				{
+					Key += std::to_string(Heads.size());
+					Key += ':';
+					for (std::size_t I = 0; I < Heads.size(); ++I)
+					{
+						if (I < Orders.size())
+						{
+							Key += std::to_string(Orders[I]);
+						}
+						Key += '[';
+						std::size_t Cur = Heads[I];
+						while (Cur != EmptyBindingHead)
+						{
+							const auto& Rec = B.Arena->Get(Cur);
+							Key += std::to_string(Rec.Name.size());
+							Key += ':';
+							Key += Rec.Name;
+							if (!Rec.Type.empty())
+							{
+								Key += '=';
+								Key += std::to_string(Rec.Type.size());
+								Key += ':';
+								Key += Rec.Type;
+							}
+							Key += ';';
+							Cur = Rec.Previous;
+						}
+						Key += ']';
+					}
+				};
+				AppendChain(B.Runtime, B.RuntimeOrder);
+				Key += '|';
+				AppendChain(B.Aliases, B.AliasOrder);
 			}
 			Key += '|';
 			Key += D.Source;
 			return Key;
 		}
 
+		static bool RelocateSourceLocation(
+		    FSourceLocation& Loc,
+		    const std::string& TargetSourceId,
+		    const std::uint32_t OriginLine,
+		    const std::int64_t DeltaLine,
+		    const std::int64_t DeltaCol)
+		{
+			if (Loc.Line == 0)
+			{
+				return true;
+			}
+			if (!TargetSourceId.empty() && !Loc.FileLabel.empty() && Loc.FileLabel != TargetSourceId)
+			{
+				return DeltaLine == 0 && DeltaCol == 0;
+			}
+			if (!TargetSourceId.empty() && !Loc.FileLabel.empty())
+			{
+				Loc.FileLabel = TargetSourceId;
+			}
+			if (DeltaLine == 0 && DeltaCol == 0)
+			{
+				return true;
+			}
+			const bool bOnOriginLine = (Loc.Line == OriginLine);
+			const std::int64_t NewLine = static_cast<std::int64_t>(Loc.Line) + DeltaLine;
+			if (NewLine < 1)
+			{
+				return false;
+			}
+			Loc.Line = static_cast<std::uint32_t>(NewLine);
+			if (bOnOriginLine && DeltaCol != 0)
+			{
+				const std::int64_t NewCol = static_cast<std::int64_t>(Loc.Column) + DeltaCol;
+				if (NewCol < 1)
+				{
+					return false;
+				}
+				Loc.Column = static_cast<std::uint32_t>(NewCol);
+			}
+			return true;
+		}
+
+		static bool RelocateSourceRange(
+		    FSourceRange& Range,
+		    const std::string& TargetSourceId,
+		    const std::uint32_t OriginLine,
+		    const std::int64_t DeltaLine,
+		    const std::int64_t DeltaCol,
+		    const std::int64_t DeltaByte)
+		{
+			if (Range.SourceId.empty() && Range.Begin == 0 && Range.End == 0 &&
+			    Range.Position.Begin.Line == 0 && Range.Position.End.Line == 0)
+			{
+				return true;
+			}
+			if (!TargetSourceId.empty() && !Range.SourceId.empty() && Range.SourceId != TargetSourceId)
+			{
+				return DeltaLine == 0 && DeltaCol == 0 && DeltaByte == 0;
+			}
+			if (DeltaByte != 0 && (Range.Begin > 0 || Range.End > 0))
+			{
+				const std::int64_t NewBegin = static_cast<std::int64_t>(Range.Begin) + DeltaByte;
+				const std::int64_t NewEnd = static_cast<std::int64_t>(Range.End) + DeltaByte;
+				if (NewBegin < 0 || NewEnd < 0)
+				{
+					return false;
+				}
+				Range.Begin = static_cast<std::size_t>(NewBegin);
+				Range.End = static_cast<std::size_t>(NewEnd);
+			}
+			const auto RelocatePos = [&](auto& Pos) -> bool
+			{
+				if (Pos.Line == 0) return true;
+				const bool bOnOriginLine = (Pos.Line == OriginLine);
+				const std::int64_t NewLine = static_cast<std::int64_t>(Pos.Line) + DeltaLine;
+				if (NewLine < 1) return false;
+				Pos.Line = static_cast<std::uint32_t>(NewLine);
+				if (bOnOriginLine && DeltaCol != 0)
+				{
+					const std::int64_t NewCol = static_cast<std::int64_t>(Pos.Column) + DeltaCol;
+					if (NewCol < 1) return false;
+					Pos.Column = static_cast<std::uint32_t>(NewCol);
+				}
+				return true;
+			};
+			return RelocatePos(Range.Position.Begin) && RelocatePos(Range.Position.End);
+		}
+
+		static bool RelocateBlockLocations(
+		    FBlockStmt& Block,
+		    const std::string& TargetSourceId,
+		    const std::uint32_t OriginLine,
+		    const std::int64_t DeltaLine,
+		    const std::int64_t DeltaCol,
+		    const std::int64_t DeltaByte)
+		{
+			bool bOk = true;
+			VisitBlockNodes(Block,
+			    [&](FExpr& E)
+			    {
+				    if (!bOk) return;
+				    if (!RelocateSourceLocation(E.Location, TargetSourceId, OriginLine, DeltaLine, DeltaCol) ||
+				        !RelocateSourceRange(E.SourceRange, TargetSourceId, OriginLine, DeltaLine, DeltaCol, DeltaByte))
+				    {
+					    bOk = false;
+					    return;
+				    }
+			    },
+			    [&](FStmt& S)
+			    {
+				    if (!bOk) return;
+				    if (!RelocateSourceLocation(S.Location, TargetSourceId, OriginLine, DeltaLine, DeltaCol) ||
+				        !RelocateSourceRange(S.SourceRange, TargetSourceId, OriginLine, DeltaLine, DeltaCol, DeltaByte))
+				    {
+					    bOk = false;
+				    }
+			    });
+			return bOk;
+		}
+
+		static bool RelocateExprLocations(
+		    FExpr& Expr,
+		    const std::string& TargetSourceId,
+		    const std::uint32_t OriginLine,
+		    const std::int64_t DeltaLine,
+		    const std::int64_t DeltaCol,
+		    const std::int64_t DeltaByte)
+		{
+			bool bOk = true;
+			VisitExpressionNodes(Expr,
+			    [&](FExpr& E)
+			    {
+				    if (!bOk) return;
+				    if (!RelocateSourceLocation(E.Location, TargetSourceId, OriginLine, DeltaLine, DeltaCol) ||
+				        !RelocateSourceRange(E.SourceRange, TargetSourceId, OriginLine, DeltaLine, DeltaCol, DeltaByte))
+				    {
+					    bOk = false;
+					    return;
+				    }
+				    if (E.Kind == EExprKind::Lambda)
+				    {
+					    auto& Lambda = static_cast<FLambdaExpr&>(E);
+					    if (Lambda.Body &&
+					        !RelocateBlockLocations(*Lambda.Body, TargetSourceId, OriginLine, DeltaLine, DeltaCol, DeltaByte))
+					    {
+						    bOk = false;
+					    }
+				    }
+			    });
+			return bOk;
+		}
+
+		static bool VerifyScopedTypeUsesStillExist(
+		    const std::vector<FScopedTypeUse>& Uses,
+		    const FProgram& Program,
+		    const std::string& CurrentModulePath,
+		    const std::unordered_set<std::string>& HostNames,
+		    const ModuleVisibility::FImportIndex* ImportIndex)
+		{
+			if (Uses.empty()) return true;
+			const auto HasType = [&](const std::string& Name) -> bool
+			{
+				if (HostNames.count(Name) != 0) return true;
+				const auto CheckDecls = [&](const auto& Decls)
+				{
+					for (const auto& D : Decls)
+					{
+						if ((D.Name == Name || (!D.Scope.DisplayName.empty() && D.Scope.DisplayName == Name)) &&
+						    ModuleVisibility::CanAccessSymbol(Program, D.ModulePath, D.bExported, CurrentModulePath, ImportIndex))
+						{
+							return true;
+						}
+					}
+					return false;
+				};
+				return CheckDecls(Program.Structs) || CheckDecls(Program.Classes) ||
+				    CheckDecls(Program.Interfaces) || CheckDecls(Program.Enums) ||
+				    CheckDecls(Program.TypeAliases);
+			};
+			for (const auto& Use : Uses)
+			{
+				if (!Use.Name.empty() && !HasType(Use.Name))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
 		static bool TryReuseDeferredBody(
 		    const ModuleAnalysisInternal::FDeferredFragmentRequest& Request,
 		    std::unique_ptr<FBlockStmt>& OutBody,
-		    std::vector<std::shared_ptr<const void>>& OutAnchors)
+		    std::vector<std::shared_ptr<const void>>& OutAnchors,
+		    std::vector<FScopedTypeUse>* OutScopedTypeUses = nullptr)
 		{
 			auto* Cache = ActiveImpl();
 			if (!Cache || !Request.Deferred || !Request.Program || !Request.HostNames) return false;
 			const std::string Key = BuildDeferredKey(Request);
 			std::shared_ptr<const FBlockStmt> CachedBody;
 			std::shared_ptr<const VeroScriptParser::FLookupProof> Proof;
+			std::vector<FScopedTypeUse> CachedTypeUses;
+			std::shared_ptr<std::vector<std::string>> OwnedTypeUseLabels;
+			std::uint32_t OriginLine = 0;
+			std::uint32_t OriginColumn = 0;
+			std::size_t OriginBegin = 0;
 			std::vector<std::shared_ptr<const void>> Anchors;
 			{
 				const std::lock_guard Lock(Cache->Mutex);
 				const auto It = Cache->DeferredIndex.find(Key);
 				if (It == Cache->DeferredIndex.end() || !It->second->Body || !It->second->Proof)
 				{
+					if (Cache->DeferredEvictedKeys.count(Key) != 0)
+					{
+						Cache->ActiveDeferredMissEvicted.fetch_add(1, std::memory_order_relaxed);
+					}
+					else
+					{
+						Cache->ActiveDeferredMissNotWritten.fetch_add(1, std::memory_order_relaxed);
+					}
+					return false;
+				}
+				if (!OutScopedTypeUses && !It->second->ScopedTypeUses.empty())
+				{
+					Cache->ActiveDeferredProofFailed.fetch_add(1, std::memory_order_relaxed);
 					return false;
 				}
 				CachedBody = It->second->Body;
 				Proof = It->second->Proof;
+				CachedTypeUses = It->second->ScopedTypeUses;
+				OwnedTypeUseLabels = It->second->OwnedTypeUseFileLabels;
+				OriginLine = It->second->OriginLine;
+				OriginColumn = It->second->OriginColumn;
+				OriginBegin = It->second->OriginBegin;
 				Anchors = It->second->Anchors;
 				Cache->DeferredLru.splice(Cache->DeferredLru.begin(), Cache->DeferredLru, It->second);
 			}
 			static const std::unordered_set<std::string> EmptyVisible;
 			if (!VerifyParserLookupProof(*Proof, Request.Program, Request.Deferred->ModulePath, EmptyVisible,
-			        *Request.HostNames, true, Request.ImportIndex))
+			        *Request.HostNames, true, Request.ImportIndex) ||
+			    !VerifyScopedTypeUsesStillExist(CachedTypeUses, *Request.Program, Request.Deferred->ModulePath,
+			        *Request.HostNames, Request.ImportIndex))
 			{
+				Cache->ActiveDeferredProofFailed.fetch_add(1, std::memory_order_relaxed);
 				return false;
 			}
 			try
 			{
-				OutBody = CloneBlockStatement(*CachedBody);
-				if (!OutBody) return false;
+				auto ClonedBody = CloneBlockStatement(*CachedBody);
+				if (!ClonedBody)
+				{
+					Cache->ActiveDeferredCloneFailed.fetch_add(1, std::memory_order_relaxed);
+					return false;
+				}
+				const std::int64_t DeltaLine =
+				    static_cast<std::int64_t>(Request.Deferred->Range.Position.Begin.Line) -
+				    static_cast<std::int64_t>(OriginLine);
+				const std::int64_t DeltaCol =
+				    static_cast<std::int64_t>(Request.Deferred->Range.Position.Begin.Column) -
+				    static_cast<std::int64_t>(OriginColumn);
+				const std::int64_t DeltaByte =
+				    static_cast<std::int64_t>(Request.Deferred->Range.Begin) -
+				    static_cast<std::int64_t>(OriginBegin);
+				if (!RelocateBlockLocations(*ClonedBody, Request.Deferred->Range.SourceId, OriginLine, DeltaLine, DeltaCol, DeltaByte))
+				{
+					Cache->ActiveDeferredCloneFailed.fetch_add(1, std::memory_order_relaxed);
+					return false;
+				}
+				const std::string OldRootScope = ClonedBody->ScopeId;
+				const std::string NewRootScope = Request.Deferred->ScopeId;
+				ClonedBody->ScopeId = NewRootScope;
+				ClonedBody->ParentScopeId = Request.Deferred->ParentScopeId;
+				if ((DeltaLine != 0 || DeltaCol != 0) && !OldRootScope.empty() && OldRootScope != NewRootScope)
+				{
+					VisitBlockNodes(*ClonedBody,
+					    [](FExpr&) {},
+					    [&](FStmt& S)
+					    {
+						    if (&S == ClonedBody.get() || S.Kind != EStmtKind::Block) return;
+						    auto& B = static_cast<FBlockStmt&>(S);
+						    if (B.ParentScopeId.rfind(OldRootScope, 0) == 0)
+						    {
+							    B.ParentScopeId.replace(0, OldRootScope.size(), NewRootScope);
+						    }
+						    if (B.Location.Line != 0 && !B.ParentScopeId.empty())
+						    {
+							    B.ScopeId = TypeScopeIdentity(B.ParentScopeId, "block",
+							        std::to_string(B.Location.Line) + ":" + std::to_string(B.Location.Column));
+						    }
+					    });
+				}
+				if (OutScopedTypeUses)
+				{
+					for (std::size_t I = 0; I < CachedTypeUses.size(); ++I)
+					{
+						if (OwnedTypeUseLabels && I < OwnedTypeUseLabels->size())
+						{
+							CachedTypeUses[I].Location.FileLabel = (*OwnedTypeUseLabels)[I];
+						}
+						if (!RelocateSourceLocation(CachedTypeUses[I].Location, Request.Deferred->Range.SourceId,
+						        OriginLine, DeltaLine, DeltaCol))
+						{
+							return false;
+						}
+					}
+					*OutScopedTypeUses = std::move(CachedTypeUses);
+					if (OwnedTypeUseLabels)
+					{
+						Anchors.push_back(std::move(OwnedTypeUseLabels));
+					}
+				}
+				OutBody = std::move(ClonedBody);
 				OutAnchors = std::move(Anchors);
 				return true;
 			}
 			catch (const std::runtime_error&)
 			{
+				Cache->ActiveDeferredCloneFailed.fetch_add(1, std::memory_order_relaxed);
 				return false;
 			}
 		}
@@ -477,36 +871,101 @@ namespace VeroScript
 		static bool TryReuseDeferredExpr(
 		    const ModuleAnalysisInternal::FDeferredFragmentRequest& Request,
 		    std::unique_ptr<FExpr>& OutExpr,
-		    std::vector<std::shared_ptr<const void>>& OutAnchors)
+		    std::vector<std::shared_ptr<const void>>& OutAnchors,
+		    std::vector<FScopedTypeUse>* OutScopedTypeUses = nullptr)
 		{
 			auto* Cache = ActiveImpl();
 			if (!Cache || !Request.Deferred || !Request.Program || !Request.HostNames) return false;
 			const std::string Key = BuildDeferredKey(Request);
 			std::shared_ptr<const FExpr> CachedExpr;
 			std::shared_ptr<const VeroScriptParser::FLookupProof> Proof;
+			std::vector<FScopedTypeUse> CachedTypeUses;
+			std::shared_ptr<std::vector<std::string>> OwnedTypeUseLabels;
+			std::uint32_t OriginLine = 0;
+			std::uint32_t OriginColumn = 0;
+			std::size_t OriginBegin = 0;
 			std::vector<std::shared_ptr<const void>> Anchors;
 			{
 				const std::lock_guard Lock(Cache->Mutex);
 				const auto It = Cache->DeferredIndex.find(Key);
 				if (It == Cache->DeferredIndex.end() || !It->second->Expr || !It->second->Proof)
 				{
+					if (Cache->DeferredEvictedKeys.count(Key) != 0)
+					{
+						Cache->ActiveDeferredMissEvicted.fetch_add(1, std::memory_order_relaxed);
+					}
+					else
+					{
+						Cache->ActiveDeferredMissNotWritten.fetch_add(1, std::memory_order_relaxed);
+					}
+					return false;
+				}
+				if (!OutScopedTypeUses && !It->second->ScopedTypeUses.empty())
+				{
+					Cache->ActiveDeferredProofFailed.fetch_add(1, std::memory_order_relaxed);
 					return false;
 				}
 				CachedExpr = It->second->Expr;
 				Proof = It->second->Proof;
+				CachedTypeUses = It->second->ScopedTypeUses;
+				OwnedTypeUseLabels = It->second->OwnedTypeUseFileLabels;
+				OriginLine = It->second->OriginLine;
+				OriginColumn = It->second->OriginColumn;
+				OriginBegin = It->second->OriginBegin;
 				Anchors = It->second->Anchors;
 				Cache->DeferredLru.splice(Cache->DeferredLru.begin(), Cache->DeferredLru, It->second);
 			}
 			static const std::unordered_set<std::string> EmptyVisible;
 			if (!VerifyParserLookupProof(*Proof, Request.Program, Request.Deferred->ModulePath, EmptyVisible,
-			        *Request.HostNames, true, Request.ImportIndex))
+			        *Request.HostNames, true, Request.ImportIndex) ||
+			    !VerifyScopedTypeUsesStillExist(CachedTypeUses, *Request.Program, Request.Deferred->ModulePath,
+			        *Request.HostNames, Request.ImportIndex))
 			{
+				Cache->ActiveDeferredProofFailed.fetch_add(1, std::memory_order_relaxed);
 				return false;
 			}
 			try
 			{
-				OutExpr = CloneExpression(*CachedExpr);
-				if (!OutExpr) return false;
+				auto ClonedExpr = CloneExpression(*CachedExpr);
+				if (!ClonedExpr)
+				{
+					Cache->ActiveDeferredCloneFailed.fetch_add(1, std::memory_order_relaxed);
+					return false;
+				}
+				const std::int64_t DeltaLine =
+				    static_cast<std::int64_t>(Request.Deferred->Range.Position.Begin.Line) -
+				    static_cast<std::int64_t>(OriginLine);
+				const std::int64_t DeltaCol =
+				    static_cast<std::int64_t>(Request.Deferred->Range.Position.Begin.Column) -
+				    static_cast<std::int64_t>(OriginColumn);
+				const std::int64_t DeltaByte =
+				    static_cast<std::int64_t>(Request.Deferred->Range.Begin) -
+				    static_cast<std::int64_t>(OriginBegin);
+				if (!RelocateExprLocations(*ClonedExpr, Request.Deferred->Range.SourceId, OriginLine, DeltaLine, DeltaCol, DeltaByte))
+				{
+					return false;
+				}
+				if (OutScopedTypeUses)
+				{
+					for (std::size_t I = 0; I < CachedTypeUses.size(); ++I)
+					{
+						if (OwnedTypeUseLabels && I < OwnedTypeUseLabels->size())
+						{
+							CachedTypeUses[I].Location.FileLabel = (*OwnedTypeUseLabels)[I];
+						}
+						if (!RelocateSourceLocation(CachedTypeUses[I].Location, Request.Deferred->Range.SourceId,
+						        OriginLine, DeltaLine, DeltaCol))
+						{
+							return false;
+						}
+					}
+					*OutScopedTypeUses = std::move(CachedTypeUses);
+					if (OwnedTypeUseLabels)
+					{
+						Anchors.push_back(std::move(OwnedTypeUseLabels));
+					}
+				}
+				OutExpr = std::move(ClonedExpr);
 				OutAnchors = std::move(Anchors);
 				return true;
 			}
@@ -516,27 +975,70 @@ namespace VeroScript
 			}
 		}
 
+		static void CopyScopedTypeUsesForCache(
+		    const std::vector<FScopedTypeUse>* SourceUses,
+		    std::vector<FScopedTypeUse>& OutUses,
+		    std::shared_ptr<std::vector<std::string>>& OutLabels)
+		{
+			if (!SourceUses || SourceUses->empty()) return;
+			OutUses = *SourceUses;
+			OutLabels = std::make_shared<std::vector<std::string>>();
+			OutLabels->reserve(OutUses.size());
+			for (auto& Use : OutUses)
+			{
+				Use.Context.reset();
+				OutLabels->emplace_back(Use.Location.FileLabel);
+			}
+			for (std::size_t I = 0; I < OutUses.size(); ++I)
+			{
+				OutUses[I].Location.FileLabel = (*OutLabels)[I];
+			}
+		}
+
 		static void StoreDeferredBody(
 		    const ModuleAnalysisInternal::FDeferredFragmentRequest& Request,
 		    const FBlockStmt& Body,
 		    std::shared_ptr<const VeroScriptParser::FLookupProof> Proof,
-		    std::vector<std::shared_ptr<const void>> Anchors)
+		    std::vector<std::shared_ptr<const void>> Anchors,
+		    const std::vector<FScopedTypeUse>* ScopedTypeUses = nullptr)
 		{
 			auto* Cache = ActiveImpl();
-			if (!Cache || !Request.Deferred || !Proof || !Proof->bComplete) return;
+			if (!Cache || !Request.Deferred) return;
+			if (!Proof || !Proof->bComplete)
+			{
+				Cache->ActiveDeferredNotWrittenIncompleteProof.fetch_add(1, std::memory_order_relaxed);
+				return;
+			}
 			std::shared_ptr<const FBlockStmt> Cloned;
 			try
 			{
 				Cloned = CloneBlockStatement(Body);
-				if (!Cloned) return;
+				if (!Cloned)
+				{
+					Cache->ActiveDeferredCloneFailed.fetch_add(1, std::memory_order_relaxed);
+					return;
+				}
 			}
 			catch (const std::runtime_error&)
 			{
+				Cache->ActiveDeferredCloneFailed.fetch_add(1, std::memory_order_relaxed);
 				return;
 			}
 			std::string Key = BuildDeferredKey(Request);
-			const std::size_t Weight = Key.size() + Request.Deferred->Source.size() * 4 + 512;
-			if (Weight > FModuleAnalysisSession::FImpl::MaxDeferredWeight) return;
+			const std::size_t TypeUseWeight = ScopedTypeUses ? ScopedTypeUses->size() * 128 : 0;
+			const std::size_t Weight = Key.size() + Request.Deferred->Source.size() * 4 + TypeUseWeight + 512;
+			const std::size_t SingleCap =
+			    (Cache->MaxDeferredSingleEntryWeight > 0 && Cache->MaxDeferredSingleEntryWeight < Cache->MaxDeferredWeight)
+			    ? Cache->MaxDeferredSingleEntryWeight
+			    : Cache->MaxDeferredWeight;
+			if (Weight > SingleCap || Weight > Cache->MaxDeferredWeight)
+			{
+				Cache->ActiveDeferredNotWrittenTooLarge.fetch_add(1, std::memory_order_relaxed);
+				return;
+			}
+			std::vector<FScopedTypeUse> StoredTypeUses;
+			std::shared_ptr<std::vector<std::string>> StoredLabels;
+			CopyScopedTypeUsesForCache(ScopedTypeUses, StoredTypeUses, StoredLabels);
 			const std::lock_guard Lock(Cache->Mutex);
 			if (const auto Existing = Cache->DeferredIndex.find(Key); Existing != Cache->DeferredIndex.end())
 			{
@@ -545,17 +1047,28 @@ namespace VeroScript
 				Cache->DeferredIndex.erase(Existing);
 			}
 			while (!Cache->DeferredLru.empty() &&
-			    (Cache->DeferredLru.size() >= FModuleAnalysisSession::FImpl::MaxDeferredFragments ||
-			        Cache->DeferredWeight + Weight > FModuleAnalysisSession::FImpl::MaxDeferredWeight))
+			    (Cache->DeferredLru.size() >= Cache->MaxDeferredFragments ||
+			        Cache->DeferredWeight + Weight > Cache->MaxDeferredWeight))
 			{
 				Cache->DeferredWeight -= Cache->DeferredLru.back().Weight;
+				if (Cache->DeferredEvictedKeys.size() < 65536u)
+				{
+					Cache->DeferredEvictedKeys.insert(Cache->DeferredLru.back().Key);
+				}
 				Cache->DeferredIndex.erase(Cache->DeferredLru.back().Key);
 				Cache->DeferredLru.pop_back();
+				Cache->ActiveDeferredEvictions.fetch_add(1, std::memory_order_relaxed);
 			}
+			Cache->DeferredEvictedKeys.erase(Key);
 			FModuleAnalysisSession::FImpl::FDeferredFragmentEntry Entry;
 			Entry.Key = Key;
 			Entry.Body = std::move(Cloned);
 			Entry.Proof = std::move(Proof);
+			Entry.ScopedTypeUses = std::move(StoredTypeUses);
+			Entry.OwnedTypeUseFileLabels = std::move(StoredLabels);
+			Entry.OriginLine = Request.Deferred->Range.Position.Begin.Line;
+			Entry.OriginColumn = Request.Deferred->Range.Position.Begin.Column;
+			Entry.OriginBegin = Request.Deferred->Range.Begin;
 			Entry.Anchors = std::move(Anchors);
 			Entry.Weight = Weight;
 			Cache->DeferredWeight += Weight;
@@ -568,23 +1081,46 @@ namespace VeroScript
 		    const ModuleAnalysisInternal::FDeferredFragmentRequest& Request,
 		    const FExpr& Expr,
 		    std::shared_ptr<const VeroScriptParser::FLookupProof> Proof,
-		    std::vector<std::shared_ptr<const void>> Anchors)
+		    std::vector<std::shared_ptr<const void>> Anchors,
+		    const std::vector<FScopedTypeUse>* ScopedTypeUses = nullptr)
 		{
 			auto* Cache = ActiveImpl();
-			if (!Cache || !Request.Deferred || !Proof || !Proof->bComplete) return;
+			if (!Cache || !Request.Deferred) return;
+			if (!Proof || !Proof->bComplete)
+			{
+				Cache->ActiveDeferredNotWrittenIncompleteProof.fetch_add(1, std::memory_order_relaxed);
+				return;
+			}
 			std::shared_ptr<const FExpr> Cloned;
 			try
 			{
 				Cloned = CloneExpression(Expr);
-				if (!Cloned) return;
+				if (!Cloned)
+				{
+					Cache->ActiveDeferredCloneFailed.fetch_add(1, std::memory_order_relaxed);
+					return;
+				}
 			}
 			catch (const std::runtime_error&)
 			{
+				Cache->ActiveDeferredCloneFailed.fetch_add(1, std::memory_order_relaxed);
 				return;
 			}
 			std::string Key = BuildDeferredKey(Request);
-			const std::size_t Weight = Key.size() + Request.Deferred->Source.size() * 4 + 256;
-			if (Weight > FModuleAnalysisSession::FImpl::MaxDeferredWeight) return;
+			const std::size_t TypeUseWeight = ScopedTypeUses ? ScopedTypeUses->size() * 128 : 0;
+			const std::size_t Weight = Key.size() + Request.Deferred->Source.size() * 4 + TypeUseWeight + 256;
+			const std::size_t SingleCap =
+			    (Cache->MaxDeferredSingleEntryWeight > 0 && Cache->MaxDeferredSingleEntryWeight < Cache->MaxDeferredWeight)
+			    ? Cache->MaxDeferredSingleEntryWeight
+			    : Cache->MaxDeferredWeight;
+			if (Weight > SingleCap || Weight > Cache->MaxDeferredWeight)
+			{
+				Cache->ActiveDeferredNotWrittenTooLarge.fetch_add(1, std::memory_order_relaxed);
+				return;
+			}
+			std::vector<FScopedTypeUse> StoredTypeUses;
+			std::shared_ptr<std::vector<std::string>> StoredLabels;
+			CopyScopedTypeUsesForCache(ScopedTypeUses, StoredTypeUses, StoredLabels);
 			const std::lock_guard Lock(Cache->Mutex);
 			if (const auto Existing = Cache->DeferredIndex.find(Key); Existing != Cache->DeferredIndex.end())
 			{
@@ -593,17 +1129,28 @@ namespace VeroScript
 				Cache->DeferredIndex.erase(Existing);
 			}
 			while (!Cache->DeferredLru.empty() &&
-			    (Cache->DeferredLru.size() >= FModuleAnalysisSession::FImpl::MaxDeferredFragments ||
-			        Cache->DeferredWeight + Weight > FModuleAnalysisSession::FImpl::MaxDeferredWeight))
+			    (Cache->DeferredLru.size() >= Cache->MaxDeferredFragments ||
+			        Cache->DeferredWeight + Weight > Cache->MaxDeferredWeight))
 			{
 				Cache->DeferredWeight -= Cache->DeferredLru.back().Weight;
+				if (Cache->DeferredEvictedKeys.size() < 65536u)
+				{
+					Cache->DeferredEvictedKeys.insert(Cache->DeferredLru.back().Key);
+				}
 				Cache->DeferredIndex.erase(Cache->DeferredLru.back().Key);
 				Cache->DeferredLru.pop_back();
+				Cache->ActiveDeferredEvictions.fetch_add(1, std::memory_order_relaxed);
 			}
+			Cache->DeferredEvictedKeys.erase(Key);
 			FModuleAnalysisSession::FImpl::FDeferredFragmentEntry Entry;
 			Entry.Key = Key;
 			Entry.Expr = std::move(Cloned);
 			Entry.Proof = std::move(Proof);
+			Entry.ScopedTypeUses = std::move(StoredTypeUses);
+			Entry.OwnedTypeUseFileLabels = std::move(StoredLabels);
+			Entry.OriginLine = Request.Deferred->Range.Position.Begin.Line;
+			Entry.OriginColumn = Request.Deferred->Range.Position.Begin.Column;
+			Entry.OriginBegin = Request.Deferred->Range.Begin;
 			Entry.Anchors = std::move(Anchors);
 			Entry.Weight = Weight;
 			Cache->DeferredWeight += Weight;
@@ -635,6 +1182,13 @@ namespace VeroScript
 			{
 				Out.ParsedFragments = Cache->ActiveDeferredParsed.exchange(0, std::memory_order_relaxed);
 				Out.ReusedFragments = Cache->ActiveDeferredReused.exchange(0, std::memory_order_relaxed);
+				Out.MissNotWritten = Cache->ActiveDeferredMissNotWritten.exchange(0, std::memory_order_relaxed);
+				Out.MissEvicted = Cache->ActiveDeferredMissEvicted.exchange(0, std::memory_order_relaxed);
+				Out.ProofFailed = Cache->ActiveDeferredProofFailed.exchange(0, std::memory_order_relaxed);
+				Out.CloneFailed = Cache->ActiveDeferredCloneFailed.exchange(0, std::memory_order_relaxed);
+				Out.NotWrittenTooLarge = Cache->ActiveDeferredNotWrittenTooLarge.exchange(0, std::memory_order_relaxed);
+				Out.NotWrittenIncompleteProof = Cache->ActiveDeferredNotWrittenIncompleteProof.exchange(0, std::memory_order_relaxed);
+				Out.Evictions = Cache->ActiveDeferredEvictions.exchange(0, std::memory_order_relaxed);
 			}
 			return Out;
 		}
@@ -691,6 +1245,44 @@ namespace VeroScript
 		    std::vector<std::shared_ptr<const void>> Anchors)
 		{
 			FModuleAnalysisInternalAccess::StoreDeferredExpr(Request, Expr, std::move(Proof), std::move(Anchors));
+		}
+
+		bool TryReuseDeferredBodyWithTypeUses(
+		    const FDeferredFragmentRequest& Request,
+		    std::unique_ptr<FBlockStmt>& OutBody,
+		    std::vector<std::shared_ptr<const void>>& OutAnchors,
+		    std::vector<FScopedTypeUse>& OutScopedTypeUses)
+		{
+			return FModuleAnalysisInternalAccess::TryReuseDeferredBody(Request, OutBody, OutAnchors, &OutScopedTypeUses);
+		}
+
+		bool TryReuseDeferredExprWithTypeUses(
+		    const FDeferredFragmentRequest& Request,
+		    std::unique_ptr<FExpr>& OutExpr,
+		    std::vector<std::shared_ptr<const void>>& OutAnchors,
+		    std::vector<FScopedTypeUse>& OutScopedTypeUses)
+		{
+			return FModuleAnalysisInternalAccess::TryReuseDeferredExpr(Request, OutExpr, OutAnchors, &OutScopedTypeUses);
+		}
+
+		void StoreDeferredBodyWithTypeUses(
+		    const FDeferredFragmentRequest& Request,
+		    const FBlockStmt& Body,
+		    std::shared_ptr<const VeroScriptParser::FLookupProof> Proof,
+		    std::vector<std::shared_ptr<const void>> Anchors,
+		    const std::vector<FScopedTypeUse>* ScopedTypeUses)
+		{
+			FModuleAnalysisInternalAccess::StoreDeferredBody(Request, Body, std::move(Proof), std::move(Anchors), ScopedTypeUses);
+		}
+
+		void StoreDeferredExprWithTypeUses(
+		    const FDeferredFragmentRequest& Request,
+		    const FExpr& Expr,
+		    std::shared_ptr<const VeroScriptParser::FLookupProof> Proof,
+		    std::vector<std::shared_ptr<const void>> Anchors,
+		    const std::vector<FScopedTypeUse>* ScopedTypeUses)
+		{
+			FModuleAnalysisInternalAccess::StoreDeferredExpr(Request, Expr, std::move(Proof), std::move(Anchors), ScopedTypeUses);
 		}
 
 		void RecordDeferredFragmentParsed()
@@ -3123,6 +3715,10 @@ namespace VeroScript
 				{
 					Alias.bPrecompiledPackage = true;
 				}
+				for (FConceptDecl& Concept : TemplateProgram->Concepts)
+				{
+					Concept.bPrecompiledPackage = true;
+				}
 				for (FEnumDecl& Enum : TemplateProgram->Enums)
 				{
 					Enum.bPrecompiledPackage = true;
@@ -3260,6 +3856,11 @@ namespace VeroScript
 				{
 					Alias.ModulePath = PackageFacade;
 					Alias.bPrecompiledPackage = true;
+				}
+				for (FConceptDecl& Concept : InterfaceProgram->Concepts)
+				{
+					Concept.ModulePath = PackageFacade;
+					Concept.bPrecompiledPackage = true;
 				}
 				for (FEnumDecl& Enum : InterfaceProgram->Enums)
 				{
@@ -4365,6 +4966,10 @@ namespace VeroScript
 		for (FTypeAliasDecl& AliasDecl : ImportedProgram.TypeAliases)
 		{
 			MergedProgram->TypeAliases.push_back(std::move(AliasDecl));
+		}
+		for (FConceptDecl& ConceptDecl : ImportedProgram.Concepts)
+		{
+			MergedProgram->Concepts.push_back(std::move(ConceptDecl));
 		}
 		for (FFunctionDecl& FunctionDecl : ImportedProgram.Functions)
 		{

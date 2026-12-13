@@ -51,7 +51,7 @@ Les mises à jour de documents sont appliquées dans l’ordre reçu. Les tokens
 
 Pour les projets dont l’analyse du GUI installé est activée, les diagnostics des documents s’exécutent en arrière-plan. Une fois la préparation validée, le serveur peut la réutiliser lors du passage entre des documents récents pour répondre aux requêtes de tokens sémantiques, de définition, de survol, de complétion et d’aide sur les signatures. Une modification du document, de ses entrées ou de l’environnement de paquets peut invalider cette préparation et déclencher une nouvelle analyse.
 
-Dans les grands projets, une analyse à froid ou des modifications importantes peuvent encore dépasser le budget par défaut des tokens sémantiques ; en cas d’expiration (`-32001`), réessayez une fois l’analyse en arrière-plan de la version courante terminée. Les renommages (`textDocument/rename`) vérifient la liaison sémantique résultante et rejettent les conflits (`TOOL-01`). Les éditions utilisent des `documentChanges` versionnés et rejettent les requêtes `codeAction/resolve` périmées ou modifiées sur disque (`TOOL-03`). Le quota `maxWorkspaceFiles` ne compte que les fichiers disque fermés (`TOOL-04`).
+Dans les grands projets, une analyse à froid ou des modifications importantes peuvent encore dépasser le budget par défaut des tokens sémantiques ; en cas d’expiration (`-32001`), réessayez une fois l’analyse en arrière-plan de la version courante terminée. Les requêtes de même version partagent des instantanés sémantiques exacts avec isolation stricte par génération afin qu’un travail annulé ou remplacé ne puisse pas exposer de résultats périmés (`TOOL-01`). Les renommages (`textDocument/rename`) vérifient la liaison sémantique résultante, rejettent les conflits et préservent les arêtes de redéfinition de méthodes virtuelles afin qu’un renommage ne rompe jamais une redéfinition existante ni n’introduise accidentellement une nouvelle répartition par redéfinition (`TOOL-03`). Les éditions utilisent des `documentChanges` versionnés et rejettent les requêtes `codeAction/resolve` périmées ou modifiées sur disque. Le quota `maxWorkspaceFiles` ne compte que les fichiers disque fermés.
 
 Fermer puis rouvrir la même URI commence un nouveau cycle de vie du document : les anciens ID de résultat des tokens sémantiques sont supprimés, même si la version redémarre. Une requête delta avec un ancien ID reçoit les données complètes ; utiliser le nouveau `resultId` pour les requêtes suivantes.
 
@@ -277,8 +277,9 @@ fichiers fermés sous ces racines.
   classe aussi les mots du langage/de type, les têtes de directives et les noms
   de macros. Elle couvre chaque ligne physique valide sans plages LSP qui se
   chevauchent et reste disponible durant la récupération d'une entrée incomplète.
+- La complétion et la navigation sur les membres suivent les règles strictes `.` / `::` : `obj.` propose les membres d’instance et les membres statiques accessibles via une instance ; `Type::` propose les membres statiques, les types imbriqués, les valeurs d’énumération et les méthodes qualifiées admissibles ; `obj.Ancestor::` propose les méthodes d’instance d’ancêtre directement appelables ; et `Super::` propose les champs et méthodes accessibles de la base immédiate. La complétion, le survol, l’aide sur les signatures, le plan du document, la définition, les références et le renommage reconnaissent également les déclarations `concept`, les formes abrégées `template<Concept T>`, les clauses finales `requires (...)` et les signatures de références `const` à deux niveaux (`T&`, `T const&`, `const T&`, `const T const&`).
 - Le formatage par plage étend prudemment la sélection aux lignes physiques
-  complètes et conserve l'indentation du bloc englobant. Le formatage complet,
+  complètes et conserve l'indentation du bloc englobant. Le formatage préserve l’espacement verbatim des tokens pour les arguments de macro participant à la mise en chaîne `#` (`TOOL-02`). Le formatage complet,
   par plage et à la frappe respecte `insertSpaces` : `false` insère une tabulation
   par niveau ; sinon, `tabSize` définit les espaces par niveau (maximum 16,
   quatre par défaut si la valeur manque ou est invalide).
@@ -357,4 +358,4 @@ Pour une déclaration de type ordinaire dans une bibliothèque compilée, le ser
 
 [Documentation utilisateur](index.md) · [VeroScript](../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../en-US/lsp.md) · [fr-FR](lsp.md) · [ja-JP](../ja-JP/lsp.md) · [ko-KR](../ko-KR/lsp.md) · [zh-CN](../zh-CN/lsp.md) · [zh-TW](../zh-TW/lsp.md)
+Langue: [en-US](../en-US/lsp.md) · [de-DE](../de-DE/lsp.md) · [es-ES](../es-ES/lsp.md) · [fr-FR](lsp.md) · [it-IT](../it-IT/lsp.md) · [ja-JP](../ja-JP/lsp.md) · [ko-KR](../ko-KR/lsp.md) · [pt-BR](../pt-BR/lsp.md) · [ru-RU](../ru-RU/lsp.md) · [zh-CN](../zh-CN/lsp.md) · [zh-TW](../zh-TW/lsp.md)

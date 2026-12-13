@@ -101,7 +101,7 @@ print(method.parameter_is_const(0));
 | `metadata_count()`、`metadata_key(i)`、`metadata_value(i)` | 查询方法声明上的元数据。 |
 | `has_metadata(key)`、`metadata(key)`、`has_annotation(name)` | 按名称查询方法元数据和注解。 |
 
-`parameter_type(i)` 返回去掉 `ref` 或 `const ref` 修饰后的基础类型。若需要恢复参数的完整语义，必须同时检查 `parameter_is_ref(i)` 和 `parameter_is_const(i)`。
+`parameter_type(i)` 返回去掉尾置 `&` 后的目标类型（例如 `C&`、`C const&`、`const C&` 与 `const C const&` 的 `parameter_is_ref(i)` 均为 `true`，`parameter_type(i)` 依次为 `C`、`C`、`const C`、`const C`，`parameter_is_const(i)` 依次为 `false`、`true`、`false`、`true`）。注意 `parameter_is_const(i)` 仅报告槽位的 `const` 属性；判断类目标是否只读时还需检查 `parameter_type(i)`。
 
 ## 可执行反射
 
@@ -118,9 +118,9 @@ int doubled = twice.invoke_static<int>(21);
 
 公开的脚本实例字段，以及声明在脚本类或接口中的公开方法可以执行。抽象接口方法会解析到接收对象的具体实现；有方法体的公开接口方法和公开静态接口方法也受支持。实例方法保留虚分派，结构体字段写入会作用于原对象。无效、伪造、过期、来自其他程序或不可访问的描述符会在运行时失败。私有/受保护成员、宿主成员、静态字段、构造/析构、删除的方法仍可查询，但不能通过这些接口执行。C++、Python 和 C# AOT 目前在编译期拒绝可执行反射。不提供旧开发构建字节码包的兼容支持，请使用当前编译器从源码重建。完整用法见 [可执行反射样例](../../../../Scripts/examples/reflection_executable.vs)。
 
-`invoke` 与 `invoke_static` 支持引用参数和引用返回值。引用实参必须显式写成 `&value` 或 `ref value`；传入的类型必须精确匹配，可写引用不能绑定只读存储。返回引用时显式使用 `invoke<int&>(receiver, ...)` 或 `invoke<const int&>(receiver, ...)`，静态调用同理。返回值保留别名和只读属性；普通值读取会取出引用的值。引用存储沿用普通调用的受管理引用单元，不复制实参来模拟写回。全部参数校验通过后才进入方法；进入后发生异常时，已产生的修改遵循普通调用规则。
+`invoke` 与 `invoke_static` 支持引用参数和引用返回值。引用实参必须显式写成 `&value`；传入的类型必须精确匹配，可写引用不能绑定只读存储。返回引用时显式使用 `invoke<int&>(receiver, ...)` 或 `invoke<const int&>(receiver, ...)`，静态调用同理。返回值保留别名和只读属性；普通值读取会取出引用的值。引用存储沿用普通调用的受管理引用单元，不复制实参来模拟写回。全部参数校验通过后才进入方法；进入后发生异常时，已产生的修改遵循普通调用规则。
 
-若要把引用返回继续作为引用实参传入，先绑定一个局部引用，再传入 `&alias` 或 `ref alias`。
+若要把引用返回继续作为引用实参传入，先绑定一个局部引用，再传入 `&alias`。
 
 对象实参还会按调用点的静态类型校验：允许合法的向上转换和空句柄，隐式向下转换会在方法体执行前被拒绝。需要向下转换时，先显式使用 `cast<T>`。`set<V>` 在编译期检查源类型是否可赋给 `V`。`void` 表达式不能作为实参。
 
@@ -301,4 +301,4 @@ int main()
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/language-basics/reflection.md) · [fr-FR](../../fr-FR/language-basics/reflection.md) · [ja-JP](../../ja-JP/language-basics/reflection.md) · [ko-KR](../../ko-KR/language-basics/reflection.md) · [zh-CN](reflection.md) · [zh-TW](../../zh-TW/language-basics/reflection.md)
+语言: [en-US](../../en-US/language-basics/reflection.md) · [de-DE](../../de-DE/language-basics/reflection.md) · [es-ES](../../es-ES/language-basics/reflection.md) · [fr-FR](../../fr-FR/language-basics/reflection.md) · [it-IT](../../it-IT/language-basics/reflection.md) · [ja-JP](../../ja-JP/language-basics/reflection.md) · [ko-KR](../../ko-KR/language-basics/reflection.md) · [pt-BR](../../pt-BR/language-basics/reflection.md) · [ru-RU](../../ru-RU/language-basics/reflection.md) · [zh-CN](reflection.md) · [zh-TW](../../zh-TW/language-basics/reflection.md)

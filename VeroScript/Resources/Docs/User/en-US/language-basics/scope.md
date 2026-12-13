@@ -152,4 +152,4 @@ Nonlocal nested methods can be defined using `T Outer<T>::Inner<U>::read() { ...
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](scope.md) · [fr-FR](../../fr-FR/language-basics/scope.md) · [ja-JP](../../ja-JP/language-basics/scope.md) · [ko-KR](../../ko-KR/language-basics/scope.md) · [zh-CN](../../zh-CN/language-basics/scope.md) · [zh-TW](../../zh-TW/language-basics/scope.md)
+Language: [en-US](scope.md) · [de-DE](../../de-DE/language-basics/scope.md) · [es-ES](../../es-ES/language-basics/scope.md) · [fr-FR](../../fr-FR/language-basics/scope.md) · [it-IT](../../it-IT/language-basics/scope.md) · [ja-JP](../../ja-JP/language-basics/scope.md) · [ko-KR](../../ko-KR/language-basics/scope.md) · [pt-BR](../../pt-BR/language-basics/scope.md) · [ru-RU](../../ru-RU/language-basics/scope.md) · [zh-CN](../../zh-CN/language-basics/scope.md) · [zh-TW](../../zh-TW/language-basics/scope.md)

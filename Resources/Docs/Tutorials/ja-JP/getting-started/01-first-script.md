@@ -16,7 +16,7 @@
 ```VeroScript
 int main()
 {
-	print("hello, VeroScript");
+	print("Hello, World!");
 	return 0;
 }
 ```
@@ -35,7 +35,7 @@ veroscript hello.vs
 出力は次のようになります。
 
 ```text
-hello, VeroScript
+Hello, World!
 ```
 
 `--check` は、`main` を実行せずにファイルをコンパイルし、問題を報告します。最初に開発中に使用し、チェックが成功した後にスクリプトを実行します。
@@ -48,7 +48,7 @@ hello, VeroScript
 int main()
 {
 	string name = "Ada";
-	print("hello, " + name);
+	print("Hello, " + name + "!");
 	return 0;
 }
 ```
@@ -56,7 +56,7 @@ int main()
 次の内容が表示されるはずです。
 
 ```text
-hello, Ada
+Hello, Ada!
 ```
 
 `string name` は文字列変数を宣言します。 `+` 演算子は 2 つの文字列を連結します。
@@ -83,4 +83,4 @@ hello, Ada
 
 [チュートリアル](../index.md)
 
-言語: [en-US](../../en-US/getting-started/01-first-script.md) · [fr-FR](../../fr-FR/getting-started/01-first-script.md) · [ja-JP](01-first-script.md) · [ko-KR](../../ko-KR/getting-started/01-first-script.md) · [zh-CN](../../zh-CN/getting-started/01-first-script.md) · [zh-TW](../../zh-TW/getting-started/01-first-script.md)
+言語: [en-US](../../en-US/getting-started/01-first-script.md) · [de-DE](../../de-DE/getting-started/01-first-script.md) · [es-ES](../../es-ES/getting-started/01-first-script.md) · [fr-FR](../../fr-FR/getting-started/01-first-script.md) · [it-IT](../../it-IT/getting-started/01-first-script.md) · [ja-JP](01-first-script.md) · [ko-KR](../../ko-KR/getting-started/01-first-script.md) · [pt-BR](../../pt-BR/getting-started/01-first-script.md) · [ru-RU](../../ru-RU/getting-started/01-first-script.md) · [zh-CN](../../zh-CN/getting-started/01-first-script.md) · [zh-TW](../../zh-TW/getting-started/01-first-script.md)

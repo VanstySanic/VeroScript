@@ -70,11 +70,13 @@ fn function
 if else while do for switch case default return break continue fallthrough goto
 try catch finally throw struct class interface enum
 import export using typedef namespace friend
-new delete this const ref static explicit
+new delete this const constexpr static explicit
 public protected private virtual override final
 where operator template in
-true false nullptr
+true false null nullptr
 ```
+
+`null` and `nullptr` are reserved literals with identical null-handle semantics. `concept`, `requires`, and `mutable` are contextual keywords: they carry language-defined meaning in concept declarations, template constraints, and field declarations respectively, while remaining usable as ordinary identifiers elsewhere. The former `ref` keyword was removed in 0.7.1 in favor of `T&` and `&x`.
 
 The keyword set is part of the language grammar. A new keyword can make an otherwise valid identifier unavailable, so library code should avoid using keywords as public names.
 
@@ -82,7 +84,7 @@ The keyword set is part of the language grammar. A new keyword can make an other
 
 ## Same-type declaration groups and raw strings
 
-Top-level, namespace, and local declarations may introduce multiple variables when they share one complete leading type and the same `const` / `ref` qualifiers valid at that declaration location. Initializers are evaluated and names become visible from left to right:
+Top-level, namespace, and local declarations may introduce multiple variables when they share one complete leading type and the same `const` / `&` qualifiers valid at that declaration location. Initializers are evaluated and names become visible from left to right:
 
 ```VeroScript
 const int first = 1, second = first + 1;
@@ -104,6 +106,20 @@ second line";
 
 The first following `"` closes the literal, so raw text cannot contain a quote character. There are no wide raw strings, custom delimiters, or string interpolation.
 
+## Equivalent syntax forms preserved
+
+VeroScript intentionally preserves a small set of equivalent source spellings that map to identical semantics and runtime types:
+
+| Equivalent forms | Notes |
+| --- | --- |
+| `typedef` and `using` | Both declare ordinary, generic, and exported type aliases without creating a second runtime type. |
+| `function` and `fn` | Equivalent function-type spellings; interchangeable across values, closures, delegates, and overloads. |
+| `handle<T>` and `shared<T>` | Equivalent standard shared-box spellings when bound to the standard wrapper type. |
+| `null` and `nullptr` | Equivalent null-handle literals. |
+| `int main()` and `void main()` | Both are valid entry points; `int main()` implicitly returns `0` if execution reaches the end without an explicit `return`. |
+| `template<T>` and post-name `<T>` | Equivalent template parameter headers for functions, methods, classes, structs, interfaces, and concepts. |
+| `where` | Preserved for interface conformance bounds (`where T : IReader`), alongside trailing `requires (...)` and `concept` constraints. |
+
 ## Deliberate syntax boundaries
 
 VeroScript rejects a standalone empty statement `;`; use `{}` for an intentionally empty body. It does not support general comma expressions, named arguments such as `f(value: 1)`, inferred `auto` return types, structured bindings, or C++ layout operators such as `sizeof` and `alignof`. Use declaration groups only for same-type declarations, explicit return types, and language/container APIs instead.
@@ -124,4 +140,4 @@ deeply generated expressions and control-flow blocks when necessary.
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](basic-syntax.md) · [fr-FR](../../fr-FR/language-basics/basic-syntax.md) · [ja-JP](../../ja-JP/language-basics/basic-syntax.md) · [ko-KR](../../ko-KR/language-basics/basic-syntax.md) · [zh-CN](../../zh-CN/language-basics/basic-syntax.md) · [zh-TW](../../zh-TW/language-basics/basic-syntax.md)
+Language: [en-US](basic-syntax.md) · [de-DE](../../de-DE/language-basics/basic-syntax.md) · [es-ES](../../es-ES/language-basics/basic-syntax.md) · [fr-FR](../../fr-FR/language-basics/basic-syntax.md) · [it-IT](../../it-IT/language-basics/basic-syntax.md) · [ja-JP](../../ja-JP/language-basics/basic-syntax.md) · [ko-KR](../../ko-KR/language-basics/basic-syntax.md) · [pt-BR](../../pt-BR/language-basics/basic-syntax.md) · [ru-RU](../../ru-RU/language-basics/basic-syntax.md) · [zh-CN](../../zh-CN/language-basics/basic-syntax.md) · [zh-TW](../../zh-TW/language-basics/basic-syntax.md)

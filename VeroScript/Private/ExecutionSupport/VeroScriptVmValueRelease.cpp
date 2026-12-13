@@ -86,6 +86,39 @@ namespace VeroScript
 			{
 				VmDetail::DetachScriptKeyValues(*Map.ObjectEntries, Children);
 			}
+			if (Map.StructEntries)
+			{
+				if constexpr (std::is_same_v<TMap, FOrderedMap>)
+				{
+					for (auto& Entry : Map.StructEntries->Order)
+					{
+						if (Entry && Entry->ValueCell)
+						{
+							Children.push_back(std::move(Entry->ValueCell->Value));
+							Entry->ValueCell.reset();
+						}
+					}
+					Map.StructEntries->Order.clear();
+					Map.StructEntries->Buckets.clear();
+					Map.StructEntries->Count = 0;
+				}
+				else
+				{
+					for (auto& Bucket : Map.StructEntries->Buckets)
+					{
+						for (auto& Entry : Bucket.second)
+						{
+							if (Entry && Entry->ValueCell)
+							{
+								Children.push_back(std::move(Entry->ValueCell->Value));
+								Entry->ValueCell.reset();
+							}
+						}
+					}
+					Map.StructEntries->Buckets.clear();
+					Map.StructEntries->Count = 0;
+				}
+			}
 			std::reverse(Children.begin(), Children.end());
 		}
 
@@ -309,7 +342,7 @@ namespace VeroScript
 			case EReleaseStage::RemainingFields:
 				{
 					const auto* Type = Frame.Stage == EReleaseStage::Fields ? &ActiveModule->Types[Frame.TypeIndex] : nullptr;
-					const auto Begin = Type ? Type->OwnFieldStartIndex : 0;
+					const std::size_t Begin = Type ? Type->OwnFieldStartIndex : 0u;
 					bool bChild = false;
 					while (Frame.Next > Begin)
 					{
@@ -398,7 +431,14 @@ namespace VeroScript
 							}
 							else if constexpr (std::is_same_v<T, FSetHandle>)
 							{
-								VmDetail::DetachScriptKeyValues(*Handle->ObjectElements, Frame.Children);
+								if (Handle->ObjectElements)
+								{
+									VmDetail::DetachScriptKeyValues(*Handle->ObjectElements, Frame.Children);
+								}
+								if (Handle->StructElements)
+								{
+									Handle->StructElements->clear();
+								}
 							}
 							else if constexpr (std::is_same_v<T, FFunctionHandle>)
 							{

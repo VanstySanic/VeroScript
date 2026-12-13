@@ -114,7 +114,7 @@ extern "C" VS_GUI_EXT_EXPORT bool veroscript_gui_extension_query(
 	}
 	OutDescriptor->AbiVersion = VeroScript::Gui::GuiExtensionBridgeAbiVersion;
 	OutDescriptor->PackageName = "vs-gui-sample";
-	OutDescriptor->PackageVersion = "0.6.1";
+	OutDescriptor->PackageVersion = "0.7.1";
 	OutDescriptor->Initialize = &InitializeExtension;
 	OutDescriptor->Shutdown = &ShutdownExtension;
 	OutDescriptor->CreateWidget = &CreateExtensionWidget;

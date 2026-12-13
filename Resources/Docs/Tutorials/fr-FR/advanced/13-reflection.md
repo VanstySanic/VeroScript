@@ -137,7 +137,7 @@ int main()
 }
 ```
 
-`parameter_type(j)` renvoie le type sous-jacent après la suppression de `ref` ou `const ref`. Vérifiez `parameter_is_ref(j)` et `parameter_is_const(j)` séparément lorsqu'un outil doit reconstruire la sémantique complète des paramètres.
+`parameter_type(j)` renvoie le type sous-jacent après la suppression de `&` ou `const &`. Vérifiez `parameter_is_ref(j)` et `parameter_is_const(j)` séparément lorsqu'un outil doit reconstruire la sémantique complète des paramètres.
 
 ## Étape 5 : inspecter la surface du module
 
@@ -245,4 +245,4 @@ Ceci termine le chemin principal du didacticiel. Consultez la [référence de la
 
 [Tutoriels](../index.md)
 
-Langue: [en-US](../../en-US/advanced/13-reflection.md) · [fr-FR](13-reflection.md) · [ja-JP](../../ja-JP/advanced/13-reflection.md) · [ko-KR](../../ko-KR/advanced/13-reflection.md) · [zh-CN](../../zh-CN/advanced/13-reflection.md) · [zh-TW](../../zh-TW/advanced/13-reflection.md)
+Langue: [en-US](../../en-US/advanced/13-reflection.md) · [de-DE](../../de-DE/advanced/13-reflection.md) · [es-ES](../../es-ES/advanced/13-reflection.md) · [fr-FR](13-reflection.md) · [it-IT](../../it-IT/advanced/13-reflection.md) · [ja-JP](../../ja-JP/advanced/13-reflection.md) · [ko-KR](../../ko-KR/advanced/13-reflection.md) · [pt-BR](../../pt-BR/advanced/13-reflection.md) · [ru-RU](../../ru-RU/advanced/13-reflection.md) · [zh-CN](../../zh-CN/advanced/13-reflection.md) · [zh-TW](../../zh-TW/advanced/13-reflection.md)

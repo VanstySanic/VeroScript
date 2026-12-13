@@ -526,6 +526,286 @@ namespace VeroScript::Tooling
 
 		Detail::FSymbolQueryOptions ToQueryOptions(const FRenameOptions& Options);
 
+		std::unique_ptr<FProgram> LoadProgramForOverrideCheck(
+			const std::string_view Source,
+			const std::string_view FileLabel,
+			const FRenameOptions& Options)
+		{
+			VeroScriptModuleLoader Loader(FileLabel, Options.ModuleEnvironment);
+			ApplyModuleLoadingOptions(Loader, Options);
+			ApplyDefines(Loader, Options.Defines);
+			ApplyPredefinedMacros(Loader, Options.PredefinedMacros);
+			ApplyDocumentOverlays(Loader, Options.SourceOverlays);
+			std::unique_ptr<FProgram> Program = Loader.LoadSourceModule(Source, FileLabel);
+			if (Loader.HasError() || !Program)
+			{
+				return nullptr;
+			}
+			return Program;
+		}
+
+		struct FOverrideTypeView
+		{
+			std::string Name;
+			std::string ModulePath;
+			std::vector<std::string> DirectBases;
+			const std::vector<FMethodDecl>* Methods = nullptr;
+		};
+
+		std::string NormalizeTypeLookupName(const std::string_view Name)
+		{
+			std::string Out = Detail::StripGenericArgs(Name);
+			std::string Normalized;
+			Normalized.reserve(Out.size());
+			for (std::size_t Index = 0; Index < Out.size(); ++Index)
+			{
+				if (Out[Index] == ':' && Index + 1 < Out.size() && Out[Index + 1] == ':')
+				{
+					Normalized.push_back('.');
+					++Index;
+				}
+				else
+				{
+					Normalized.push_back(Out[Index]);
+				}
+			}
+			if (!Normalized.empty() && Normalized.front() == '.')
+			{
+				Normalized.erase(0, 1);
+			}
+			return Normalized;
+		}
+
+		bool MethodSignaturesMatchForOverride(
+			const FProgram& Program,
+			const FOverrideTypeView& DerivedType,
+			const FMethodDecl& DerivedMethod,
+			const FOverrideTypeView& BaseType,
+			const FMethodDecl& BaseMethod)
+		{
+			if (DerivedMethod.bIsStatic || BaseMethod.bIsStatic)
+			{
+				return false;
+			}
+			if (DerivedMethod.Name != BaseMethod.Name)
+			{
+				return false;
+			}
+			if (DerivedMethod.bIsConst != BaseMethod.bIsConst)
+			{
+				return false;
+			}
+			if (DerivedMethod.TypeParams.size() != BaseMethod.TypeParams.size())
+			{
+				return false;
+			}
+			if (DerivedMethod.Parameters.size() != BaseMethod.Parameters.size())
+			{
+				return false;
+			}
+			for (std::size_t Index = 0; Index < DerivedMethod.Parameters.size(); ++Index)
+			{
+				const std::string DerivedParam = Detail::ResolveDeclarationTypeName(
+					Program,
+					DerivedType.Name,
+					DerivedType.ModulePath,
+					Detail::CallableParameterTypeName(DerivedMethod.Parameters[Index]));
+				const std::string BaseParam = Detail::ResolveDeclarationTypeName(
+					Program,
+					BaseType.Name,
+					BaseType.ModulePath,
+					Detail::CallableParameterTypeName(BaseMethod.Parameters[Index]));
+				if (NormalizeTypeLookupName(DerivedParam) != NormalizeTypeLookupName(BaseParam))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		struct FVirtualOverrideEdge
+		{
+			std::string DerivedKey;
+			std::string BaseKey;
+			std::string DerivedFile;
+			std::uint32_t DerivedLine = 1;
+			std::uint32_t DerivedColumn = 1;
+			std::string DerivedOwner;
+			std::string BaseOwner;
+			std::string MethodName;
+		};
+
+		std::map<std::pair<std::string, std::string>, FVirtualOverrideEdge> CollectVirtualOverrideEdges(
+			const FProgram& Program,
+			const std::unordered_map<std::string, FAffectedRenameFile>* PreColumnMap)
+		{
+			std::vector<FOverrideTypeView> Types;
+			Types.reserve(Program.Classes.size() + Program.Structs.size() + Program.Interfaces.size());
+			for (const FClassDecl& Decl : Program.Classes)
+			{
+				FOverrideTypeView View;
+				View.Name = Decl.Name;
+				View.ModulePath = Decl.ModulePath;
+				View.DirectBases = Decl.BaseTypeNames;
+				View.DirectBases.insert(
+					View.DirectBases.end(), Decl.InterfaceTypeNames.begin(), Decl.InterfaceTypeNames.end());
+				View.Methods = &Decl.Methods;
+				Types.push_back(std::move(View));
+			}
+			for (const FStructDecl& Decl : Program.Structs)
+			{
+				FOverrideTypeView View;
+				View.Name = Decl.Name;
+				View.ModulePath = Decl.ModulePath;
+				if (!Decl.BaseTypeName.empty())
+				{
+					View.DirectBases.push_back(Decl.BaseTypeName);
+				}
+				View.DirectBases.insert(
+					View.DirectBases.end(), Decl.InterfaceTypeNames.begin(), Decl.InterfaceTypeNames.end());
+				View.Methods = &Decl.Methods;
+				Types.push_back(std::move(View));
+			}
+			for (const FInterfaceDecl& Decl : Program.Interfaces)
+			{
+				FOverrideTypeView View;
+				View.Name = Decl.Name;
+				View.ModulePath = Decl.ModulePath;
+				View.DirectBases = Decl.BaseInterfaceNames;
+				View.Methods = &Decl.Methods;
+				Types.push_back(std::move(View));
+			}
+
+			std::unordered_map<std::string, std::vector<std::size_t>> IndicesByNormName;
+			std::unordered_map<std::string, std::vector<std::size_t>> IndicesByLeaf;
+			for (std::size_t Index = 0; Index < Types.size(); ++Index)
+			{
+				const std::string Norm = NormalizeTypeLookupName(Types[Index].Name);
+				IndicesByNormName[Norm].push_back(Index);
+				const std::size_t Dot = Norm.rfind('.');
+				const std::string Leaf = Dot == std::string::npos ? Norm : Norm.substr(Dot + 1);
+				IndicesByLeaf[Leaf].push_back(Index);
+			}
+
+			const auto ResolveBaseIndices = [&](const FOverrideTypeView& Owner, const std::string& RawBase) -> std::vector<std::size_t>
+			{
+				const std::string Resolved = Detail::ResolveDeclarationTypeName(
+					Program, Owner.Name, Owner.ModulePath, RawBase);
+				const std::string Norm = NormalizeTypeLookupName(Resolved);
+				if (const auto It = IndicesByNormName.find(Norm); It != IndicesByNormName.end())
+				{
+					return It->second;
+				}
+				const std::string RawNorm = NormalizeTypeLookupName(RawBase);
+				if (const auto It = IndicesByNormName.find(RawNorm); It != IndicesByNormName.end())
+				{
+					return It->second;
+				}
+				if (const auto It = IndicesByLeaf.find(RawNorm); It != IndicesByLeaf.end())
+				{
+					return It->second;
+				}
+				return {};
+			};
+
+			const auto MakeMethodIdentity = [&](const FOverrideTypeView& Owner, const FMethodDecl& Method) -> std::string
+			{
+				const std::string File = Method.Location.FileLabel.empty()
+					? Owner.ModulePath
+					: std::string(Method.Location.FileLabel);
+				const std::string FileKey = PathUtil::IdentityKey(NormalizePathKey(File));
+				const std::uint32_t Line = Method.Location.Line;
+				const std::uint32_t Col = PreColumnMap
+					? MapColumnToPost(*PreColumnMap, File, Line, Method.Location.Column)
+					: Method.Location.Column;
+				return FileKey + "#" + std::to_string(Line) + "#" + std::to_string(Col);
+			};
+
+			std::map<std::pair<std::string, std::string>, FVirtualOverrideEdge> Edges;
+			for (std::size_t DerivedIndex = 0; DerivedIndex < Types.size(); ++DerivedIndex)
+			{
+				const FOverrideTypeView& Derived = Types[DerivedIndex];
+				if (!Derived.Methods || Derived.Methods->empty() || Derived.DirectBases.empty())
+				{
+					continue;
+				}
+				std::vector<std::size_t> Ancestors;
+				std::unordered_set<std::size_t> Visited;
+				Visited.insert(DerivedIndex);
+				std::vector<std::size_t> Queue;
+				for (const std::string& BaseName : Derived.DirectBases)
+				{
+					for (const std::size_t BaseIdx : ResolveBaseIndices(Derived, BaseName))
+					{
+						if (Visited.insert(BaseIdx).second)
+						{
+							Queue.push_back(BaseIdx);
+						}
+					}
+				}
+				for (std::size_t Q = 0; Q < Queue.size(); ++Q)
+				{
+					const std::size_t CurrentIdx = Queue[Q];
+					Ancestors.push_back(CurrentIdx);
+					for (const std::string& BaseName : Types[CurrentIdx].DirectBases)
+					{
+						for (const std::size_t NextIdx : ResolveBaseIndices(Types[CurrentIdx], BaseName))
+						{
+							if (Visited.insert(NextIdx).second)
+							{
+								Queue.push_back(NextIdx);
+							}
+						}
+					}
+				}
+				if (Ancestors.empty())
+				{
+					continue;
+				}
+				for (const FMethodDecl& Method : *Derived.Methods)
+				{
+					if (Method.bIsStatic)
+					{
+						continue;
+					}
+					const std::string DerivedKey = MakeMethodIdentity(Derived, Method);
+					for (const std::size_t AncestorIdx : Ancestors)
+					{
+						const FOverrideTypeView& Base = Types[AncestorIdx];
+						if (!Base.Methods)
+						{
+							continue;
+						}
+						for (const FMethodDecl& Candidate : *Base.Methods)
+						{
+							if (!(Candidate.bVirtual || Candidate.bOverride || Candidate.bPureVirtual))
+							{
+								continue;
+							}
+							if (!MethodSignaturesMatchForOverride(Program, Derived, Method, Base, Candidate))
+							{
+								continue;
+							}
+							const std::string BaseKey = MakeMethodIdentity(Base, Candidate);
+							FVirtualOverrideEdge Edge;
+							Edge.DerivedKey = DerivedKey;
+							Edge.BaseKey = BaseKey;
+							Edge.DerivedFile = Method.Location.FileLabel.empty()
+								? Derived.ModulePath
+								: std::string(Method.Location.FileLabel);
+							Edge.DerivedLine = Method.Location.Line;
+							Edge.DerivedColumn = Method.Location.Column;
+							Edge.DerivedOwner = Derived.Name;
+							Edge.BaseOwner = Base.Name;
+							Edge.MethodName = Method.Name;
+							Edges.emplace(std::make_pair(DerivedKey, BaseKey), std::move(Edge));
+						}
+					}
+				}
+			}
+			return Edges;
+		}
+
 		bool ValidatePostRenameBindingsAndConflicts(
 			const std::string_view EntrySource,
 			const std::string_view EntryFileLabel,
@@ -842,6 +1122,127 @@ namespace VeroScript::Tooling
 								Col + static_cast<std::uint32_t>(NewName.size()),
 								Msg)});
 						return false;
+					}
+				}
+			}
+
+			// 4. Validate that virtual method override relationships are preserved
+			//    (detecting both broken overrides and newly introduced overrides).
+			if (Target.Kind == Detail::EDocumentSymbolKind::Method)
+			{
+				struct FOverrideCheckFile
+				{
+					std::string FileLabel;
+					std::string PreSource;
+					std::string PostSource;
+					bool bRequired = false;
+				};
+				std::vector<FOverrideCheckFile> CheckFiles;
+				std::unordered_set<std::string> SeenCheckKeys;
+				for (const std::string& Key : FileOrder)
+				{
+					const FAffectedRenameFile& File = FilesByKey[Key];
+					if (SeenCheckKeys.insert(Key).second)
+					{
+						CheckFiles.push_back(FOverrideCheckFile{
+							File.FileLabel,
+							File.OriginalSource,
+							File.PostSource,
+							true});
+					}
+				}
+				const std::string EntryKey = PathUtil::IdentityKey(NormalizePathKey(std::string(EntryFileLabel)));
+				if (SeenCheckKeys.insert(EntryKey).second)
+				{
+					CheckFiles.push_back(FOverrideCheckFile{
+						std::string(EntryFileLabel),
+						std::string(EntrySource),
+						std::string(EntrySource),
+						true});
+				}
+				for (const FDocumentOverlay* Overlay : EffectiveSourceOverlayViews(Options.SourceOverlays))
+				{
+					const std::string OverlayKey = PathUtil::IdentityKey(NormalizePathKey(Overlay->Path));
+					if (SeenCheckKeys.insert(OverlayKey).second)
+					{
+						CheckFiles.push_back(FOverrideCheckFile{
+							Overlay->Path,
+							Overlay->Source,
+							Overlay->Source,
+							false});
+					}
+				}
+
+				for (const FOverrideCheckFile& CheckFile : CheckFiles)
+				{
+					std::unique_ptr<FProgram> PreProgram =
+						LoadProgramForOverrideCheck(CheckFile.PreSource, CheckFile.FileLabel, Options);
+					if (!PreProgram)
+					{
+						if (CheckFile.bRequired)
+						{
+							OutFailure = Refuse(
+								"cannot verify virtual method override relationships before rename",
+								OldName);
+							return false;
+						}
+						continue;
+					}
+					std::unique_ptr<FProgram> PostProgram =
+						LoadProgramForOverrideCheck(CheckFile.PostSource, CheckFile.FileLabel, PostOptions);
+					if (!PostProgram)
+					{
+						OutFailure = Refuse(
+							"cannot verify virtual method override relationships after rename",
+							OldName);
+						return false;
+					}
+					const auto PreEdges = CollectVirtualOverrideEdges(*PreProgram, &FilesByKey);
+					const auto PostEdges = CollectVirtualOverrideEdges(*PostProgram, nullptr);
+
+					for (const auto& [EdgeKey, Edge] : PreEdges)
+					{
+						if (PostEdges.find(EdgeKey) == PostEdges.end())
+						{
+							const std::string Msg = "rename would break virtual override between '"
+								+ Edge.DerivedOwner + "." + Edge.MethodName + "' and '"
+								+ Edge.BaseOwner + "." + Edge.MethodName + "'";
+							const std::string Reason = "rename conflict at "
+								+ FormatConflictLocation(Edge.DerivedFile, Edge.DerivedLine, Edge.DerivedColumn)
+								+ ": " + Msg;
+							OutFailure = Refuse(
+								Reason,
+								OldName,
+								{MakeConflictDiagnostic(
+									Edge.DerivedFile,
+									Edge.DerivedLine,
+									Edge.DerivedColumn,
+									Edge.DerivedColumn + static_cast<std::uint32_t>(OldName.size()),
+									Msg)});
+							return false;
+						}
+					}
+					for (const auto& [EdgeKey, Edge] : PostEdges)
+					{
+						if (PreEdges.find(EdgeKey) == PreEdges.end())
+						{
+							const std::string Msg = "rename would introduce a new virtual override between '"
+								+ Edge.DerivedOwner + "." + Edge.MethodName + "' and '"
+								+ Edge.BaseOwner + "." + Edge.MethodName + "'";
+							const std::string Reason = "rename conflict at "
+								+ FormatConflictLocation(Edge.DerivedFile, Edge.DerivedLine, Edge.DerivedColumn)
+								+ ": " + Msg;
+							OutFailure = Refuse(
+								Reason,
+								OldName,
+								{MakeConflictDiagnostic(
+									Edge.DerivedFile,
+									Edge.DerivedLine,
+									Edge.DerivedColumn,
+									Edge.DerivedColumn + static_cast<std::uint32_t>(NewName.size()),
+									Msg)});
+							return false;
+						}
 					}
 				}
 			}

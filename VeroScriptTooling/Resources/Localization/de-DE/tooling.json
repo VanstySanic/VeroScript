@@ -1,0 +1,9 @@
+{
+  "diag.document_is_not_open_in_workspace": "Dokument ist im Arbeitsbereich nicht geöffnet",
+  "diag.format_failed_lexer_error": "Formatierung fehlgeschlagen: Lexer-Fehler",
+  "tooling.builtin_type.detail": "integrierter Typ",
+  "tooling.builtin_type.documentation": "Integrierter VeroScript-Typ.",
+  "tooling.hover.builtin": "Integriertes Symbol.",
+  "tooling.source_documentation.parameter": "Parameter `{0}`:",
+  "tooling.source_documentation.returns": "Rückgabewert:"
+}

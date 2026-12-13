@@ -144,18 +144,18 @@ public abstract class AbstractHost
 	}
 	const std::string Script =
 		"void main() { Counter counter = Counter(4); counter.Value += 2; "
-		"print(counter.Add(3)); int changed = 1; counter.Bump(ref changed); print(changed); "
-		"int assigned = 0; counter.Assign(ref assigned); print(assigned); "
-		"print(Counter.Label(counter.Value)); print(Counter::Maximum); print(Counter::Answer); "
-		"array<int> values = {1, 2}; print(len(Counter.Values(values))); "
+		"print(counter.Add(3)); int changed = 1; counter.Bump(&changed); print(changed); "
+		"int assigned = 0; counter.Assign(&assigned); print(assigned); "
+		"print(Counter::Label(counter.Value)); print(Counter::Maximum); print(Counter::Answer); "
+		"array<int> values = {1, 2}; print(len(Counter::Values(values))); "
 		"Counter textCounter = Counter(\"5\"); print(textCounter.Value); "
-		"map<int, int> scores = {1: 11}; print(Counter.Scores(scores)[1]); "
-		"int seed = 8; Counter refCounter = Counter(ref seed); "
+		"map<int, int> scores = {1: 11}; print(Counter::Scores(scores)[1]); "
+		"int seed = 8; Counter refCounter = Counter(&seed); "
 		"print(refCounter.Value); print(seed); "
-		"AbstractHost abstractHost = AbstractHost.Create(); print(abstractHost.Read()); "
-		"int alias = 0; print(counter.ObserveAliasing(ref alias, ref alias)); "
-		"print(counter.AssignAliasing(ref alias, ref alias)); print(counter.ReadAliasing(ref alias, ref alias)); "
-		"array<int> aliasValues = {1}; print(counter.ReplaceAliasedList(ref aliasValues, ref aliasValues)); }";
+		"AbstractHost abstractHost = AbstractHost::Create(); print(abstractHost.Read()); "
+		"int alias = 0; print(counter.ObserveAliasing(&alias, &alias)); "
+		"print(counter.AssignAliasing(&alias, &alias)); print(counter.ReadAliasing(&alias, &alias)); "
+		"array<int> aliasValues = {1}; print(counter.ReplaceAliasedList(&aliasValues, &aliasValues)); }";
 	VeroScript::FCodegenOptions Options;
 	Options.ScriptCompileExtensions.VmBackendFactory = VeroScript::Test::VmFactory();
 	Options.Bindings = &Bindings;

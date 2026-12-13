@@ -50,4 +50,4 @@ veroscript-registry-version は共通 dependencies/conflicts と artifacts を�
 
 ---
 
-[VeroScript](../../../../../Resources/Docs/Developer/ja-JP/index.md) · [en-US](../en-US/registry-protocol.md) · [fr-FR](../fr-FR/registry-protocol.md) · [ja-JP](registry-protocol.md) · [ko-KR](../ko-KR/registry-protocol.md) · [zh-CN](../zh-CN/registry-protocol.md) · [zh-TW](../zh-TW/registry-protocol.md)
+[VeroScript](../../../../../Resources/Docs/Developer/ja-JP/index.md) · [en-US](../en-US/registry-protocol.md) · [de-DE](../de-DE/registry-protocol.md) · [es-ES](../es-ES/registry-protocol.md) · [fr-FR](../fr-FR/registry-protocol.md) · [it-IT](../it-IT/registry-protocol.md) · [ja-JP](registry-protocol.md) · [ko-KR](../ko-KR/registry-protocol.md) · [pt-BR](../pt-BR/registry-protocol.md) · [ru-RU](../ru-RU/registry-protocol.md) · [zh-CN](../zh-CN/registry-protocol.md) · [zh-TW](../zh-TW/registry-protocol.md)

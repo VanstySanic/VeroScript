@@ -24,7 +24,7 @@ Core 바이트코드 형식에는 별도의 버전이 있으며 `veroscript --ve
 
 ## 언어 경계
 
-현재 구현에서는 스크립트 포인터 의미 체계나 독립형 C++ 개념 구문을 제공하지 않습니다. 가변 매크로용 `__VA_OPT__`, 람다 참조 캡처, 참조 반환 및 런타임 반영은 공개 기능입니다. 그래픽 사용자 인터페이스는 핵심 런타임 외부에 있습니다. C++ 구문을 자동으로 사용할 수 있다고 가정하는 대신 구현된 기능 목록과 버전 참고 사항을 신뢰할 수 있는 것으로 간주하십시오.
+현재 구현에서는 스크립트 포인터 의미 체계를 제공하지 않습니다. 후행 `requires (...)` 절, `concept` 선언, `template<Concept T>` 단축 구문(문서화된 v1 범위 내), 가변 매크로용 `__VA_OPT__`, 람다 참조 캡처, 참조 반환 및 런타임 리플렉션은 공개 기능입니다. 그래픽 사용자 인터페이스는 핵심 런타임 외부에 있습니다. C++ 구문을 자동으로 사용할 수 있다고 가정하는 대신 구현된 기능 목록과 버전 참고 사항을 신뢰할 수 있는 것으로 간주하십시오.
 
 ## 호스트 바인딩 호환성
 
@@ -38,8 +38,8 @@ Core 바이트코드 형식에는 별도의 버전이 있으며 `veroscript --ve
 
 - **외부 `.vsapp` ZIP 컨테이너**: `veroscript-app.json`과 `veroscript-app.files.json`으로 검증되며 `requirements.coreVersion`의 대상 Core 정확 일치 및 의존성 락 식별자를 확인합니다. `source` 항목은 해당 Core로 컴파일되며, `compiled-image`(`program/entry.bin`)는 내장 `VSPK` 이미지도 함께 검증합니다.
 - **내장 `VSPK` 바이너리 패키지 이미지**: `.vslib`와 컴파일된 `.vsapp` 항목이 사용하는 영구 고정 매직 `VSPK`(`1.1`). 비호환 구버전 아티팩트는 로드 전 거부되므로 소스에서 재빌드해야 합니다.
-- **관리형 `.vsbc` 시작 캐시**: 영구 고정 매직 `VSBC`와 독립 바이트코드 버전(`0.5.1`). 오래된 `.vsbc` 시작 캐시는 자동으로 무효화되어 재생성됩니다.
-- **로컬 `VSIC v1` 디스크 증분 캐시**: 선택적 모듈 단위 컴파일러 캐시(`mod_<sha256_24>.vsic`, `VEROSCRIPT_CORE_IMPLEMENTATION_ID` 및 SHA-256 다이제스트 검증). 불일치·손상·경고·쓰기 불가 시 조용히 메모리 내 컴파일로 폴백하며 `VSBC`, `VSPK`, C Interop ABI `0x102`를 변경하지 않습니다.
+- **관리형 `.vsbc` 시작 캐시**: 영구 고정 매직 `VSBC`와 독립 바이트코드 버전(`0.7.1`). 오래된 `.vsbc` 시작 캐시는 자동으로 무효화되어 재생성됩니다.
+- **로컬 `VSIC v2` 디스크 증분 캐시**: 선택적 모듈 단위 컴파일러 캐시(`mod_<sha256_24>.vsic`, `VEROSCRIPT_CORE_IMPLEMENTATION_ID` 및 SHA-256 다이제스트 검증). 불일치·손상·경고·쓰기 불가 시 조용히 메모리 내 컴파일로 폴백하며 `VSBC`, `VSPK`, C Interop ABI `0x102`를 변경하지 않습니다.
 
 <!-- docs-navigation -->
 
@@ -47,4 +47,4 @@ Core 바이트코드 형식에는 별도의 버전이 있으며 `veroscript --ve
 
 [사용자 문서](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ko-KR/index.md)
 
-언어: [en-US](../../en-US/language-reference/versioning.md) · [fr-FR](../../fr-FR/language-reference/versioning.md) · [ja-JP](../../ja-JP/language-reference/versioning.md) · [ko-KR](versioning.md) · [zh-CN](../../zh-CN/language-reference/versioning.md) · [zh-TW](../../zh-TW/language-reference/versioning.md)
+언어: [en-US](../../en-US/language-reference/versioning.md) · [de-DE](../../de-DE/language-reference/versioning.md) · [es-ES](../../es-ES/language-reference/versioning.md) · [fr-FR](../../fr-FR/language-reference/versioning.md) · [it-IT](../../it-IT/language-reference/versioning.md) · [ja-JP](../../ja-JP/language-reference/versioning.md) · [ko-KR](versioning.md) · [pt-BR](../../pt-BR/language-reference/versioning.md) · [ru-RU](../../ru-RU/language-reference/versioning.md) · [zh-CN](../../zh-CN/language-reference/versioning.md) · [zh-TW](../../zh-TW/language-reference/versioning.md)

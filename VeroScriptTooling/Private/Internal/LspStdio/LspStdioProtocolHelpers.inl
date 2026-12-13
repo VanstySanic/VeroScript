@@ -344,6 +344,7 @@
 					break;
 				}
 			case EOutlineSymbolKind::Interface:
+			case EOutlineSymbolKind::Concept:
 				{
 					LeafKind = "interface";
 					break;
@@ -864,6 +865,7 @@
 			case EOutlineSymbolKind::Class:
 				return 7; // Class
 			case EOutlineSymbolKind::Interface:
+			case EOutlineSymbolKind::Concept:
 				return 8; // Interface
 			case EOutlineSymbolKind::Enum:
 				return 13; // Enum
@@ -917,6 +919,7 @@
 			case EOutlineSymbolKind::Class:
 				return 5; // Class
 			case EOutlineSymbolKind::Interface:
+			case EOutlineSymbolKind::Concept:
 				return 11; // Interface
 			case EOutlineSymbolKind::Enum:
 				return 10; // Enum
@@ -984,6 +987,7 @@
 			case EOutlineSymbolKind::Enum:
 				return 3; // enum
 			case EOutlineSymbolKind::Interface:
+			case EOutlineSymbolKind::Concept:
 				return 4; // interface
 			case EOutlineSymbolKind::Struct:
 				return 5; // struct

@@ -1,0 +1,20 @@
+{
+  "diag.i18n_invalid_argument": "Argumento de i18n no válido: {0}",
+  "diag.i18n_invalid_configuration": "Configuración de i18n no válida: {0}",
+  "diag.i18n_invalid_state": "Estado de i18n no válido: {0}",
+  "diag.i18n_missing_resolver": "Falta el resolvedor de recursos: {0}",
+  "diag.i18n_missing_message": "Mensaje no encontrado: {0}",
+  "diag.i18n_unsupported_format": "Formato no admitido: {0}",
+  "diag.i18n_missing_argument": "Falta el parámetro con nombre: {0}",
+  "diag.i18n_argument_type": "Tipo de parámetro no válido: {0}",
+  "diag.i18n_numeric_conversion": "Conversión numérica inexacta o fuera de rango: {0}",
+  "diag.i18n_invalid_pattern": "Patrón de formato no válido: {0}",
+  "diag.i18n_unsupported_option": "Opción de formato no admitida: {0}",
+  "diag.i18n_provider_failure": "Resultado de proveedor no válido: {0}",
+  "diag.i18n_resource_limit": "Límite de salida superado: {0}",
+  "diag.i18n_out_of_memory": "Error de asignación de memoria: {0}",
+  "diag.i18n_interrupted": "Operación interrumpida: {0}",
+  "diag.i18n_reentrant_operation": "Operación de i18n recursiva: {0}",
+  "diag.stdlib_native_limit": "La tabla de funciones nativas del anfitrión supera la capacidad incluyendo los enlaces estándar principales",
+  "diag.stdlib_reserved_binding": "Los enlaces principales de la biblioteca estándar no se pueden reemplazar"
+}

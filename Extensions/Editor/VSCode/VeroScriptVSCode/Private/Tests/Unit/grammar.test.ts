@@ -112,6 +112,24 @@ test('TextMate grammar follows native keywords and contains strings and comments
 	assert.ok(typedefAlias.some(token => token.value === 'template' && token.scopes.includes('keyword.control')));
 	assert.ok(typedefAlias.some(token => token.value === 'typedef' && token.scopes.includes('keyword.control')));
 	assert.ok(typedefAlias.some(token => token.value === 'array' && token.scopes.includes('storage.type')));
+	const refIdentifier = scopes('int ref = 7; bump(&ref);');
+	assert.ok(refIdentifier.filter(token => token.value === 'ref').every(token => !token.scopes.includes('keyword') && token.scopes.includes('variable.other')));
+	const conceptDecl = scopes('template<T> concept Addable = requires(T a, T b) { a + b; };');
+	assert.ok(conceptDecl.some(token => token.value === 'concept' && token.scopes.includes('keyword.control')));
+	assert.ok(conceptDecl.some(token => token.value === 'requires' && token.scopes.includes('keyword.control')));
+	const suffixConcept = scopes('concept Addable<T> = requires(T a, T b) { a + b; };');
+	assert.ok(suffixConcept.some(token => token.value === 'concept' && token.scopes.includes('keyword.control')));
+	assert.ok(suffixConcept.some(token => token.value === 'requires' && token.scopes.includes('keyword.control')));
+	const trailingRequires = scopes('int readBlock<T, int N>(T input) requires (N > 0 && N <= 64)');
+	assert.ok(trailingRequires.some(token => token.value === 'requires' && token.scopes.includes('keyword.control')));
+	const trailingConceptRef = scopes('T add(T a, T b) requires ClosedAddable<T>');
+	assert.ok(trailingConceptRef.some(token => token.value === 'requires' && token.scopes.includes('keyword.control')));
+	const contextualConceptFn = scopes('int concept(int x) { return x; }');
+	assert.ok(contextualConceptFn.filter(token => token.value === 'concept').every(token => !token.scopes.includes('keyword') && token.scopes.includes('entity.name.function')));
+	const contextualRequiresFn = scopes('int requires(int x) { return x; }');
+	assert.ok(contextualRequiresFn.filter(token => token.value === 'requires').every(token => !token.scopes.includes('keyword') && token.scopes.includes('entity.name.function')));
+	const contextualVars = scopes('int concept = 1; int requires = 2;');
+	assert.ok(contextualVars.filter(token => token.value === 'concept' || token.value === 'requires').every(token => !token.scopes.includes('keyword') && token.scopes.includes('variable.other')));
 	const native = await fs.readFile('../../../../VeroScript/Private/VeroScriptLexer.cpp', 'utf8');
 	const words = [...native.split('Keywords[] = {')[1]!.split('};')[0]!.matchAll(/"(\w+)"/g)].map(match => match[1]!);
 	for (const word of words) {

@@ -80,4 +80,4 @@ veroscript DemoApp.vsapp
 
 [チュートリアル](../index.md)
 
-言語: [en-US](../../en-US/toolchain/10-packages-and-distribution.md) · [fr-FR](../../fr-FR/toolchain/10-packages-and-distribution.md) · [ja-JP](10-packages-and-distribution.md) · [ko-KR](../../ko-KR/toolchain/10-packages-and-distribution.md) · [zh-CN](../../zh-CN/toolchain/10-packages-and-distribution.md) · [zh-TW](../../zh-TW/toolchain/10-packages-and-distribution.md)
+言語: [en-US](../../en-US/toolchain/10-packages-and-distribution.md) · [de-DE](../../de-DE/toolchain/10-packages-and-distribution.md) · [es-ES](../../es-ES/toolchain/10-packages-and-distribution.md) · [fr-FR](../../fr-FR/toolchain/10-packages-and-distribution.md) · [it-IT](../../it-IT/toolchain/10-packages-and-distribution.md) · [ja-JP](10-packages-and-distribution.md) · [ko-KR](../../ko-KR/toolchain/10-packages-and-distribution.md) · [pt-BR](../../pt-BR/toolchain/10-packages-and-distribution.md) · [ru-RU](../../ru-RU/toolchain/10-packages-and-distribution.md) · [zh-CN](../../zh-CN/toolchain/10-packages-and-distribution.md) · [zh-TW](../../zh-TW/toolchain/10-packages-and-distribution.md)

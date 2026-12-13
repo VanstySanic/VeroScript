@@ -5,7 +5,7 @@ resolution through independent application contexts using Core and the Bytecode 
 
 <!-- locale-navigation -->
 
-> **User documentation:** [English](../Docs/User/en-US/examples.md) · [Français](../Docs/User/fr-FR/examples.md) · [日本語](../Docs/User/ja-JP/examples.md) · [한국어](../Docs/User/ko-KR/examples.md) · [简体中文](../Docs/User/zh-CN/examples.md) · [繁體中文](../Docs/User/zh-TW/examples.md)
+> **User documentation:** [English](../Docs/User/en-US/examples.md) · [Deutsch](../Docs/User/de-DE/examples.md) · [Español](../Docs/User/es-ES/examples.md) · [Français](../Docs/User/fr-FR/examples.md) · [Italiano](../Docs/User/it-IT/examples.md) · [日本語](../Docs/User/ja-JP/examples.md) · [한국어](../Docs/User/ko-KR/examples.md) · [Português](../Docs/User/pt-BR/examples.md) · [Русский](../Docs/User/ru-RU/examples.md) · [简体中文](../Docs/User/zh-CN/examples.md) · [繁體中文](../Docs/User/zh-TW/examples.md)
 
 `EmbedMinimal/` consumes installed Core and Bytecode VM SDKs. SDK consumer projects are
 deliberately independent from the repository's root build so the

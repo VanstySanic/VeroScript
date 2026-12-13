@@ -103,7 +103,7 @@ namespace VeroScript::Stb
 	} // namespace
 } // namespace VeroScript::Stb
 #ifndef VEROSCRIPT_STB_MODULE_VERSION
-#define VEROSCRIPT_STB_MODULE_VERSION "0.6.1"
+#define VEROSCRIPT_STB_MODULE_VERSION "0.7.1"
 #endif
 
 extern "C" VEROSCRIPT_STB_MODULE_API std::uint32_t VEROSCRIPT_EXTENSION_CALL veroscript_stb_query(std::uint32_t Version,

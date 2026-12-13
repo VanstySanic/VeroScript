@@ -26,4 +26,4 @@ Python 独立运行时将数学定义域／溢出情况映射为 Core 浮点结�
 
 [开发文档](index.md) · [VeroScript](../../../../../../../Resources/Docs/Developer/zh-CN/index.md)
 
-语言: [en-US](../en-US/aot-and-packaging.md) · [fr-FR](../fr-FR/aot-and-packaging.md) · [ja-JP](../ja-JP/aot-and-packaging.md) · [ko-KR](../ko-KR/aot-and-packaging.md) · [zh-CN](aot-and-packaging.md) · [zh-TW](../zh-TW/aot-and-packaging.md)
+语言: [en-US](../en-US/aot-and-packaging.md) · [de-DE](../de-DE/aot-and-packaging.md) · [es-ES](../es-ES/aot-and-packaging.md) · [fr-FR](../fr-FR/aot-and-packaging.md) · [it-IT](../it-IT/aot-and-packaging.md) · [ja-JP](../ja-JP/aot-and-packaging.md) · [ko-KR](../ko-KR/aot-and-packaging.md) · [pt-BR](../pt-BR/aot-and-packaging.md) · [ru-RU](../ru-RU/aot-and-packaging.md) · [zh-CN](aot-and-packaging.md) · [zh-TW](../zh-TW/aot-and-packaging.md)

@@ -376,7 +376,7 @@ namespace VeroScript::Tooling::Detail
 						// Visible types also own a qualified prefix in Core lookup.
 						if (Symbol.Kind == EDocumentSymbolKind::Class || Symbol.Kind == EDocumentSymbolKind::Struct
 						    || Symbol.Kind == EDocumentSymbolKind::Interface || Symbol.Kind == EDocumentSymbolKind::Enum
-						    || Symbol.Kind == EDocumentSymbolKind::TypeAlias)
+						    || Symbol.Kind == EDocumentSymbolKind::TypeAlias || Symbol.Kind == EDocumentSymbolKind::Concept)
 						{
 							Types.insert(StripGenericArgs(Symbol.Name));
 						}
@@ -1234,7 +1234,7 @@ namespace VeroScript::Tooling::Detail
 		    Options.Bindings,
 		    CompositeKinds);
 		std::unordered_map<std::size_t, FGenericTypeParameterToken> GenericTokens;
-		CollectGenericTypeParameterTokens(Lexed, GenericTokens);
+		CollectGenericTypeParameterTokens(Lexed, GenericTokens, &SymbolsResult.Symbols);
 		std::unordered_set<std::uint64_t> MutableFieldLocations;
 		const auto CollectMutableFields = [&](const auto& Types)
 		{
@@ -1303,6 +1303,14 @@ namespace VeroScript::Tooling::Detail
 				    {Token.Location.Line, Token.Location.Column}, Options.ImportPaths, Options.Defines,
 				    Options.PredefinedMacros, SemanticBindings.get(), &LineMap, false);
 			};
+			if ((Token.Lexeme == "concept" || Token.Lexeme == "requires") &&
+			    IsContextualConstraintKeyword(*Program, FileLabel, Token.Lexeme,
+			        PhysicalToAstPosition(LineMap, {Token.Location.Line, Token.Location.Column})))
+			{
+				Semantic.Kind = EDocumentSymbolKind::Keyword;
+				Result.Tokens.push_back(std::move(Semantic));
+				continue;
+			}
 			std::optional<FSymbolQueryResult> CoroutineQuery;
 			if (IsCoroutineWord(Token.Lexeme))
 			{

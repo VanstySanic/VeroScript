@@ -72,17 +72,17 @@ int MapRegion(int count)
 	assert(total==count*(count-1)/2);
 	return total;
 }
-int Reference(ref int value){return value;}
-int ReadOnlyLoop(const ref int value, int count)
+int Reference(int& value){return value;}
+int ReadOnlyLoop(const int& value, int count)
 {
 	int result = 0;
 	for (int i = 0; i < count; i++) result += value;
 	return result;
 }
-int CallReadOnlyLoop(int value){return ReadOnlyLoop(ref value, 128);}
+int CallReadOnlyLoop(int value){return ReadOnlyLoop(&value, 128);}
 int CallCapturedLoop(int value)
 {
-	auto run = [&value]()->int { return ReadOnlyLoop(ref value, 128); };
+	auto run = [&value]()->int { return ReadOnlyLoop(&value, 128); };
 	return run();
 }
 int CallLocalCapture(int value)
@@ -367,7 +367,7 @@ import "attribute.vs";
 int depth=0;int reads=0;
 int Read(){try{depth++;reads++;return reads;}finally{depth--;}}
 void main(){std::attribute<int> value=std::attribute<int>();value.bind(Read);
-int total=0;int output=0;for(int i=0;i<32;i++){if(value.try_get(ref output))total+=output;}
+int total=0;int output=0;for(int i=0;i<32;i++){if(value.try_get(&output))total+=output;}
 assert(total==528&&reads==32&&depth==0);}
 )VS";
 		for (const auto Mode : {EExecutionBackend::Vm, EExecutionBackend::Mixed, EExecutionBackend::Jit})

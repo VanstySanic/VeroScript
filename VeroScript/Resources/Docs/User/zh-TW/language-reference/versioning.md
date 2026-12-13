@@ -24,7 +24,7 @@ Core 位元組碼格式有獨立版本，`veroscript --version` 會同時顯示�
 
 ## 語言能力邊界
 
-目前實作不提供腳本指標語意和獨立的 C++ concepts 語法；可變參數巨集的 `__VA_OPT__`、Lambda 引用擷取、引用回傳和執行階段反射已經屬於公開能力。圖形介面也不屬於核心執行階段。檔案中的能力清單以目前實作和版本說明為準，不應把 C++ 中存在的語法自動推斷為 VeroScript 能力。
+目前實作不提供腳本指標語意；尾置 `requires (...)` 子句、`concept` 宣告、`template<Concept T>` 簡寫（在文件規定的 v1 範圍內）、可變參數巨集的 `__VA_OPT__`、Lambda 引用擷取、引用回傳和執行階段反射已經屬於公開能力。圖形介面也不屬於核心執行階段。檔案中的能力清單以目前實作和版本說明為準，不應把 C++ 中存在的語法自動推斷為 VeroScript 能力。
 
 ## 宿主綁定相容性
 
@@ -38,8 +38,8 @@ Core 位元組碼格式有獨立版本，`veroscript --version` 會同時顯示�
 
 - **外層 `.vsapp` ZIP 容器**：由 `veroscript-app.json` 與 `veroscript-app.files.json` 描述並校驗 `requirements.coreVersion` 目標 Core 精確匹配與外置鎖身分。`source` 入口依目標 Core 編譯，`compiled-image` 入口（`program/entry.bin`）亦會校驗內嵌 `VSPK` 映像。
 - **內嵌 `VSPK` 二進位套件映像**：永久固定魔數 `VSPK`（`1.1`），用於 `.vslib` 函式庫與已編譯 `.vsapp` 入口映像。舊版不相容 `.vslib` 與已編譯 `.vsapp` 在載入前即被拒絕，必須自原始碼重建。
-- **受管 `.vsbc` 啟動快取**：永久固定魔數 `VSBC` 及獨立位元組碼版本（`0.5.1`）。過期 `.vsbc` 啟動快取會自動失效並依新版本重建。
-- **本機 `VSIC v1` 磁碟增量快取**：可選的依模組編譯快取（`mod_<sha256_24>.vsic`，校驗 `VEROSCRIPT_CORE_IMPLEMENTATION_ID` 與 SHA-256 載荷摘要）。遇不符、損毀、警告或不可寫目錄時靜默降級為記憶體編譯，不影響 `VSBC`、`VSPK` 或 C Interop ABI `0x102`。
+- **受管 `.vsbc` 啟動快取**：永久固定魔數 `VSBC` 及獨立位元組碼版本（`0.7.1`）。過期 `.vsbc` 啟動快取會自動失效並依新版本重建。
+- **本機 `VSIC v2` 磁碟增量快取**：可選的依模組編譯快取（`mod_<sha256_24>.vsic`，校驗 `VEROSCRIPT_CORE_IMPLEMENTATION_ID` 與 SHA-256 載荷摘要）。遇不符、損毀、警告或不可寫目錄時靜默降級為記憶體編譯，不影響 `VSBC`、`VSPK` 或 C Interop ABI `0x102`。
 
 <!-- docs-navigation -->
 
@@ -47,4 +47,4 @@ Core 位元組碼格式有獨立版本，`veroscript --version` 會同時顯示�
 
 [使用者文件](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../../en-US/language-reference/versioning.md) · [fr-FR](../../fr-FR/language-reference/versioning.md) · [ja-JP](../../ja-JP/language-reference/versioning.md) · [ko-KR](../../ko-KR/language-reference/versioning.md) · [zh-CN](../../zh-CN/language-reference/versioning.md) · [zh-TW](versioning.md)
+語言: [en-US](../../en-US/language-reference/versioning.md) · [de-DE](../../de-DE/language-reference/versioning.md) · [es-ES](../../es-ES/language-reference/versioning.md) · [fr-FR](../../fr-FR/language-reference/versioning.md) · [it-IT](../../it-IT/language-reference/versioning.md) · [ja-JP](../../ja-JP/language-reference/versioning.md) · [ko-KR](../../ko-KR/language-reference/versioning.md) · [pt-BR](../../pt-BR/language-reference/versioning.md) · [ru-RU](../../ru-RU/language-reference/versioning.md) · [zh-CN](../../zh-CN/language-reference/versioning.md) · [zh-TW](versioning.md)

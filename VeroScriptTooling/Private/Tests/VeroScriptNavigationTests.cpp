@@ -717,7 +717,7 @@ namespace Util {
 		Pack(int v) { x = v; }
 		int get() { return x; } }
 }
-using Pack = Util.Pack;
+using Pack = Util::Pack;
 
 void main() {
 	Pack p = Pack(1);

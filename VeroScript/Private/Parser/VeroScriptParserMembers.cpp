@@ -407,7 +407,7 @@ namespace VeroScript
 		std::string Built(Tokens[Index].Lexeme);
 		std::string HostBuilt = Built;
 		++Index;
-		while (Index + 1 < Tokens.size() && Tokens[Index].Kind == ETokenKind::Symbol && (Tokens[Index].Lexeme == "." || Tokens[Index].Lexeme == "::") && (Tokens[Index + 1].Kind == ETokenKind::Identifier || (Tokens[Index + 1].Kind == ETokenKind::Keyword && (ParserDetail::IsTypeKeyword(Tokens[Index + 1].Lexeme) || ParserDetail::IsContainerTypeKeyword(Tokens[Index + 1].Lexeme)))))
+		while (Index + 1 < Tokens.size() && Tokens[Index].Kind == ETokenKind::Symbol && (Tokens[Index].Lexeme == "::" || (bCanonicalTypeFragment && Tokens[Index].Lexeme == ".")) && (Tokens[Index + 1].Kind == ETokenKind::Identifier || (Tokens[Index + 1].Kind == ETokenKind::Keyword && (ParserDetail::IsTypeKeyword(Tokens[Index + 1].Lexeme) || ParserDetail::IsContainerTypeKeyword(Tokens[Index + 1].Lexeme)))))
 		{
 			HostBuilt += Tokens[Index].Lexeme;
 			HostBuilt += Tokens[Index + 1].Lexeme;
@@ -1102,6 +1102,10 @@ namespace VeroScript
 		{
 			return false;
 		}
+		if (!ParseOptionalRequiresClause(!TemplateParameterNames(Method).empty() || !ActiveTypeParams.empty() || !ActiveValueParams.empty(), Method.RequiresClause, "method"))
+		{
+			return false;
+		}
 		if (!TemplateParameterNames(Method).empty() && (Method.bVirtual || Method.bOverride || Method.bFinal))
 		{
 			ReportErrorAt(Peek(), "method templates cannot be virtual, override, or final");
@@ -1449,6 +1453,10 @@ namespace VeroScript
 		}
 
 		if (!ParseOptionalWhereBounds(std::vector<std::string>(ActiveTypeParams.begin(), ActiveTypeParams.end()), Method.Bounds, "method"))
+		{
+			return false;
+		}
+		if (!ParseOptionalRequiresClause(!TemplateParameterNames(Method).empty() || !ActiveTypeParams.empty() || !ActiveValueParams.empty(), Method.RequiresClause, "method"))
 		{
 			return false;
 		}
@@ -1982,15 +1990,20 @@ namespace VeroScript
 				return false;
 			}
 			std::string Name(Previous().Lexeme);
-			while (MatchMemberAccessOp())
+			while (MatchSymbol("::"))
 			{
 				if (!Match(ETokenKind::Identifier))
 				{
-					ReportErrorAt(Peek(), "expected identifier after '.' or '::' in type name");
+					ReportErrorAt(Peek(), "expected identifier after '::' in type name");
 					return false;
 				}
 				Name += '.';
 				Name += Previous().Lexeme;
+			}
+			if (CheckSymbol("."))
+			{
+				ReportErrorAt(Peek(), "use '::' instead of '.' in base or interface path");
+				return false;
 			}
 			Name = ResolveNamespacedTypeName(std::move(Name));
 			if (IsInterfaceName(Name))

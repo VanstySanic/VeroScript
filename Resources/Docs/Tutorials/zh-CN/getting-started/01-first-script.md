@@ -16,7 +16,7 @@
 ```VeroScript
 int main()
 {
-	print("hello, VeroScript");
+	print("Hello, World!");
 	return 0;
 }
 ```
@@ -35,7 +35,7 @@ veroscript hello.vs
 如果检查通过，运行结果应类似于：
 
 ```text
-hello, VeroScript
+Hello, World!
 ```
 
 `--check` 只编译并报告问题，不会执行 `main`。开发时可以先检查，确认没有问题后再运行。
@@ -48,7 +48,7 @@ hello, VeroScript
 int main()
 {
 	string name = "Ada";
-	print("hello, " + name);
+	print("Hello, " + name + "!");
 	return 0;
 }
 ```
@@ -56,7 +56,7 @@ int main()
 再次运行，你会看到：
 
 ```text
-hello, Ada
+Hello, Ada!
 ```
 
 `string name` 是一个字符串变量。`+` 在这里连接两个字符串。变量名可以修改，但类型和初始化表达式要保持一致。
@@ -83,4 +83,4 @@ hello, Ada
 
 [教程](../index.md)
 
-语言: [en-US](../../en-US/getting-started/01-first-script.md) · [fr-FR](../../fr-FR/getting-started/01-first-script.md) · [ja-JP](../../ja-JP/getting-started/01-first-script.md) · [ko-KR](../../ko-KR/getting-started/01-first-script.md) · [zh-CN](01-first-script.md) · [zh-TW](../../zh-TW/getting-started/01-first-script.md)
+语言: [en-US](../../en-US/getting-started/01-first-script.md) · [de-DE](../../de-DE/getting-started/01-first-script.md) · [es-ES](../../es-ES/getting-started/01-first-script.md) · [fr-FR](../../fr-FR/getting-started/01-first-script.md) · [it-IT](../../it-IT/getting-started/01-first-script.md) · [ja-JP](../../ja-JP/getting-started/01-first-script.md) · [ko-KR](../../ko-KR/getting-started/01-first-script.md) · [pt-BR](../../pt-BR/getting-started/01-first-script.md) · [ru-RU](../../ru-RU/getting-started/01-first-script.md) · [zh-CN](01-first-script.md) · [zh-TW](../../zh-TW/getting-started/01-first-script.md)

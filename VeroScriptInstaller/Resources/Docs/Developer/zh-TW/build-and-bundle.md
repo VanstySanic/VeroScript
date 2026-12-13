@@ -53,7 +53,7 @@ Push-Location VeroScriptInstaller
 try
 {
 	$tool = 'Tool/VeroScriptInstaller.Tool.csproj'
-	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.6.1 --profile runtime --source-runtime D:/Packages/Runtime
+	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.7.1 --profile runtime --source-runtime D:/Packages/Runtime
 	dotnet run --project $tool -c Release -- verify --bundle ../.tmp/runtime-installer-bundle
 	dotnet run --project $tool -c Release -- pack-bundle --bundle ../.tmp/runtime-installer-bundle --output ../.tmp/runtime-installer-bundle.zip
 }
@@ -136,4 +136,4 @@ Windows 上的 `veroscript`、`veroscript-runtime`、`veroscript-launcher`、`ve
 
 [開發文件](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/zh-TW/index.md)
 
-語言: [en-US](../en-US/build-and-bundle.md) · [fr-FR](../fr-FR/build-and-bundle.md) · [ja-JP](../ja-JP/build-and-bundle.md) · [ko-KR](../ko-KR/build-and-bundle.md) · [zh-CN](../zh-CN/build-and-bundle.md) · [zh-TW](build-and-bundle.md)
+語言: [en-US](../en-US/build-and-bundle.md) · [de-DE](../de-DE/build-and-bundle.md) · [es-ES](../es-ES/build-and-bundle.md) · [fr-FR](../fr-FR/build-and-bundle.md) · [it-IT](../it-IT/build-and-bundle.md) · [ja-JP](../ja-JP/build-and-bundle.md) · [ko-KR](../ko-KR/build-and-bundle.md) · [pt-BR](../pt-BR/build-and-bundle.md) · [ru-RU](../ru-RU/build-and-bundle.md) · [zh-CN](../zh-CN/build-and-bundle.md) · [zh-TW](build-and-bundle.md)

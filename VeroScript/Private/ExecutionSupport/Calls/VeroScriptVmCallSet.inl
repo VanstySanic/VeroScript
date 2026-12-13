@@ -8,6 +8,11 @@
 				ReportError("method call requires object", SourceLocation);
 				return false;
 			}
+			if ((*SetHandle)->StructElements && (*SetHandle)->StructElements->ActiveKeyProtocolDepth > 0)
+			{
+				ReportError("reentrant method call on struct-keyed set during key hash/equality evaluation", SourceLocation);
+				return false;
+			}
 			if (MethodName == "reserve")
 			{
 				const std::optional<std::size_t> Count = ReadReserveCount();
@@ -172,6 +177,13 @@
 					return true;
 				}
 				if (const auto* Element = std::get_if<FObjectHandle>(&Arguments[0]);
+				    Element && IsScriptStructKeyType((*SetHandle)->ElementTypeName))
+				{
+					if (!StructSetAdd(**SetHandle, *Element, SourceLocation)) return false;
+					Push(ThisValue);
+					return true;
+				}
+				if (const auto* Element = std::get_if<FObjectHandle>(&Arguments[0]);
 				    Element && ScriptKeyMatchesType(*Element, (*SetHandle)->ElementTypeName))
 				{
 					(*SetHandle)->ObjectElements.emplace().insert(*Element);
@@ -284,6 +296,14 @@
 					return true;
 				}
 				if (const auto* Element = std::get_if<FObjectHandle>(&Arguments[0]);
+				    Element && IsScriptStructKeyType((*SetHandle)->ElementTypeName))
+				{
+					bool bHas = false;
+					if (!StructSetHas(**SetHandle, *Element, bHas, SourceLocation)) return false;
+					Push(bHas);
+					return true;
+				}
+				if (const auto* Element = std::get_if<FObjectHandle>(&Arguments[0]);
 				    Element && ScriptKeyMatchesType(*Element, (*SetHandle)->ElementTypeName))
 				{
 					Push((*SetHandle)->ObjectElements.emplace().count(*Element) != 0);
@@ -378,6 +398,14 @@
 					Element && Element->TypeName == Runtime::EnumValueTypeName(*ActiveModule, (*SetHandle)->ElementTypeName))
 				{
 					Push((*SetHandle)->EnumElements.erase(*Element) > 0);
+					return true;
+				}
+				if (const auto* Element = std::get_if<FObjectHandle>(&Arguments[0]);
+				    Element && IsScriptStructKeyType((*SetHandle)->ElementTypeName))
+				{
+					bool bRemoved = false;
+					if (!StructSetRemove(**SetHandle, *Element, bRemoved, SourceLocation)) return false;
+					Push(bRemoved);
 					return true;
 				}
 				if (const auto* Element = std::get_if<FObjectHandle>(&Arguments[0]);
@@ -494,6 +522,23 @@
 						}
 					}
 				}
+				else if ((*SetHandle)->StructElements)
+				{
+					ReserveDynamicArrayStorage(*ValuesArray, (*SetHandle)->StructElements->size());
+					for (const auto& Bucket : (*SetHandle)->StructElements->Buckets)
+					{
+						for (const auto& Element : Bucket.second)
+						{
+							if (!Element) continue;
+							FValue ClonedElement;
+							if (!CloneValueOrReport(FValue{Element}, ClonedElement, SourceLocation) ||
+							    !AppendDynamicArrayValue(*ValuesArray, ClonedElement, SourceLocation))
+							{
+								return false;
+							}
+						}
+					}
+				}
 				else if ((*SetHandle)->ObjectElements)
 				{
 					ReserveDynamicArrayStorage(*ValuesArray, (*SetHandle)->ObjectElements->size());
@@ -541,6 +586,10 @@
 				(*SetHandle)->WStrElements.clear();
 				(*SetHandle)->EnumElements.clear();
 				(*SetHandle)->HostElements.clear();
+				if ((*SetHandle)->StructElements)
+				{
+					(*SetHandle)->StructElements->clear();
+				}
 				if ((*SetHandle)->ObjectElements &&
 				    !VmDetail::DrainScriptKeyValues(*(*SetHandle)->ObjectElements,
 				        [&](auto& Values) { return ReleaseValueList(Values, SourceLocation); }))

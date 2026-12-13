@@ -31,10 +31,15 @@
 		Inline script/binding semantics and custom widget schemas are not analyzed by this add-on; use <b>Check GUI</b> for native validation.</p>
 		<h3>Documentation</h3>
 		<p>The source checkout includes this plugin's user and developer guides in its <code>Resources/Docs</code> directory,
-		in English, French, Japanese, Korean, Simplified Chinese and Traditional Chinese.</p>
+		in English, German, Spanish, French, Italian, Japanese, Korean, Portuguese, Russian, Simplified Chinese and Traditional Chinese.</p>
 		<p><a href="https://github.com/VanstySanic/VeroScript">VeroScript project repository</a></p>
 	]]></description>
 	<change-notes><![CDATA[
+		<h3>0.7.1</h3>
+		<ul>
+			<li>Align GUI editing, built-in catalog metadata and native tasks with VeroScript 0.7.1.</li>
+			<li>Support Runtime 0.7.1 GUI preview, checking and application baking workflows.</li>
+		</ul>
 		<h3>0.6.1</h3>
 		<ul>
 			<li>Align GUI editing, built-in catalog metadata and native tasks with VeroScript 0.6.1 (<code>GUI-01..29</code>, <code>TOOL-05</code>, <code>L10N-02</code>).</li>

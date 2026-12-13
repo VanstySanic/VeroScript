@@ -117,6 +117,61 @@ public static partial class CSharpTranspiler
 			return IntegerFromBits(IntegerBits(expression, source), target);
 		}
 
+		private string ConvertArgumentExpression(ExpressionSyntax expression, ITypeSymbol? targetType)
+		{
+			SpecialType target = targetType?.SpecialType ?? SpecialType.None;
+			SpecialType source = model.GetTypeInfo(expression).Type?.SpecialType ?? SpecialType.None;
+			if (target == SpecialType.None || source == SpecialType.None || target == source)
+			{
+				return Expression(expression);
+			}
+
+			if (IsIntegral(source) && IsIntegral(target))
+			{
+				Optional<object?> constant = model.GetConstantValue(expression);
+				if (constant.HasValue && constant.Value is not null
+					&& !expression.DescendantNodesAndSelf().Any(node => node is CheckedExpressionSyntax))
+				{
+					return FormatIntegralConstant(constant.Value, target);
+				}
+
+				return "cast<" + IntegralType(target).Type + ">(" + Expression(expression) + ")";
+			}
+
+			if ((IsIntegral(source) || IsFloating(source)) && IsFloating(target))
+			{
+				if (TryNumericConstant(expression, out string constantText))
+				{
+					return constantText;
+				}
+
+				if (target == SpecialType.System_Single
+					&& source is SpecialType.System_Double or SpecialType.System_Int64 or SpecialType.System_UInt64)
+				{
+					return FailLiteral(expression, "floating-point narrowing or 64-bit integer to float conversion");
+				}
+
+				return "cast<" + TypeName(targetType, expression) + ">(" + Expression(expression) + ")";
+			}
+
+			return Expression(expression);
+		}
+
+		private static string FormatIntegralConstant(object value, SpecialType target) => target switch
+		{
+			SpecialType.System_SByte => "cast<int8>(" + Convert.ToSByte(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture) + ")",
+			SpecialType.System_Byte => "cast<uint8>(" + Convert.ToByte(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture) + ")",
+			SpecialType.System_Int16 => "cast<int16>(" + Convert.ToInt16(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture) + ")",
+			SpecialType.System_UInt16 => "cast<uint16>(" + Convert.ToUInt16(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture) + ")",
+			SpecialType.System_Int32 => Convert.ToInt32(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),
+			SpecialType.System_UInt32 => Convert.ToUInt32(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture) + "U",
+			SpecialType.System_Int64 => Convert.ToInt64(value, CultureInfo.InvariantCulture) == long.MinValue
+				? "(-9223372036854775807L - 1L)"
+				: Convert.ToInt64(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture) + "L",
+			SpecialType.System_UInt64 => Convert.ToUInt64(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture) + "UL",
+			_ => Convert.ToString(value, CultureInfo.InvariantCulture)!
+		};
+
 		private bool TryNumericConstant(ExpressionSyntax expression, out string text)
 		{
 			text = "";
@@ -251,9 +306,9 @@ public static partial class CSharpTranspiler
 				string changed = IntegerFromBits(IntegerBits("previous", type)
 					+ (op == "++" ? " + 1UL" : " - 1UL"), type);
 				string helper = NumericHelper(operation,
-					$"{target} {operation}(ref {target} value) {{ {target} previous = value; "
+					$"{target} {operation}({target}& value) {{ {target} previous = value; "
 					+ $"value = {changed}; return {(postfix ? "previous" : "value")}; }}");
-				return helper + "(ref " + value + ")";
+				return helper + "(&" + value + ")";
 			}
 			value = ConvertInteger(value, model.GetTypeInfo(operand).Type!.SpecialType, type);
 			if (op == "-") return NumericBinary("cast<" + IntegralType(type).Type + ">(0)", value, "-", type);
@@ -301,9 +356,9 @@ public static partial class CSharpTranspiler
 			string argument = binaryOp is "<<" or ">>" ? "right" : ConvertInteger("right", source, promoted);
 			string result = ConvertInteger(NumericBinary(old, argument, binaryOp, promoted), promoted, target);
 			string helper = NumericHelper(helperName,
-				$"{type} {helperName}(ref {type} value, fn()->{rightType} rhs) {{ {type} previous = value; "
+				$"{type} {helperName}({type}& value, fn()->{rightType} rhs) {{ {type} previous = value; "
 				+ $"{rightType} right = rhs(); value = {result}; return value; }}");
-			return helper + $"(ref {left}, [&]() -> {rightType} => {right})";
+			return helper + $"(&{left}, [&]() -> {rightType} => {right})";
 		}
 
 		private static SpecialType CompoundPromotedType(SpecialType target, SpecialType source, string op)

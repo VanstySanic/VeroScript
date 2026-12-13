@@ -42,4 +42,4 @@ Core 0.2.1 소스와 관련 제품의 변경 사항을 정리했습니다. 제�
 
 <!-- locale-navigation -->
 
-[English](../en-US/core-0.2.1.md) · [Français](../fr-FR/core-0.2.1.md) · [日本語](../ja-JP/core-0.2.1.md) · **한국어** · [简体中文](../zh-CN/core-0.2.1.md) · [繁體中文](../zh-TW/core-0.2.1.md)
+[English](../en-US/core-0.2.1.md) · [Deutsch](../de-DE/core-0.2.1.md) · [Español](../es-ES/core-0.2.1.md) · [Français](../fr-FR/core-0.2.1.md) · [Italiano](../it-IT/core-0.2.1.md) · [日本語](../ja-JP/core-0.2.1.md) · **한국어** · [Português](../pt-BR/core-0.2.1.md) · [Русский](../ru-RU/core-0.2.1.md) · [简体中文](../zh-CN/core-0.2.1.md) · [繁體中文](../zh-TW/core-0.2.1.md)

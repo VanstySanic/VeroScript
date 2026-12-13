@@ -8,8 +8,8 @@ Overload resolution first collects candidates by name and call form, then checks
 
 - whether the argument count matches;
 - whether argument types satisfy the parameter conversion rules;
-- whether `ref`, `const ref`, or `&` markers match the declaration;
-- whether generic type arguments can be inferred and all `where` constraints hold;
+- whether reference binding rules (`T&`, `const T&`, and optional explicit `&x` markers) are satisfied;
+- whether generic type/value arguments can be inferred and all `where`, concept shorthand, and trailing `requires` constraints hold;
 - whether default arguments can fill omitted trailing positions.
 
 Return type is normally not sufficient to distinguish same-name overloads:
@@ -32,7 +32,7 @@ Implicit conversions are considered during candidate matching, including compati
 
 ## Reference parameters
 
-Reference markers are part of parameter matching and must be written at the call site:
+Ordinary calls bind reference parameters automatically; an explicit `&x` argument requires a reference parameter and rejects by-value parameters or temporaries:
 
 ```VeroScript
 void update(int& value)
@@ -46,10 +46,10 @@ void update(const int& value)
 }
 
 int number = 1;
-update(&number);
+update(number); // selects int& (writable lvalue prefers T& over const T&)
 ```
 
-Do not omit the reference marker or use a read-only reference as writable. Explicit markers make reference overloads unambiguous; `ref T` and `ref expression` remain supported compatibility spellings.
+Multiple viable overloads are compared pairwise using Pareto dominance: a candidate wins if it is no worse on every parameter and strictly better on at least one. For an exact type match on a mutable lvalue, `T&` beats `const T&`, and both beat implicit numeric conversions (for example, `f(int&)` beats `f(double)` when called with an `int` variable `a`; write `f(cast<double>(a))` to select the by-value `double` overload). By-value `f(T)` and reference `f(T&)` of the same exact type are ambiguous on `f(x)` and can be disambiguated with `f(&x)`.
 
 ## Generic overloads
 
@@ -77,4 +77,4 @@ Operator overloads follow the same candidate-matching rules. A member operator i
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](overload-resolution.md) · [fr-FR](../../fr-FR/language-reference/overload-resolution.md) · [ja-JP](../../ja-JP/language-reference/overload-resolution.md) · [ko-KR](../../ko-KR/language-reference/overload-resolution.md) · [zh-CN](../../zh-CN/language-reference/overload-resolution.md) · [zh-TW](../../zh-TW/language-reference/overload-resolution.md)
+Language: [en-US](overload-resolution.md) · [de-DE](../../de-DE/language-reference/overload-resolution.md) · [es-ES](../../es-ES/language-reference/overload-resolution.md) · [fr-FR](../../fr-FR/language-reference/overload-resolution.md) · [it-IT](../../it-IT/language-reference/overload-resolution.md) · [ja-JP](../../ja-JP/language-reference/overload-resolution.md) · [ko-KR](../../ko-KR/language-reference/overload-resolution.md) · [pt-BR](../../pt-BR/language-reference/overload-resolution.md) · [ru-RU](../../ru-RU/language-reference/overload-resolution.md) · [zh-CN](../../zh-CN/language-reference/overload-resolution.md) · [zh-TW](../../zh-TW/language-reference/overload-resolution.md)

@@ -1,6 +1,6 @@
 # Generics
 
-Generics let a type or function use type parameters in its declaration and substitute concrete types at use sites. VeroScript supports generic structs, classes, interfaces, and functions, together with `where` type constraints.
+Generics let a type or function use type and value parameters in its declaration and substitute concrete arguments at use sites. VeroScript supports generic structs, classes, interfaces, and functions, together with `where` interface bounds, trailing `requires (...)` compile-time constraints, and reusable `concept` declarations.
 
 ## Generic types
 
@@ -81,6 +81,97 @@ Constraints are checked at compile time. A concrete type used to call a generic 
 
 An interface type alias or alias chain can be used as a constraint: after `using Readable = IReadable;`, write `where T : Readable`. Aliases to concrete generic interfaces such as `IBox<int>` are also supported. The alias is resolved in the declaration's module, and the concrete argument must still implement the resulting interface.
 
+## Compile-time constraints (`requires`), `concept`, and `if constexpr`
+
+VeroScript separates interface bounds, compile-time boolean constraints, reusable structural concepts, and body-level compile-time branching:
+
+| Construct | Role | Example |
+| --- | --- | --- |
+| `template<...>` or post-name `<...>` | Declare type and value template parameters | `template<T, int N>` or `readBlock<T, int N>` |
+| `template<Concept T>` | Shorthand single-parameter concept constraint | `template<Addable T>` or `combine<Addable T>` |
+| `where` | Require interface conformance | `where T : IReader` |
+| `requires (...)` | Filter a candidate by a compile-time `bool` expression | `requires (N > 0 && N <= 64)` |
+| `concept` | Name a reusable compile-time constraint or expression check | `concept Readable<T> = requires(T x) { x.read(); };` |
+| `if constexpr (...)` | Select a compile-time branch inside an already chosen body | `if constexpr (std::Hashable<T>) { ... }` |
+
+### Trailing `requires (...)` clauses
+
+Generic free functions, method templates, generic classes, structs, and interfaces accept an optional trailing `requires` clause after `where` (and after any method qualifiers or inheritance list):
+
+```VeroScript
+interface IReader
+{
+	virtual int read(int size) = 0;
+};
+
+class Reader : public IReader
+{
+public:
+	int read(int size) override
+	{
+		return size;
+	}
+};
+
+template<T, int N>
+int readBlock(T input)
+	where T : IReader
+	requires (N > 0 && N <= 64)
+{
+	return input.read(N);
+}
+
+int main()
+{
+	print(readBlock<Reader, 16>(Reader())); // 16
+	return 0;
+}
+```
+
+- The condition must evaluate to a compile-time `bool` (integers are not implicitly converted). Standard short-circuiting (`&&`, `||`, `!`) applies, so `requires (N != 0 && 64 / N > 0)` evaluates safely to `false` when `N == 0`.
+- When the entire condition is a single concept reference, outer parentheses may be omitted (`requires Readable<T>`).
+- Constraints are checked in order: `where` first, then parameter-list concept shorthands left to right, then trailing `requires`. A `false` constraint eliminates the candidate without instantiating its body, allowing other viable overloads to be selected.
+- **v1 scope boundaries**: standalone prefix `requires` clauses, alias-template constraints, constraints on non-template declarations, and declaring two otherwise identical-signature overloads distinguished solely by different `requires` clauses are not supported in 0.7.1.
+
+### `concept` declarations and `requires(T x) { ... }` checks
+
+Use `concept` to name reusable constraints over type or value parameters. A `requires(params) { ... }` expression checks whether expressions are valid and optionally checks their exact result type with `{ expr } -> ExpectedType;`:
+
+```VeroScript
+template<T>
+concept Addable = requires(T a, T b)
+{
+	a + b;
+};
+
+template<T>
+concept ClosedAddable = requires(T a, T b)
+{
+	{ a + b } -> T;
+};
+
+template<Addable T>
+T sum_two(T a, T b)
+{
+	return a + b;
+}
+
+int main()
+{
+	print(sum_two(20, 22)); // 42
+	if constexpr (ClosedAddable<int>)
+	{
+		print("closed");
+	}
+	return 0;
+}
+```
+
+- Both `template<T> concept Name = ...;` and `concept Name<T> = ...;` are supported.
+- `concept` and `requires` are contextual keywords: ordinary functions, variables, or types named `concept` or `requires` remain valid outside constraint positions.
+- Concept probes check expression validity and access without executing constructors, methods, or host callbacks.
+- For built-in container key concepts (`std::Equatable<T>` and `std::Hashable<K>`), see [Containers](containers.md).
+
 ## Generic members and interfaces
 
 A generic type can inherit an interface or a generic base type, and an interface can itself have type parameters:
@@ -153,4 +244,4 @@ See [method_templates.vs](../../../../Scripts/examples/method_templates.vs), [va
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](generics.md) · [fr-FR](../../fr-FR/language-basics/generics.md) · [ja-JP](../../ja-JP/language-basics/generics.md) · [ko-KR](../../ko-KR/language-basics/generics.md) · [zh-CN](../../zh-CN/language-basics/generics.md) · [zh-TW](../../zh-TW/language-basics/generics.md)
+Language: [en-US](generics.md) · [de-DE](../../de-DE/language-basics/generics.md) · [es-ES](../../es-ES/language-basics/generics.md) · [fr-FR](../../fr-FR/language-basics/generics.md) · [it-IT](../../it-IT/language-basics/generics.md) · [ja-JP](../../ja-JP/language-basics/generics.md) · [ko-KR](../../ko-KR/language-basics/generics.md) · [pt-BR](../../pt-BR/language-basics/generics.md) · [ru-RU](../../ru-RU/language-basics/generics.md) · [zh-CN](../../zh-CN/language-basics/generics.md) · [zh-TW](../../zh-TW/language-basics/generics.md)

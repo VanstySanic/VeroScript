@@ -185,8 +185,8 @@ int main()
 ```
 
 Catch clauses are checked in source order. A typed handler may be written as
-`catch (Type name)`, `catch (const Type& name)`, `catch (Type& name)`, or
-`catch (ref Type name)`. The binding name may be omitted, as in `catch (Type)`.
+`catch (Type name)`, `catch (const Type& name)`, or `catch (Type& name)`. The
+binding name may be omitted, as in `catch (Type)`.
 `catch (...)` accepts any script exception, has no binding, and must be the last
 catch clause. A typed handler matches the thrown value's type; class and
 interface handlers also accept an assignable derived or implementing object.
@@ -230,7 +230,7 @@ Reserve `goto` for local control flow that genuinely benefits from it; excessive
 
 ## `return`
 
-`return` ends the current function. A non-`void` function must return a value compatible with its declared type. A `void` function may return without an expression:
+`return` ends the current function. A non-`void` function must return a value compatible with its declared type on every reachable normal-exit path; the compiler analyzes branches, loops, `switch` (`break` and explicit `fallthrough;`), `goto` labels, and `try`/`catch`/`finally` uniformly at compile time. `int main()` implicitly returns `0` if its normal exit is reachable without an explicit `return`. A `void` function may return without an expression:
 
 ```VeroScript
 int square(int value)
@@ -251,4 +251,4 @@ void log_done()
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](control-flow.md) · [fr-FR](../../fr-FR/language-basics/control-flow.md) · [ja-JP](../../ja-JP/language-basics/control-flow.md) · [ko-KR](../../ko-KR/language-basics/control-flow.md) · [zh-CN](../../zh-CN/language-basics/control-flow.md) · [zh-TW](../../zh-TW/language-basics/control-flow.md)
+Language: [en-US](control-flow.md) · [de-DE](../../de-DE/language-basics/control-flow.md) · [es-ES](../../es-ES/language-basics/control-flow.md) · [fr-FR](../../fr-FR/language-basics/control-flow.md) · [it-IT](../../it-IT/language-basics/control-flow.md) · [ja-JP](../../ja-JP/language-basics/control-flow.md) · [ko-KR](../../ko-KR/language-basics/control-flow.md) · [pt-BR](../../pt-BR/language-basics/control-flow.md) · [ru-RU](../../ru-RU/language-basics/control-flow.md) · [zh-CN](../../zh-CN/language-basics/control-flow.md) · [zh-TW](../../zh-TW/language-basics/control-flow.md)

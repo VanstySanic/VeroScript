@@ -1,6 +1,6 @@
 # VeroScriptAudio — 音频服务
 
-Audio 提供独立原生契约及可选 `VS::Audio` 绑定。使用 `find_package(VeroScriptAudio 0.6.1 EXACT CONFIG REQUIRED)` 并链接 `VeroScript::Audio`，或使用 `VeroScriptVisual` 聚合包的 `COMPONENTS Audio`。基础契约不依赖 SDL、Threads、Platform 或 Core。脚本绑定需要匹配 Core 和宿主提供的服务工厂。硬件访问还须安装所选提供者；SDL 的服务为 `audio/sdl3`，契约 `veroscript.audio`，版本 0.6.1。
+Audio 提供独立原生契约及可选 `VS::Audio` 绑定。使用 `find_package(VeroScriptAudio 0.7.1 EXACT CONFIG REQUIRED)` 并链接 `VeroScript::Audio`，或使用 `VeroScriptVisual` 聚合包的 `COMPONENTS Audio`。基础契约不依赖 SDL、Threads、Platform 或 Core。脚本绑定需要匹配 Core 和宿主提供的服务工厂。硬件访问还须安装所选提供者；SDL 的服务为 `audio/sdl3`，契约 `veroscript.audio`，版本 0.7.1。
 
 脚本中的能力、设备、流状态和不可变缓冲查询标记为 const 方法，可从只读的按值捕获调用。排入样本、消费录音数据、修改或关闭流仍需要可写接收对象；此类回调应使用 `mutable` 或可写引用捕获。
 
@@ -39,4 +39,4 @@ stream.SetPaused(false);
 
 [VeroScript](../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](index.md) · [zh-TW](../zh-TW/index.md)

@@ -8,7 +8,7 @@ The GUI companion for VeroScript. Install **VeroScript** first.
 - Widget, property, event, binding and enum hints covering all 53 built-in GUI controls (including `ImagePreview`, `FormField`, `TableGroupHeader`, `DatePicker`, `TimePicker`, `ColorPicker`, `RichText`, `ToolBar`, `StatusBar`, `DockPanel`, and `DockWorkspace`) from native GUI metadata.
 - Hover, outline, folding, matching tags, file links and six/eight-digit color editing.
 - Explicit native GUI check, application compilation and preview tasks (the matching Runtime also supports `gui-preview --inspect` read-only inspector snapshots and external `.vswcss` hot reload without script recompilation).
-- UI translations for English, French, Japanese, Korean, Simplified Chinese and Traditional Chinese. Colors follow the selected VS Code theme.
+- UI translations for English, German, Spanish, French, Italian, Japanese, Korean, Portuguese, Russian, Simplified Chinese and Traditional Chinese. Colors follow the selected VS Code theme.
 
 The base extension continues to own `.vs`, LSP, DAP and Runtime selection. GUI editing starts no native process. Structural hints are informational; native compilation determines correctness.
 
@@ -58,7 +58,7 @@ Tasks use `type: "veroscript-gui"`, `action: "check" | "compile" | "preview"` an
 VSWCSS is the native GUI style subset. Embedded script is colored; this companion provides no separate GUI LSP, visual designer or debugger. Host-aware `.vs` semantics and debugging use the base extension with compatible host services and binding catalogs.
 
 The [documentation index](https://github.com/VanstySanic/VeroScript/blob/main/Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/README.md)
-provides user and developer guides in all six languages.
+provides user and developer guides in all 11 languages.
 
 ## License
 

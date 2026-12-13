@@ -1,9 +1,14 @@
 # VeroScript tutorials / 教程
 
 - [English](en-US/index.md)
+- [Deutsch](de-DE/index.md)
+- [Español](es-ES/index.md)
 - [Français](fr-FR/index.md)
+- [Italiano](it-IT/index.md)
 - [日本語](ja-JP/index.md)
 - [한국어](ko-KR/index.md)
+- [Português](pt-BR/index.md)
+- [Русский](ru-RU/index.md)
 - [简体中文](zh-CN/index.md)
 - [繁體中文](zh-TW/index.md)
 

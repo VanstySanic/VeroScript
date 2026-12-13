@@ -323,7 +323,7 @@ class H{public:S value=S();};S saved=S();H holder=H();void main(){}
 		if (!Session.LoadSource(
 		                "void deep(int n) { if (n > 0) { deep(n - 1); } } "
 		                "struct Trace { public: int value = 1; ~Trace() { deep(100); print(78); } }; "
-		                "void fail(ref Trace value) { value = Trace(); throw 9; } "
+		                "void fail(Trace& value) { value = Trace(); throw 9; } "
 		                "void main() {}",
 		                "<ref_cleanup>")
 		        .bSuccess)
@@ -841,8 +841,8 @@ class H{public:S value=S();};S saved=S();H holder=H();void main(){}
 			return Fail("retained callable release native registration should succeed");
 		}
 		const FRunResult Load = Session.LoadSource(
-		    "int bump(ref int value) { value = value + 5; return value * 2; }\n"
-		    "void main() { function(ref int)->int callback = bump; "
+		    "int bump(int& value) { value = value + 5; return value * 2; }\n"
+		    "void main() { function(int&)->int callback = bump; "
 		    "retain_for_later(callback); release_during_run(); }\n",
 		    "<retained_callable>");
 		if (!Load.bSuccess || !Session.Run().bSuccess || !Retained.Handle || !Retained.bReleaseRejectedDuringRun || !Session.IsCallableValid(Retained.Handle))
@@ -918,9 +918,9 @@ class H{public:S value=S();};S saved=S();H holder=H();void main(){}
 		    !Session.LoadSource(std::string(Make) +
 		        "fn()->int saved = fn()->int => 17;\n"
 		        "void from_return() { saved = native_get(); }\n"
-		        "void from_ref() { native_set(ref saved); }\n"
+		        "void from_ref() { native_set(&saved); }\n"
 		        "void from_arg(fn()->int value) { native_accept(value); }\n"
-		        "int read_ref() { fn()->int local = fn()->int => 2; native_set(ref local); return local(); }\n"
+		        "int read_ref() { fn()->int local = fn()->int => 2; native_set(&local); return local(); }\n"
 		        "int read() { return saved(); }\n", "<callable-destination>").bSuccess)
 		{
 			std::cerr << Host.DiagnosticText;
@@ -973,7 +973,7 @@ class H{public:S value=S();};S saved=S();H holder=H();void main(){}
 		    std::get<std::int32_t>(Result) != 7)
 		{
 			std::cerr << Host.DiagnosticText;
-			return Fail("native ref must write back a same-program callable");
+			return Fail("native must& write back a same-program callable");
 		}
 	}
 
@@ -1215,7 +1215,7 @@ Abstract::~Abstract() { outer += 10; }
 		                "void change_observed_alias(MutationBox other) { other.Items = observed_echo(Items); "
 		                "array<int> replacement = {90}; Items = replacement; "
 		                "int& entry = other.Items[0]; entry = 13; "
-		                "observed_write(ref other.Items); other.Items.push(14); }\n"
+		                "observed_write(&other.Items); other.Items.push(14); }\n"
 		                "void mutate_channel() { "
 		                "Messages.send(7); int received = Messages.recv(); "
 		                "Messages.close(); }\n"
@@ -1469,7 +1469,7 @@ ordered_map<Key,int> ordered = ordered_map<Key,int>();
 set<Key> members = set<Key>();
 multimap<Key,int> repeated = multimap<Key,int>();
 ordered_multiset<Key> orderedMembers = ordered_multiset<Key>();
-void change(ref int slot) { slot = 21; }
+void change(int& slot) { slot = 21; }
 int store()
 {
 	Key first = Key();
@@ -1479,7 +1479,7 @@ int store()
 	dictionary[second] = 5;
 	int& slot = dictionary[alias];
 	dictionary.reserve(128);
-	change(ref slot);
+	change(&slot);
 	ordered[second] = 15;
 	ordered[first] = 13;
 	ordered[alias] = 17;
@@ -1496,7 +1496,7 @@ int store()
 	assert(members.has(alias) && !members.has(second));
 	assert(len(repeated[alias]) == 2 && len(orderedMembers) == 2);
 	assert(orderedMembers.values()[0] == second);
-	native_keys(ref dictionary, members);
+	native_keys(&dictionary, members);
 	return dictionary[first] + ordered[alias];
 }
 int read()
@@ -2866,7 +2866,7 @@ class Other { public: int Value = 9; }
 		    "\t\treturn Copy;\n"
 		    "\t}\n"
 		    "}\n"
-		    "class Holder { public: MyVec Value; void Replace() { replace_base(ref Value); } }\n",
+		    "class Holder { public: MyVec Value; void Replace() { replace_base(&Value); } }\n",
 		    "<session_struct_clone_owner>");
 		if (!Load.bSuccess)
 		{
@@ -3741,7 +3741,7 @@ class Other { public: int Value = 9; }
 		    "{\n"
 		    "\tclass Dup {}\n"
 		    "}\n"
-		    "void main() { Alpha.Dup A = Alpha.Dup(); Beta.Dup B = Beta.Dup(); }\n",
+		    "void main() { Alpha::Dup A = Alpha::Dup(); Beta::Dup B = Beta::Dup(); }\n",
 		    "<session_ambiguous_type>");
 		if (!Load.bSuccess)
 		{
@@ -4181,22 +4181,22 @@ class Other { public: int Value = 9; }
 		    "public:\n"
 		    "\tint F = 0;\n"
 		    "}\n"
-		    "void MutateInt(ref int X) { X = 7; }\n"
-		    "void MutateAll(int A, ref int B, const ref int C) { B = A + C + B; }\n"
-		    "void MutateHit(ref HitInfo Info) { Info.Damage = 99; }\n"
-		    "void ReplaceHit(ref HitInfo Info) { Info = HitInfo(); }\n"
-		    "void MutateString(ref string S) { S = S + \"!\"; }\n"
-		    "void FailAfterMutate(ref int X) { X = 5; Bomb B = nullptr; print(B.F); }\n"
-		    "void ExitAfterMutate(ref int X) { X = 5; exit(3); }\n"
+		    "void MutateInt(int& X) { X = 7; }\n"
+		    "void MutateAll(int A, int& B, const int& C) { B = A + C + B; }\n"
+		    "void MutateHit(HitInfo& Info) { Info.Damage = 99; }\n"
+		    "void ReplaceHit(HitInfo& Info) { Info = HitInfo(); }\n"
+		    "void MutateString(string& S) { S = S + \"!\"; }\n"
+		    "void FailAfterMutate(int& X) { X = 5; Bomb B = nullptr; print(B.F); }\n"
+		    "void ExitAfterMutate(int& X) { X = 5; exit(3); }\n"
 		    "struct Trace {\n"
 		    "\t~Trace() { print(\"dtor\"); }\n"
 		    "}\n"
-		    "void ReplaceTrace(ref Trace T) { T = Trace(); }\n"
-		    "void MixTrace(Trace T, ref int X) { X = 9; }\n"
+		    "void ReplaceTrace(Trace& T) { T = Trace(); }\n"
+		    "void MixTrace(Trace T, int& X) { X = 9; }\n"
 		    "class Body {\n"
 		    "public:\n"
 		    "\tint Total = 0;\n"
-		    "\tvoid AddInto(ref int Acc) { Acc = Acc + 3; Total = Total + 1; }\n"
+		    "\tvoid AddInto(int& Acc) { Acc = Acc + 3; Total = Total + 1; }\n"
 		    "}\n";
 		for (const EExecutionBackend Backend :
 		    {EExecutionBackend::Vm, EExecutionBackend::Mixed})
@@ -4217,7 +4217,7 @@ class Other { public: int Value = 9; }
 				if (!Call.bSuccess || !std::holds_alternative<std::int32_t>(Args[0]) || std::get<std::int32_t>(Args[0]) != 7)
 				{
 					std::cerr << Host.DiagnosticText;
-					return Fail("MutateInt(ref int) must write 7 back into Arguments[0]");
+					return Fail("MutateInt(int&) must write 7 back into Arguments[0]");
 				}
 			}
 
@@ -4240,7 +4240,7 @@ class Other { public: int Value = 9; }
 				if (!Call.bSuccess || !std::holds_alternative<std::string>(Args[0]) || std::get<std::string>(Args[0]) != "hi!")
 				{
 					std::cerr << Host.DiagnosticText;
-					return Fail("MutateString(ref string) must write back the final string");
+					return Fail("MutateString(string&) must write back the final string");
 				}
 			}
 
@@ -4256,7 +4256,7 @@ class Other { public: int Value = 9; }
 				if (!Call.bSuccess || !std::holds_alternative<FObjectHandle>(Args[0]))
 				{
 					std::cerr << Host.DiagnosticText;
-					return Fail("MutateHit(ref HitInfo) should succeed and keep a handle");
+					return Fail("MutateHit(&HitInfo) should succeed and keep a handle");
 				}
 				FValue Damage;
 				if (!Session.GetField(std::get<FObjectHandle>(Args[0]), "Damage", Damage)
@@ -4319,7 +4319,7 @@ class Other { public: int Value = 9; }
 			}
 
 			{
-				// Whole-value ref replace must run the previous host value's destructor
+				// Whole-value replace& must run the previous host value's destructor
 				// via AssignValue (raw FValue move-assign would skip script dtors).
 				FObjectHandle TraceObj;
 				if (!Session.ConstructObject("Trace", {}, TraceObj).bSuccess || !TraceObj)
@@ -4348,7 +4348,7 @@ class Other { public: int Value = 9; }
 			}
 
 			{
-				// By-value struct beside a writable ref must still run ~Trace when the
+				// By-value struct beside a writable must& still run ~Trace when the
 				// callee returns (AliasArgs must not keep a second owner).
 				FObjectHandle TraceObj;
 				if (!Session.ConstructObject("Trace", {}, TraceObj).bSuccess || !TraceObj)
@@ -4370,7 +4370,7 @@ class Other { public: int Value = 9; }
 						}
 					}
 					std::cerr << "diag=[" << Host.DiagnosticText << "] print=[" << Escaped << "]\n";
-					return Fail("MixTrace must write back ref int and destroy by-value Trace");
+					return Fail("MixTrace must write back int& and destroy by-value Trace");
 				}
 			}
 
@@ -4387,7 +4387,7 @@ class Other { public: int Value = 9; }
 				if (!Call.bSuccess || std::get<std::int32_t>(Args[0]) != 7 || !Session.GetField(Body, "Total", Total).bSuccess || std::get<std::int32_t>(Total) != 1)
 				{
 					std::cerr << Host.DiagnosticText;
-					return Fail("CallMethod AddInto(ref int) must write back and run on this");
+					return Fail("CallMethod AddInto(int&) must write back and run on this");
 				}
 			}
 

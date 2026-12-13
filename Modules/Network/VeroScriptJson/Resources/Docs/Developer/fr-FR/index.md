@@ -8,7 +8,7 @@ Voir [Réseau: Organisation des sources — Construction et enregistrement des m
 
 Quand l’exécution est autorisée, vérifiez données natives, enregistrements statiques/dynamiques, modules sources et bibliothèques binaires séparément. VEROSCRIPT_JSON_SCHEMA_CORPUS sélectionne le corpus épinglé et les formats ; les formats inconnus sont testés en mode annotation. VEROSCRIPT_JSON_NORMALIZATION_CORPUS sélectionne NormalizationTest.txt Unicode 17, VEROSCRIPT_JSON_CORPUS JSONTestSuite. Les aides explicites Resources/Tools/Tests téléchargent les données, jamais une compilation normale. Enregistrez identités et résultats réels ; les anciens nombres ne certifient pas le code actuel, autres hôtes, JIT/AOT, mobiles ou navigateur.
 
-Maintenez les six json.json, IDs/arguments et l’installation share/VeroScriptJson/Resources/Localization. Le profil json remplace les entrées précédentes, sans superposition cumulative. Générez les tables via Resources/Tools/Unicode/generate_schema_unicode.py avec les entrées épinglées ; Python ne devient pas une dépendance d’exécution. Préservez notices et inventaires originaux.
+Maintenez les catalogues json.json des langues enregistrées, IDs/arguments et l’installation share/VeroScriptJson/Resources/Localization. Le profil json remplace les entrées précédentes, sans superposition cumulative. Générez les tables via Resources/Tools/Unicode/generate_schema_unicode.py avec les entrées épinglées ; Python ne devient pas une dépendance d’exécution. Préservez notices et inventaires originaux.
 
 ```sh
 cmake -S Modules/Network/VeroScriptJson -B build/json -DCMAKE_BUILD_TYPE=Release

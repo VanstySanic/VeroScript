@@ -173,7 +173,7 @@ class Cat : public Animal {public:int lives=9;int sound() override{return 1;}};
 	Source += R"(
 	VS::Json::value value = VS::Json::parse("{\"count\":9223372036854775807}");
 	if (value.get("count").as_int64() != 9223372036854775807i64) return 1;
- JsonConsumerRecord record=JsonConsumerRecord();VS::Json::value mapped=VS::Json::converter<JsonConsumerRecord>::write(ref record);
+ JsonConsumerRecord record=JsonConsumerRecord();VS::Json::value mapped=VS::Json::converter<JsonConsumerRecord>::write(&record);
  if(VS::Json::converter<JsonConsumerRecord>::read(mapped).count!=17 || !VS::Json::compile_schema(VS::Json::converter<JsonConsumerRecord>::schema()).is_valid(mapped))return 11;
  VS::Json::schema annotated=VS::Json::compile_schema(VS::Json::parse("{\"title\":\"Installed SDK\"}"));
  VS::Json::schema_report_options report_options=VS::Json::schema_report_options();
@@ -182,7 +182,7 @@ class Cat : public Animal {public:int lives=9;int sound() override{return 1;}};
  VS::Json::schema_options format_options=VS::Json::schema_options();format_options.set_assert_formats(true);
  VS::Json::schema checked_format=VS::Json::compile_schema_with_options(VS::Json::parse("{\"format\":\"email\"}"),format_options,VS::Json::object());
  if(checked_format.is_valid(VS::Json::from_string("bad")) || !checked_format.is_valid(VS::Json::from_string("x@example.test")))return 19;
- Animal animal=Cat();VS::Json::value envelope=VS::Json::converter<Animal>::write(ref animal);
+ Animal animal=Cat();VS::Json::value envelope=VS::Json::converter<Animal>::write(&animal);
  Animal restored=VS::Json::converter<Animal>::read(envelope);
  if(restored.sound()!=1 || envelope.get("value").get("lives").as_int64()!=9 ||
     !VS::Json::compile_schema(VS::Json::converter<Animal>::schema()).is_valid(envelope))return 25;

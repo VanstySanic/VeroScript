@@ -252,10 +252,10 @@ class ModuleReleaseTests(unittest.TestCase):
 		from veroscript_locale_registry import load_locale_registry
 
 		entries = self.entries('Json')
-		registry = {**load_locale_registry(), 'de-DE': {}}
+		registry = {**load_locale_registry(), 'nl-NL': {}}
 		with patch('veroscript_modules.load_locale_registry', return_value=registry):
 			verify_module_entries(entries, 'Json', '1.0.0', 'linux-x64')
-			with self.assertRaisesRegex(ValueError, 'de-DE/json.json'):
+			with self.assertRaisesRegex(ValueError, 'nl-NL/json.json'):
 				verify_module_entries(entries, 'Json', '1.0.0', 'linux-x64', Path(__file__).resolve().parents[4])
 		del entries['share/VeroScriptJson/Resources/Localization/en-US/json.json']
 		with self.assertRaisesRegex(ValueError, 'en-US/json.json'):

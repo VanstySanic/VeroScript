@@ -4,7 +4,7 @@
 
 ## 参照パラメータ
 
-推奨されるスペルでは、末尾に `&` が使用されます。
+参照パラメータは末尾の `&` で宣言します。呼び出し元は通常、接頭辞なしで引数をそのまま渡します。選択されたパラメータが参照である場合、コンパイラが自動的に参照を束縛します。
 
 ```VeroScript
 void increment(int& value)
@@ -15,33 +15,25 @@ void increment(int& value)
 int main()
 {
 	int value = 1;
-	increment(&value);
+	increment(value);
 	print(value);
 	return 0;
 }
 ```
 
-`ref T` と `const ref T` は同等のキーワード スタイルのスペルです。
+### 明示的な `&x` による曖昧性解消
 
-```VeroScript
-void reset(ref int value)
-{
-	value = 0;
-}
+呼び出し箇所で `&expression` と記述すると、その引数が参照パラメータに束縛されなければならないことを明示できます。
 
-int main()
-{
-	int value = 1;
-	reset(ref value);
-	return 0;
-}
-```
+- `&x` は値渡しパラメータや背後ストレージを持たない一時値を拒否します。
+- 値渡しオーバーロード `f(T)` と参照オーバーロード `f(T&)` の両方が存在する場合、`f(&x)` は参照オーバーロードを曖昧さなく選択します。
+- `f(x)` と `f(&x)` が同じ宣言に解決される場合、同じ背後スロットに束縛され、同じテンプレート実体化を選択します。
 
-宣言と呼び出しマーカーは一致している必要があります。`T&` は `&expression` を使用し、`ref T` は `ref expression` を使用します。参照引数は、変数、配列要素、マップ要素、オブジェクト フィールドなどのストレージを識別する必要があります。
+`increment(value)` のような通常の呼び出しが `int&` を自動束縛するため、`T&` を取る関数は呼び出し元の変数へ書き戻す可能性がある点に注意してください。オーバーロード集合に `f(int&)` と `f(double)` の両方がある場合、`int` 変数 `a` を渡す `f(a)` は `double` への数値変換よりも完全一致の `int&` を優先します。`a` を変更せずに値渡しオーバーロードを強制したい場合は `f(cast<double>(a))` と記述してください。
 
-## 読み取り専用の参照
+## 読み取り専用参照と 2 段階 `const`
 
-読み取り専用参照には、`const T&` または `const ref T` を使用します。ターゲットを読み取ることはできますが、エイリアスを介してターゲットを変更することはできません。
+スカラーや構造体などの値型では、`const T&`（および `T const&`）は読み取り専用参照です。`const` 変数、可変変数、または一時値／変換後の値（呼び出しスコープの一時スロットを生成）に束縛できます。
 
 ```VeroScript
 int read_value(const int& value)
@@ -52,12 +44,36 @@ int read_value(const int& value)
 int main()
 {
 	const int value = 42;
-	print(read_value(&value));
+	print(read_value(value));
+	print(read_value(10 + 5));
 	return 0;
 }
 ```
 
-可変参照は、const オブジェクトまたは const 参照の戻り値にバインドできません。関数がオブジェクトを検査する必要があるだけの場合は、読み取り専用参照を推奨します。
+クラスハンドル（`class C`）では、`const` は対象オブジェクトとハンドルスロットのそれぞれに独立して適用されます。
+
+| パラメータ型 | オブジェクトフィールドを変更できるか？ | 呼び出し元のハンドルスロットを再束縛できるか？ |
+| --- | --- | --- |
+| `C&` | はい | はい |
+| `C const&` | はい | いいえ |
+| `const C&` | いいえ | はい |
+| `const C const&` | いいえ | いいえ |
+
+可変ハンドル `C` を `const C const&` に渡すと、コンパイラは呼び出し元の可変ハンドルスロットを直接借用するのではなく、ハンドルを呼び出しスコープの読み取り専用一時スロットへ 1 回変換します（ローカルの `const C const&` 初期化と整合）。別の可変ハンドルを通じた元のオブジェクトの変更は引き続き可視ですが、呼び出し元の `C` 変数を再束縛しても呼び出し中のパラメータの参照先は変わりません。`const C` 変数を渡した場合は元のスロットを直接借用します。
+
+可変参照は、const オブジェクトまたは const 参照の戻り値にバインドできません。関数がオブジェクトを検査する必要があるだけの場合は、`const T&`（または `const C const&`）を推奨します。
+
+### 0.6.1 の `ref` 構文からの移行
+
+`ref` キーワードおよび `ref x` 呼び出しマーカーは 0.7.1 で廃止されました。宣言と呼び出しを次のように更新してください。
+
+| 0.6.1 の構文 | 0.7.1 の置換 | 備考 |
+| --- | --- | --- |
+| `ref T`（値型またはクラス） | `T&` | 可変スロット参照。 |
+| `const ref T`（スカラー／構造体） | `const T&` | 読み取り専用の値参照。 |
+| `const ref C`（クラスハンドル） | `C const&` | **注意:** 0.6.1 の `const ref C` は `C` オブジェクトを可変のままハンドルスロットを固定していました。オブジェクトとスロットの両方を読み取り専用にしたい場合のみ `const C const&` を使用してください。 |
+| `f(ref x)` | `f(x)` または `f(&x)` | 自動束縛 `f(x)` が既定です。明示的な曖昧性解消が必要な場合に `f(&x)` を使用します。 |
+| `catch (ref E e)` | `catch (E& e)` | 参照による例外束縛。 |
 
 ## ローカル参照の別名
 
@@ -119,8 +135,8 @@ void bump(int& value)
 	value += 1;
 }
 
-bump(&values[0]);
-bump(&counts["total"]);
+bump(values[0]);
+bump(counts["total"]);
 ```
 
 要素参照は要素をコピーしないため、要素参照を通じて行われた変更は呼び出し後も元のコンテナに残ります。パス内のすべてのオブジェクトが有効である限り、ネストされたフィールドと要素パスでも参照を生成できます。
@@ -164,7 +180,7 @@ int main()
 
 ## 参照と関数の型
 
-参照方向は関数タイプの一部です。関数値とラムダは `int&` または `const int&` を使用できますが、呼び出しには引き続き `&` 引数が必要です。
+参照方向は関数タイプの一部です。関数値とラムダは `int&` または `const int&` を使用できます。呼び出しでは参照引数が自動的に束縛されます（曖昧性解消のために明示的な `&value` を指定することもできます）。
 
 ```VeroScript
 void add_one(int& value)
@@ -176,17 +192,22 @@ int main()
 {
 	function(int&) -> void mutate = add_one;
 	int value = 3;
-	mutate(&value);
+	mutate(value);
 	print(value);
 	return 0;
 }
 ```
 
+## 参照を含むオーバーロードの順位付け
+
+複数のオーバーロードが実行可能な場合、コンパイラはパレート優位を用いて引数を対比較します。すべてのパラメータで劣らず、少なくとも 1 つのパラメータで厳密に優れる候補が勝利します。可変左辺値に対する完全な型一致では `T&` が `const T&` より優先され、いずれも暗黙の数値変換より優先されます。同じ完全な型の値渡し `f(T)` と参照 `f(T&)` は `f(x)` では曖昧になり、`f(&x)`（`T&` を選択）または明示的な値変換／一時値で曖昧さを解消できます。
+
 ## 制限と有効期間
 
 - 書き込み可能な参照引数にデフォルト値は指定できません。読み取り専用の参照引数は、呼び出し元が保持する一時値を使って対応するリテラルのデフォルト値を受け入れます。参照引数は可変長にできません。
 - 参照はオブジェクトを所有せず、ポインター演算をサポートせず、通常のオブジェクトの寿命を自動的に延長しません。
-- `ref`、`const ref`、`T&`、および `const T&` は、関数の型、オーバーロード、およびバインディング チェックに影響します。
+- `T&`、`T const&`、`const T&`、および `const T const&` は、関数の型、オーバーロード、およびバインディング チェックに影響します。
+- 読み取り専用参照に束縛された一時値は、囲む呼び出し全体の間生存します。一時値への参照を返したりキャプチャしたりすることは拒否されます。
 - 通常の参照は、ターゲット ストレージが有効な間は使用する必要があります。
 - Lambda 参照キャプチャはマネージド共有参照セルを使用するため、クロージャはそれを作成した関数よりも安全に存続できます。 [ラムダと関数の値](lambdas.md) を参照してください。
 
@@ -200,4 +221,4 @@ int main()
 
 [ユーザー文書](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../../en-US/language-basics/references.md) · [fr-FR](../../fr-FR/language-basics/references.md) · [ja-JP](references.md) · [ko-KR](../../ko-KR/language-basics/references.md) · [zh-CN](../../zh-CN/language-basics/references.md) · [zh-TW](../../zh-TW/language-basics/references.md)
+言語: [en-US](../../en-US/language-basics/references.md) · [de-DE](../../de-DE/language-basics/references.md) · [es-ES](../../es-ES/language-basics/references.md) · [fr-FR](../../fr-FR/language-basics/references.md) · [it-IT](../../it-IT/language-basics/references.md) · [ja-JP](references.md) · [ko-KR](../../ko-KR/language-basics/references.md) · [pt-BR](../../pt-BR/language-basics/references.md) · [ru-RU](../../ru-RU/language-basics/references.md) · [zh-CN](../../zh-CN/language-basics/references.md) · [zh-TW](../../zh-TW/language-basics/references.md)

@@ -77,7 +77,7 @@ Module Program
 			Dim source As String =
 "class Counter { public: int value = 31; };
 int twice(int value) { return value * 2; }
-int answer(int value) { int n = increment(value); write_back(ref n); return n; }
+int answer(int value) { int n = increment(value); write_back(&n); return n; }
 int exit_now(int code) { exit(code); return 99; }
 int check_nested_exit(int code) { function(int)->int f = exit_now; return invoke_script(f, code); }
 string echo(string value) { return value; }
@@ -163,7 +163,7 @@ int mutate() {
 	VB::Counter object = active_counter();
 	object.value = VB::Counter::twice(VB::Counter::baseline);
 	int delta = 3;
-	int total = object.add(ref delta);
+	int total = object.add(&delta);
 	assert(object.add(""label"") == ""label:17"");
 	assert(delta == 17 && object.current == 17);
 	assert(object == active_counter());

@@ -17,6 +17,6 @@ void main()
 	assert(std::rational::from_double_exact(0.1).to_string() == "3602879701896397/36028797018963968");
 
 	std::bigint value = large;
-	assert(!std::bigint::try_parse("invalid", ref value));
+	assert(!std::bigint::try_parse("invalid", &value));
 	assert(value == large);
 }

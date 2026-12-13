@@ -148,26 +148,26 @@ int main(){owner.value.set(S());change=true;S result=owner.value.get();assert(re
 import "attribute.vs";
 int model=4;bool available=false;
 int main(){std::attribute<int> a=std::attribute<int>();int output=19;
-assert(!a.try_get(ref output) && output==19);a.set(3);assert(a.try_get(ref output) && output==3);
-a.bind([]()->int{return model;});assert(a.try_get(ref output) && output==4);
-model=8;assert(a.try_get(ref output) && output==8);
+assert(!a.try_get(&output) && output==19);a.set(3);assert(a.try_get(&output) && output==3);
+a.bind([]()->int{return model;});assert(a.try_get(&output) && output==4);
+model=8;assert(a.try_get(&output) && output==8);
 a.bind_optional([]()->optional<int>{return available?optional<int>(model):optional<int>();});
-assert(!a.try_get(ref output) && output==8);available=true;model=12;
-assert(a.try_get(ref output) && output==12);a.bind([]()->int{throw 7;});
-int caught=0;try{a.try_get(ref output);}catch(int value){caught=value;}
+assert(!a.try_get(&output) && output==8);available=true;model=12;
+assert(a.try_get(&output) && output==12);a.bind([]()->int{throw 7;});
+int caught=0;try{a.try_get(&output);}catch(int value){caught=value;}
 assert(caught==7 && output==12);return 0;}
 )VS");
 	Ok &= Run("configuration identity and live getter results", R"VS(
 import "attribute.vs";
 int current=2;
 int main(){std::attribute<int> value=std::attribute<int>();std::attribute<int> empty=std::attribute<int>();
-assert(value.has_same_configuration(ref empty));value.set(3);
-std::attribute<int> copy=value;assert(copy.has_same_configuration(ref value));
-value.set(4);assert(!value.has_same_configuration(ref copy) && copy.get()==3);
+assert(value.has_same_configuration(&empty));value.set(3);
+std::attribute<int> copy=value;assert(copy.has_same_configuration(&value));
+value.set(4);assert(!value.has_same_configuration(&copy) && copy.get()==3);
 value.bind([]()->int{return current;});std::attribute<int> bound=value;assert(value.get()==2);
-current=7;assert(value.has_same_configuration(ref bound) && value.get()==7);
-value.reset();assert(value.has_same_configuration(ref empty) && !value.is_set());
-value.set(3);assert(!value.has_same_configuration(ref copy) && !value.has_same_configuration(ref bound));return 0;}
+current=7;assert(value.has_same_configuration(&bound) && value.get()==7);
+value.reset();assert(value.has_same_configuration(&empty) && !value.is_set());
+value.set(3);assert(!value.has_same_configuration(&copy) && !value.has_same_configuration(&bound));return 0;}
 )VS");
 	Ok &= Run("int64 construction, read and rebinding", R"VS(
 import "attribute.vs";
@@ -252,7 +252,7 @@ class Model : public Base {
 public:
     int value=7;
     int read() const override { return value; }
-    int adjust(ref int n) { n += 2; return n; }
+    int adjust(int& n) { n += 2; return n; }
     int choose(int n) { return n+value; }
     string choose(string n) { return n; }
     int& reference() { return value; }
@@ -263,8 +263,8 @@ int main() {
     auto a=std::make_attribute_by_name<int>(base,"read"); assert(a() == 7);
     string name="choose";
     fn(int)->int f=std::bind_method<fn(int)->int>(model,name); assert(f(2)==9);
-    fn(ref int)->int modify=std::bind_method<fn(ref int)->int>(model,"adjust");
-    int n=3; assert(modify(ref n)==5 && n==5);
+    fn(int&)->int modify=std::bind_method<fn(int&)->int>(model,"adjust");
+    int n=3; assert(modify(&n)==5 && n==5);
     fn()->int& reference=std::bind_method<fn()->int&>(model,"reference");
     reference()=11; assert(a()==11);
     fn(int)->void write=std::bind_method<fn(int)->void>(model,"write"); write(14);

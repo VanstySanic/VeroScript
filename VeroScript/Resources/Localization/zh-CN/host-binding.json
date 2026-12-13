@@ -83,5 +83,7 @@
   "diag.hostbinding_function_metadata_requires_a_public_function": "宿主函数元数据需要公开函数",
   "diag.hostbinding_generic_cast_has_invalid_signature": "泛型宿主对象转换的签名无效",
   "diag.hostbinding_param_metadata_count_mismatch": "宿主绑定参数元数据数量必须与参数类型数量一致",
-  "diag.hostbinding_function_metadata_registration_failed": "宿主函数元数据注册失败"
+  "diag.hostbinding_function_metadata_registration_failed": "宿主函数元数据注册失败",
+  "diag.hostbinding_struct_key_maps_unsupported": "原生宿主边界不支持脚本结构体键 map",
+  "diag.hostbinding_struct_key_sets_unsupported": "原生宿主边界不支持脚本结构体键 set"
 }

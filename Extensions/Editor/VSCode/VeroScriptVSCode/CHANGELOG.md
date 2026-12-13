@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1
+
+- Align the extension, TextMate grammar, snippets, and Runtime verification with VeroScript 0.7.1 (`CORE-01..09`, `LANG-01`, `TOOL-01..03`, `L10N-11`).
+- Highlight contextual `concept` and `requires` keywords, remove obsolete `ref` keyword highlighting, and align completion/hover/navigation/rename with strict `.` vs `::` separation, explicit ancestor calls (`obj.Base::f()`), `T&` auto-binding, and `concept`/`requires` constraints.
+- Benefit from Runtime 0.7.1 LSP improvements: exact same-version semantic sharing and generation isolation (`TOOL-01`), `#` macro-stringification formatting fidelity (`TOOL-02`), and virtual-method override-edge preservation during rename (`TOOL-03`).
+
 ## 0.6.1
 
 - Align the extension and Runtime verification with VeroScript 0.6.1 (`TOOL-05`, `L10N-02`, and synchronized release tooling).

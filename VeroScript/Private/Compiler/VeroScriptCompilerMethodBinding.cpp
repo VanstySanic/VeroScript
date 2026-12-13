@@ -99,7 +99,7 @@ namespace VeroScript
 			return false;
 		}
 		const auto* Host = ActiveBindings ? ActiveBindings->FindType(OutReceiver) : nullptr;
-		const bool bWrapped = GenericTemplateBaseLinkage(OutReceiver) == "handle";
+		const bool bWrapped = GenericTemplateBaseLinkage(OutReceiver) == "handle" || GenericTemplateBaseLinkage(OutReceiver) == "std.handle";
 		if (!bWrapped && (IsStructType(OutReceiver) || (Host && Host->Kind != EHostTypeKind::Class)))
 		{
 			ReportErrorId("diag.compiler_value_type_method_binding_requires_handle", Call.Location);
@@ -158,7 +158,7 @@ namespace VeroScript
 		const bool bTargetIsObjectHandle = IsObjectHandleType(ReceiverType, CurrentModulePath);
 		const bool bConst = !bWeak && (bExplicitConstReceiver ||
 		    (bTargetIsObjectHandle ? bTargetHasLeadingConst : IsConstAssignTarget(*Call.GetArguments()[0])));
-		const bool bWrapped = GenericTemplateBaseLinkage(ReceiverType) == "handle";
+		const bool bWrapped = GenericTemplateBaseLinkage(ReceiverType) == "handle" || GenericTemplateBaseLinkage(ReceiverType) == "std.handle";
 		std::string MethodReceiverType = ReceiverType;
 		if (bWrapped)
 		{

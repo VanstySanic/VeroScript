@@ -53,13 +53,13 @@ pub fn runtime_info() -> Result<&'static RuntimeInfo> {
 		components.next().and_then(|part| part.parse::<u32>().ok()),
 		components.next().and_then(|part| part.parse::<u32>().ok()),
 	];
-	if !matches!(numbers, [Some(major), Some(minor), Some(patch)] if (major, minor, patch) >= (0, 6, 1))
+	if !matches!(numbers, [Some(major), Some(minor), Some(patch)] if (major, minor, patch) >= (0, 7, 1))
 		|| components.next().is_some()
 	{
 		return Err(Error::new(
 			sys::VS_INTEROP_STATUS_UNSUPPORTED,
 			format!(
-				"Rust 0.6.1 requires a compatible VeroScript runtime >= 0.6.1; received {version:?}"
+				"Rust 0.7.1 requires a compatible VeroScript runtime >= 0.7.1; received {version:?}"
 			),
 		));
 	}

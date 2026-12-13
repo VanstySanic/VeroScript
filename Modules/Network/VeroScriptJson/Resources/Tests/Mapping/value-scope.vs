@@ -51,7 +51,7 @@ int main()
 {
 	MappingValues::Record source=MappingValues::Record();
 	assert(source.direct.value==3 && source.computed.value==4 && source.qualified.value==5 && source.nested.value==5 && source.absolute.value==77);
-	VS::Json::value data=VS::Json::converter<MappingValues::Record>::write(ref source);
+	VS::Json::value data=VS::Json::converter<MappingValues::Record>::write(&source);
 	MappingValues::Record copy=VS::Json::converter<MappingValues::Record>::read(data);
 	assert(copy.direct.value==3 && copy.computed.value==4 && copy.qualified.value==5 && copy.nested.value==5 && copy.absolute.value==77);
 	VS::Json::schema schema=VS::Json::compile_schema(VS::Json::converter<MappingValues::Record>::schema());
@@ -59,7 +59,7 @@ int main()
 
 	MappingValues::Property property=VS::Json::converter<MappingValues::Property>::read(VS::Json::parse("{\"child\":{\"value\":17},\"scoped\":{\"value\":19},\"root\":{\"value\":23}}"));
 	assert(property.get().value==17 && property.scoped().value==19 && property.rooted().value==23);
-	data=VS::Json::converter<MappingValues::Property>::write(ref property);
+	data=VS::Json::converter<MappingValues::Property>::write(&property);
 	schema=VS::Json::compile_schema(VS::Json::converter<MappingValues::Property>::schema());
 	assert(schema.is_valid(data));
 
@@ -67,7 +67,7 @@ int main()
 	assert(defaults.get().value==3);
 	defaults=VS::Json::converter<MappingValues::DefaultDerived>::read(VS::Json::parse("{\"child\":{\"value\":21}}"));
 	assert(defaults.get().value==21);
-	data=VS::Json::converter<MappingValues::DefaultDerived>::write(ref defaults);
+	data=VS::Json::converter<MappingValues::DefaultDerived>::write(&defaults);
 	schema=VS::Json::compile_schema(VS::Json::converter<MappingValues::DefaultDerived>::schema());
 	assert(schema.is_valid(data));
 	return 0;

@@ -36,4 +36,4 @@ python -m unittest discover -s Extensions/Platform/Mobile/VeroScriptAndroid/Reso
 
 [Android](index.md) · [VeroScript](../../../../../../../../Resources/Docs/Developer/zh-TW/index.md)
 
-語言: [en-US](../en-US/device-validation.md) · [fr-FR](../fr-FR/device-validation.md) · [ja-JP](../ja-JP/device-validation.md) · [ko-KR](../ko-KR/device-validation.md) · [zh-CN](../zh-CN/device-validation.md) · [zh-TW](device-validation.md)
+語言: [en-US](../en-US/device-validation.md) · [de-DE](../de-DE/device-validation.md) · [es-ES](../es-ES/device-validation.md) · [fr-FR](../fr-FR/device-validation.md) · [it-IT](../it-IT/device-validation.md) · [ja-JP](../ja-JP/device-validation.md) · [ko-KR](../ko-KR/device-validation.md) · [pt-BR](../pt-BR/device-validation.md) · [ru-RU](../ru-RU/device-validation.md) · [zh-CN](../zh-CN/device-validation.md) · [zh-TW](device-validation.md)

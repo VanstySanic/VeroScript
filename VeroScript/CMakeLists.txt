@@ -675,6 +675,29 @@ if(BUILD_TESTING)
 	vs_set_solution_folder(VeroScriptOperatorOverloadTests "Tests")
 	add_test(NAME VeroScriptOperatorOverloadTests COMMAND VeroScriptOperatorOverloadTests)
 
+	add_executable(VeroScript071SemanticsTests Private/Tests/VeroScript071SemanticsTests.cpp)
+	target_link_libraries(VeroScript071SemanticsTests PRIVATE VeroScript VeroScriptCpp)
+	target_include_directories(VeroScript071SemanticsTests PRIVATE Private)
+	vs_apply_cxx_defaults(VeroScript071SemanticsTests)
+	vs_set_solution_folder(VeroScript071SemanticsTests "Tests")
+	add_test(NAME VeroScript071SemanticsTests COMMAND VeroScript071SemanticsTests)
+
+	add_executable(VeroScript071ConceptsTests Private/Tests/VeroScript071ConceptsTests.cpp)
+	target_link_libraries(VeroScript071ConceptsTests PRIVATE VeroScript VeroScriptCpp)
+	target_include_directories(VeroScript071ConceptsTests PRIVATE Private)
+	vs_apply_cxx_defaults(VeroScript071ConceptsTests)
+	vs_enable_large_test_stack(VeroScript071ConceptsTests)
+	vs_set_solution_folder(VeroScript071ConceptsTests "Tests")
+	add_test(NAME VeroScript071ConceptsTests COMMAND VeroScript071ConceptsTests)
+
+	add_executable(VeroScript071StructKeysTests Private/Tests/VeroScript071StructKeysTests.cpp)
+	target_link_libraries(VeroScript071StructKeysTests PRIVATE VeroScript VeroScriptCpp)
+	target_include_directories(VeroScript071StructKeysTests PRIVATE Private)
+	vs_apply_cxx_defaults(VeroScript071StructKeysTests)
+	vs_enable_large_test_stack(VeroScript071StructKeysTests)
+	vs_set_solution_folder(VeroScript071StructKeysTests "Tests")
+	add_test(NAME VeroScript071StructKeysTests COMMAND VeroScript071StructKeysTests)
+
 	add_executable(VeroScriptLocaleTests Private/Tests/VeroScriptLocaleTests.cpp)
 	target_link_libraries(VeroScriptLocaleTests PRIVATE VeroScript)
 	target_include_directories(VeroScriptLocaleTests PRIVATE Private)
@@ -835,6 +858,9 @@ if(BUILD_TESTING)
 		VeroScriptAliasNamespaceTests
 		VeroScriptStaticMemberTests
 		VeroScriptOperatorOverloadTests
+		VeroScript071SemanticsTests
+		VeroScript071ConceptsTests
+		VeroScript071StructKeysTests
 		VeroScriptLocaleTests
 		VeroScriptEnvironmentTests
 		VeroScriptPreprocessorTests

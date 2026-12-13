@@ -1,6 +1,6 @@
 # 開発者文書 — JetBrains
 
-エディタとネイティブ間の共通担当範囲と六言語の保守は [共通エディタ統合](../../../../../../../../Resources/Docs/Developer/ja-JP/editors.md) で管理します。
+エディタとネイティブ間の共通担当範囲と登録言語の保守は [共通エディタ統合](../../../../../../../../Resources/Docs/Developer/ja-JP/editors.md) で管理します。
 
 `VeroScriptBundle` / `DynamicBundle` と各言語の `.properties` を使います。`MessageFormat` のプレースホルダーとアポストロフィーのエスケープを確認し、実行を許可された場合は実際の引数置換も検証します。
 
@@ -68,4 +68,4 @@ Check は常に `--backend=vm` を渡し、保存済みの Run バックエン�
 
 [開発者文書](../../../../../../../../Resources/Docs/Developer/ja-JP/index.md)
 
-[en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

@@ -1121,5 +1121,120 @@ int main()
 		}
 	}
 
+	// TOOL-02: Formatting must preserve raw macro arguments that participate in stringification.
+	{
+		// 1. Direct stringification (full + range + idempotency).
+		constexpr const char* IdentitySource =
+		    "#define STR(x) #x\nvoid main(){print(STR(foo+bar) == STR(foo + bar));}\n";
+		const FFormatResult IdentityFull = VeroScriptFormat::FormatSource(IdentitySource);
+		if (!Expect(IdentityFull.bSuccess
+		        && IdentityFull.FormattedSource.find("STR(foo+bar)") != std::string::npos
+		        && IdentityFull.FormattedSource.find("STR(foo + bar)") != std::string::npos,
+		        "TOOL-02: full format must preserve raw stringified macro arguments"))
+		{
+			std::cerr << IdentityFull.FormattedSource << '\n';
+			return EXIT_FAILURE;
+		}
+		const FFormatResult IdentitySecond = VeroScriptFormat::FormatSource(IdentityFull.FormattedSource);
+		if (!Expect(IdentitySecond.bSuccess && IdentitySecond.FormattedSource == IdentityFull.FormattedSource,
+		        "TOOL-02: full format with stringified macro arguments must be idempotent"))
+		{
+			return EXIT_FAILURE;
+		}
+		const FRangeFormatResult IdentityRange =
+		    VeroScriptFormat::FormatRangeSource(IdentitySource, FTextRange{2, 1, 2, 100});
+		if (!Expect(IdentityRange.bSuccess && IdentityRange.bHasFormattedRange
+		        && IdentityRange.FormattedSource.find("STR(foo+bar)") != std::string::npos
+		        && IdentityRange.FormattedSource.find("STR(foo + bar)") != std::string::npos,
+		        "TOOL-02: range format must use full-document macro context to preserve stringified args"))
+		{
+			std::cerr << IdentityRange.FormattedSource << '\n';
+			return EXIT_FAILURE;
+		}
+
+		// 2. Forwarding macro + nested parens/commas.
+		constexpr const char* ForwardingSource =
+		    "#define STR(x) #x\n"
+		    "#define NAME(x) STR(x)\n"
+		    "void main(){print(NAME(alpha+beta));print(STR(Hello(world,2)));}\n";
+		const FFormatResult ForwardingFull = VeroScriptFormat::FormatSource(ForwardingSource);
+		if (!Expect(ForwardingFull.bSuccess
+		        && ForwardingFull.FormattedSource.find("NAME(alpha+beta)") != std::string::npos
+		        && ForwardingFull.FormattedSource.find("STR(Hello(world,2))") != std::string::npos,
+		        "TOOL-02: forwarding macros and nested parens/commas must be preserved"))
+		{
+			std::cerr << ForwardingFull.FormattedSource << '\n';
+			return EXIT_FAILURE;
+		}
+		const FRangeFormatResult ForwardingRange =
+		    VeroScriptFormat::FormatRangeSource(ForwardingSource, FTextRange{3, 1, 3, 100});
+		if (!Expect(ForwardingRange.bSuccess && ForwardingRange.bHasFormattedRange
+		        && ForwardingRange.FormattedSource.find("NAME(alpha+beta)") != std::string::npos
+		        && ForwardingRange.FormattedSource.find("STR(Hello(world,2))") != std::string::npos,
+		        "TOOL-02: range format must preserve forwarding macro and nested args"))
+		{
+			std::cerr << ForwardingRange.FormattedSource << '\n';
+			return EXIT_FAILURE;
+		}
+
+		// 3. Mixed macro: stringified arg preserved, non-stringified arg still formatted.
+		constexpr const char* MixedSource =
+		    "#define STR(x) #x\n"
+		    "#define WRAP(a, b) (STR(a) + to_string(b))\n"
+		    "void main(){print(WRAP(foo+bar,1+2));}\n";
+		const FFormatResult MixedFull = VeroScriptFormat::FormatSource(MixedSource);
+		if (!Expect(MixedFull.bSuccess
+		        && MixedFull.FormattedSource.find("WRAP(foo+bar, 1 + 2)") != std::string::npos,
+		        "TOOL-02: only stringified parameters should be frozen; other args still format"))
+		{
+			std::cerr << MixedFull.FormattedSource << '\n';
+			return EXIT_FAILURE;
+		}
+
+		// 4. Variadic macro + line continuation in directive + config/predefined macro.
+		constexpr const char* VariadicSource =
+		    "#define VSTR(...) \\\n"
+		    "    #__VA_ARGS__\n"
+		    "void main(){print(VSTR(a+b,c+d));}\n";
+		const FFormatResult VariadicFull = VeroScriptFormat::FormatSource(VariadicSource);
+		if (!Expect(VariadicFull.bSuccess
+		        && VariadicFull.FormattedSource.find("VSTR(a+b,c+d)") != std::string::npos,
+		        "TOOL-02: variadic stringifying macro with line continuation must preserve args"))
+		{
+			std::cerr << VariadicFull.FormattedSource << '\n';
+			return EXIT_FAILURE;
+		}
+
+		FFormatOptions ConfigOptions;
+		VeroScript::FPredefinedMacro Predef;
+		Predef.Name = "CFG_STR";
+		Predef.Parameters = {"x"};
+		Predef.Body = "#x";
+		ConfigOptions.PredefinedMacros.push_back(Predef);
+		const FFormatResult ConfigFull = VeroScriptFormat::FormatSource(
+		    "void main(){print(CFG_STR(x+y));}\n", ConfigOptions);
+		if (!Expect(ConfigFull.bSuccess
+		        && ConfigFull.FormattedSource.find("CFG_STR(x+y)") != std::string::npos,
+		        "TOOL-02: predefined stringifying macro from options must preserve args"))
+		{
+			std::cerr << ConfigFull.FormattedSource << '\n';
+			return EXIT_FAILURE;
+		}
+
+		// 5. Control: non-stringifying macro and plain code continue formatting normally.
+		constexpr const char* ControlSource =
+		    "#define PLUS(x) ((x)+1)\n"
+		    "void main(){int value=1+2;print(PLUS(2+3));print(value);}\n";
+		const FFormatResult ControlFull = VeroScriptFormat::FormatSource(ControlSource);
+		if (!Expect(ControlFull.bSuccess
+		        && ControlFull.FormattedSource.find("int value = 1 + 2;") != std::string::npos
+		        && ControlFull.FormattedSource.find("PLUS(2 + 3)") != std::string::npos,
+		        "TOOL-02: non-stringifying macros and plain code must format normally"))
+		{
+			std::cerr << ControlFull.FormattedSource << '\n';
+			return EXIT_FAILURE;
+		}
+	}
+
 	return EXIT_SUCCESS;
 }

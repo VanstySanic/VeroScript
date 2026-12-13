@@ -28,7 +28,7 @@ Platform code signing remains a platform build step. Append single-file content 
 
 `VeroScriptSession::ReloadApplication` stages script state and the content environment together and rolls both back if initialization fails. A changed native binding catalog requires `LoadApplication` and a fresh application lifetime. Release external script value roots before replacing code. Use the existing owning-thread Session contract; cancellation cannot interrupt an arbitrary blocking host callback.
 
-Install SDK targets with `find_package(VeroScriptApplication 0.6.1 EXACT CONFIG REQUIRED)` and link `VeroScript::VeroScriptApplication`. Package-runtime and build services have separate exported CMake packages. The runtime component descriptor identifies the actual Core build, OS, CPU, environment and ABI; it is independent of package installation's component-root descriptor.
+Install SDK targets with `find_package(VeroScriptApplication 0.7.1 EXACT CONFIG REQUIRED)` and link `VeroScript::VeroScriptApplication`. Package-runtime and build services have separate exported CMake packages. The runtime component descriptor identifies the actual Core build, OS, CPU, environment and ABI; it is independent of package installation's component-root descriptor.
 
 Source entries retain owned `compile` defaults (defines, function macros, safe implicit import paths and visibility flags). Use `FPreparedApplication::CompileSource` for the common compilation entry; `VeroScriptSession::LoadApplication` calls it automatically. Directory and single-file application signatures use content scope; native platform signing remains separate.
 
@@ -78,4 +78,4 @@ veroscript-runtime --path /absolute/export-dir /absolute/ext-locked.vsapp -- arg
 
 [User documentation](../../../../../Resources/Docs/User/en-US/index.md)
 
-[en-US](index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

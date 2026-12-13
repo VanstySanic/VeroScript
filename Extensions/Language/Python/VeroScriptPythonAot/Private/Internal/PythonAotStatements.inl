@@ -440,7 +440,8 @@
 						const std::string ElementName = DeclareLocal(Node.ElementName, ElementType);
 						Out << Pad(Indent) << CollectionName << " = " << CollectionExpr << "\n";
 						const bool bMap = CollectionBase == "map" || CollectionBase == "ordered_map";
-						const bool bPairEntry = bMap && !Node.bHasKeyBinding && BaseType(ResolveAlias(Node.ElementTypeName)) == "pair" && TypeArguments(ResolveAlias(Node.ElementTypeName)).size() == 2;
+						const std::string ResolvedElemBase = BaseType(ResolveAlias(Node.ElementTypeName));
+						const bool bPairEntry = bMap && !Node.bHasKeyBinding && (ResolvedElemBase == "pair" || ResolvedElemBase == "std.pair" || ResolvedElemBase == "std::pair") && TypeArguments(ResolveAlias(Node.ElementTypeName)).size() == 2;
 						if (bMap && Node.bHasKeyBinding)
 						{
 							const std::string KeyName = DeclareLocal(Node.KeyName, Node.KeyTypeName);

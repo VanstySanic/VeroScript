@@ -48,4 +48,4 @@ import "math.vs";
 
 [用户文档](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../../en-US/standard-library/math.md) · [fr-FR](../../fr-FR/standard-library/math.md) · [ja-JP](../../ja-JP/standard-library/math.md) · [ko-KR](../../ko-KR/standard-library/math.md) · [zh-CN](math.md) · [zh-TW](../../zh-TW/standard-library/math.md)
+语言: [en-US](../../en-US/standard-library/math.md) · [de-DE](../../de-DE/standard-library/math.md) · [es-ES](../../es-ES/standard-library/math.md) · [fr-FR](../../fr-FR/standard-library/math.md) · [it-IT](../../it-IT/standard-library/math.md) · [ja-JP](../../ja-JP/standard-library/math.md) · [ko-KR](../../ko-KR/standard-library/math.md) · [pt-BR](../../pt-BR/standard-library/math.md) · [ru-RU](../../ru-RU/standard-library/math.md) · [zh-CN](math.md) · [zh-TW](../../zh-TW/standard-library/math.md)

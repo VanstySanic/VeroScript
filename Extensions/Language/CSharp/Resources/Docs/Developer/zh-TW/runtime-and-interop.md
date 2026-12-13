@@ -78,4 +78,4 @@
 
 [開發文件](index.md) · [VeroScript](../../../../../../../Resources/Docs/Developer/zh-TW/index.md)
 
-語言: [en-US](../en-US/runtime-and-interop.md) · [fr-FR](../fr-FR/runtime-and-interop.md) · [ja-JP](../ja-JP/runtime-and-interop.md) · [ko-KR](../ko-KR/runtime-and-interop.md) · [zh-CN](../zh-CN/runtime-and-interop.md) · [zh-TW](runtime-and-interop.md)
+語言: [en-US](../en-US/runtime-and-interop.md) · [de-DE](../de-DE/runtime-and-interop.md) · [es-ES](../es-ES/runtime-and-interop.md) · [fr-FR](../fr-FR/runtime-and-interop.md) · [it-IT](../it-IT/runtime-and-interop.md) · [ja-JP](../ja-JP/runtime-and-interop.md) · [ko-KR](../ko-KR/runtime-and-interop.md) · [pt-BR](../pt-BR/runtime-and-interop.md) · [ru-RU](../ru-RU/runtime-and-interop.md) · [zh-CN](../zh-CN/runtime-and-interop.md) · [zh-TW](runtime-and-interop.md)

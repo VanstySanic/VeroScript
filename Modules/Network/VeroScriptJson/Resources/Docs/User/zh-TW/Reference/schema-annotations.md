@@ -8,7 +8,7 @@ properties/patternProperties/additionalProperties/unevaluatedProperties 記錄�
 
 FSchemaReportOptions 預設收集，MaxIssues=MaxAnnotations=256。錯誤範圍 1–16384，註解 0–16384。註解達上限仍保留有效性並設 bAnnotationsTruncated/bTruncated，失敗分支的截斷狀態也捨棄。MaxAnnotations=0 仍檢查是否有省略註解，完全關閉用 bCollectAnnotations=false。Limits/FWork 限制工作、註解位元組、節點/深度及取消。未完成回傳 false、保留原報告，區分 Cancelled/Limit/Allocation。報告值可在 Schema/輸入/resolver 銷毀後使用；並行驗證用獨立報告。
 
-TryValidate/schema.validate 使用預設註解選項，原 MaxIssues/Limits 和 validate_with_limits 仍有效。這是模組自身穩定結構，不宣稱標準 verbose 樹。schema_report 有 annotation_count/annotation/annotations_truncated；schema_report_options 有 limits/max_issues/max_annotations/collect_annotations 及 setter。try_validate_schema_with_options(schema,value,options,ref report,ref error) 一般失敗保留原報告，取消或包裝交付失敗仍終止 native 執行。
+TryValidate/schema.validate 使用預設註解選項，原 MaxIssues/Limits 和 validate_with_limits 仍有效。這是模組自身穩定結構，不宣稱標準 verbose 樹。schema_report 有 annotation_count/annotation/annotations_truncated；schema_report_options 有 limits/max_issues/max_annotations/collect_annotations 及 setter。try_validate_schema_with_options(schema,value,options,report,error) 一般失敗保留原報告，取消或包裝交付失敗仍終止 native 執行。
 
 ```VeroScript
 VS::Json::schema schema = VS::Json::compile_schema(VS::Json::parse("{\"title\":\"Count\",\"type\":\"integer\"}"));
@@ -24,4 +24,4 @@ print(report.annotation(0).get("value").as_string());
 
 [JSON](../index.md) · [VeroScript](../../../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-[en-US](../../en-US/Reference/schema-annotations.md) · [fr-FR](../../fr-FR/Reference/schema-annotations.md) · [ja-JP](../../ja-JP/Reference/schema-annotations.md) · [ko-KR](../../ko-KR/Reference/schema-annotations.md) · [zh-CN](../../zh-CN/Reference/schema-annotations.md) · [zh-TW](schema-annotations.md)
+[en-US](../../en-US/Reference/schema-annotations.md) · [de-DE](../../de-DE/Reference/schema-annotations.md) · [es-ES](../../es-ES/Reference/schema-annotations.md) · [fr-FR](../../fr-FR/Reference/schema-annotations.md) · [it-IT](../../it-IT/Reference/schema-annotations.md) · [ja-JP](../../ja-JP/Reference/schema-annotations.md) · [ko-KR](../../ko-KR/Reference/schema-annotations.md) · [pt-BR](../../pt-BR/Reference/schema-annotations.md) · [ru-RU](../../ru-RU/Reference/schema-annotations.md) · [zh-CN](../../zh-CN/Reference/schema-annotations.md) · [zh-TW](schema-annotations.md)

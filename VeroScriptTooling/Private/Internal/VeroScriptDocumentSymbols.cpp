@@ -130,26 +130,26 @@ namespace VeroScript::Tooling::Detail
 					Stream << ", ";
 				}
 				const FFunctionParam& Param = Parameters[Index];
-				if (Param.bIsConst)
+				const bool bSimpleValue = Runtime::IsPrimitiveValueTypeName(Param.TypeName) || Param.TypeName == "string" || Param.TypeName == "wstring";
+				if (Param.bIsConst && bSimpleValue)
 				{
 					Stream << "const ";
 				}
+				Stream << Param.TypeName;
+				if (Param.bIsConst && !bSimpleValue)
+				{
+					Stream << " const";
+				}
+				if (Param.bIsRef)
+				{
+					Stream << '&';
+				}
 				if (Param.bIsVariadic)
 				{
-					Stream << Param.TypeName;
-					if (Param.bIsRef)
-					{
-						Stream << '&';
-					}
 					Stream << "... " << Param.Name;
 				}
 				else
 				{
-					Stream << Param.TypeName;
-					if (Param.bIsRef)
-					{
-						Stream << '&';
-					}
 					Stream << ' ' << Param.Name;
 				}
 				if (Param.DefaultValue)
@@ -220,6 +220,14 @@ namespace VeroScript::Tooling::Detail
 				{
 					Stream << Parameter.ValueTypeName << ' ';
 				}
+				else if (!Parameter.ConceptConstraintName.empty())
+				{
+					Stream << Parameter.ConceptConstraintName << ' ';
+				}
+				else if (Parameter.bPendingShorthandDisambiguation && !Parameter.PendingLeadingName.empty())
+				{
+					Stream << Parameter.PendingLeadingName << ' ';
+				}
 				Stream << Parameter.Name;
 				if (Parameter.HasDefault())
 				{
@@ -266,6 +274,15 @@ namespace VeroScript::Tooling::Detail
 				Stream << Bound.TypeParam << " : " << Bound.InterfaceTypeName;
 			}
 			return Stream.str();
+		}
+
+		std::string FormatRequiresClause(const FRequiresClause& Clause)
+		{
+			if (Clause.ConditionSource.empty())
+			{
+				return {};
+			}
+			return "requires " + Clause.ConditionSource;
 		}
 
 		std::string FormatInheritance(
@@ -992,6 +1009,7 @@ namespace VeroScript::Tooling::Detail
 				Detail = "template" + FormatDeclaredTemplateParams(Method) + " " + Detail;
 			}
 			Detail = JoinDetails(Detail, FormatBounds(Method.Bounds));
+			Detail = JoinDetails(Detail, FormatRequiresClause(Method.RequiresClause));
 			Symbol.Detail = std::move(Detail);
 			ApplyDeclMetaDetail(Symbol, Method.DeclMeta, Method.Location.FileLabel);
 			Symbol.Access = Method.Access;
@@ -1246,6 +1264,29 @@ namespace VeroScript::Tooling::Detail
 				OutSymbols.push_back(std::move(Symbol));
 			}
 
+			for (const FConceptDecl& Concept : Program.Concepts)
+			{
+				CheckAnalysisCancellation();
+				if (!ShouldCollectDecl(Concept.ModulePath, Entry, Concept.bExported, Options, Program))
+				{
+					continue;
+				}
+				FDocumentSymbol Symbol;
+				Symbol.Kind = EDocumentSymbolKind::Concept;
+				Symbol.Name = Concept.Name + FormatDeclaredTemplateParams(Concept);
+				Symbol.Detail = Concept.ConstraintSource.empty()
+				    ? std::string("concept")
+				    : ("concept = " + Concept.ConstraintSource);
+				Symbol.bExported = Concept.bExported;
+				ApplyDeclMetaDetail(Symbol, Concept.DeclMeta, Concept.Location.FileLabel);
+				if (Symbol.DeclarationRange.StartLine == 0)
+				{
+					ApplyDeclarationRange(Symbol, Concept.SourceRange, Concept.Location.FileLabel);
+				}
+				ApplyLocation(Symbol, Concept.Location);
+				OutSymbols.push_back(std::move(Symbol));
+			}
+
 			for (const FEnumDecl& EnumDecl : Program.Enums)
 			{
 				CheckAnalysisCancellation();
@@ -1298,7 +1339,9 @@ namespace VeroScript::Tooling::Detail
 				            StructDecl.BaseTypeName,
 				            {},
 				            StructDecl.InterfaceTypeNames),
-				        FormatBounds(StructDecl.Bounds)));
+				        JoinDetails(
+				            FormatBounds(StructDecl.Bounds),
+				            FormatRequiresClause(StructDecl.RequiresClause))));
 				ApplyDeclMetaDetail(Symbol, StructDecl.DeclMeta, StructDecl.Location.FileLabel);
 				Symbol.bExported = StructDecl.bExported;
 				ApplyLocation(Symbol, StructDecl.Location);
@@ -1342,7 +1385,9 @@ namespace VeroScript::Tooling::Detail
 				    ClassDecl.bIsStatic ? "static class" : (ClassDecl.bFinal ? "final" : ""),
 				    JoinDetails(
 				        FormatInheritance({}, ClassDecl.BaseTypeNames, ClassDecl.InterfaceTypeNames),
-				        FormatBounds(ClassDecl.Bounds)));
+				        JoinDetails(
+				            FormatBounds(ClassDecl.Bounds),
+				            FormatRequiresClause(ClassDecl.RequiresClause))));
 				ApplyDeclMetaDetail(Symbol, ClassDecl.DeclMeta, ClassDecl.Location.FileLabel);
 				Symbol.bExported = ClassDecl.bExported;
 				ApplyLocation(Symbol, ClassDecl.Location);
@@ -1386,7 +1431,9 @@ namespace VeroScript::Tooling::Detail
 				    InterfaceDecl.bFinal ? "final" : "",
 				    JoinDetails(
 				        FormatInheritance({}, InterfaceDecl.BaseInterfaceNames, {}),
-				        FormatBounds(InterfaceDecl.Bounds)));
+				        JoinDetails(
+				            FormatBounds(InterfaceDecl.Bounds),
+				            FormatRequiresClause(InterfaceDecl.RequiresClause))));
 				ApplyDeclMetaDetail(Symbol, InterfaceDecl.DeclMeta, InterfaceDecl.Location.FileLabel);
 				Symbol.bExported = InterfaceDecl.bExported;
 				ApplyLocation(Symbol, InterfaceDecl.Location);
@@ -1416,7 +1463,9 @@ namespace VeroScript::Tooling::Detail
 				Symbol.Name = Function.Name + FormatDeclaredTemplateParams(Function);
 				Symbol.Detail = JoinDetails(
 				    (Function.bConstexpr ? "constexpr " : "") + FormatReturnType(Function.ReturnType) + FormatParams(Function.Parameters),
-				    FormatBounds(Function.Bounds));
+				    JoinDetails(
+				        FormatBounds(Function.Bounds),
+				        FormatRequiresClause(Function.RequiresClause)));
 				if (Function.bDeleted)
 				{
 					Symbol.Detail = JoinDetails(Symbol.Detail, "delete");
@@ -1829,6 +1878,7 @@ namespace VeroScript::Tooling::Detail
 	FDocumentSymbolResult VeroScriptDocumentSymbols::CollectFromProgram(
 	    const FProgram& Program, const FDocumentSymbolOptions& RequestedOptions)
 	{
+		const FAnalysisStage Stage("symbols.collect");
 		auto Options = RequestedOptions;
 		std::string EnvironmentError;
 		if (!ResolveToolingModuleEnvironment(Options, EnvironmentError))

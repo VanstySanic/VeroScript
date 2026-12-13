@@ -1,0 +1,9 @@
+{
+  "diag.document_is_not_open_in_workspace": "o documento não está aberto no workspace",
+  "diag.format_failed_lexer_error": "falha na formatação: erro léxico",
+  "tooling.builtin_type.detail": "tipo integrado",
+  "tooling.builtin_type.documentation": "Tipo integrado do VeroScript.",
+  "tooling.hover.builtin": "Símbolo integrado.",
+  "tooling.source_documentation.parameter": "Parâmetro `{0}`:",
+  "tooling.source_documentation.returns": "Retorna:"
+}

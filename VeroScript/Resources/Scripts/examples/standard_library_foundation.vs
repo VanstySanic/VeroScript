@@ -12,9 +12,9 @@ int twice(int value)
 int main()
 {
 	int number = 7;
-	assert(!std::strings::try_parse("+-12", ref number));
+	assert(!std::strings::try_parse("+-12", &number));
 	assert(number == 7); // Ordinary parse failure preserves the output.
-	assert(std::strings::try_parse("ff", ref number, 16));
+	assert(std::strings::try_parse("ff", &number, 16));
 	print("parsed: {}, hex64: {:x}", number, -1i64);
 
 	auto bytes = std::strings::encode_utf8("VeroScript");

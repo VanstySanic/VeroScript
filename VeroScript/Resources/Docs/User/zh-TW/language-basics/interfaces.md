@@ -83,7 +83,7 @@ interface IDescribable
 };
 ```
 
-預設方法仍然屬於介面契約的一部分；只有沒有實作的純虛方法會阻止具體類型實例化。
+預設方法仍然屬於介面契約的一部分；只有沒有實作的純虛方法會阻止具體類型實例化。只要靜態接收者型別實作或繼承了該介面且存在唯一可執行的預設方法本體，覆寫型別或外部呼叫端便可透過 `IDescribable::describe()`（在執行個體方法內）或 `obj.IDescribable::describe()` 明確呼叫指定介面的預設實作。
 
 ## 介面繼承
 
@@ -143,4 +143,4 @@ public:
 
 [使用者文件](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../../en-US/language-basics/interfaces.md) · [fr-FR](../../fr-FR/language-basics/interfaces.md) · [ja-JP](../../ja-JP/language-basics/interfaces.md) · [ko-KR](../../ko-KR/language-basics/interfaces.md) · [zh-CN](../../zh-CN/language-basics/interfaces.md) · [zh-TW](interfaces.md)
+語言: [en-US](../../en-US/language-basics/interfaces.md) · [de-DE](../../de-DE/language-basics/interfaces.md) · [es-ES](../../es-ES/language-basics/interfaces.md) · [fr-FR](../../fr-FR/language-basics/interfaces.md) · [it-IT](../../it-IT/language-basics/interfaces.md) · [ja-JP](../../ja-JP/language-basics/interfaces.md) · [ko-KR](../../ko-KR/language-basics/interfaces.md) · [pt-BR](../../pt-BR/language-basics/interfaces.md) · [ru-RU](../../ru-RU/language-basics/interfaces.md) · [zh-CN](../../zh-CN/language-basics/interfaces.md) · [zh-TW](interfaces.md)

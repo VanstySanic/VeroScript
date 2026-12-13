@@ -52,6 +52,7 @@ namespace VeroScript
 		Ref,
 		Lambda,
 		CharacterLiteral,
+		Requires,
 	};
 
 	enum class EUnaryOp : std::uint8_t
@@ -548,6 +549,12 @@ namespace VeroScript
 		FExprArgumentView BorrowedArguments;
 	};
 
+	enum class EMemberAccessSeparator : std::uint8_t
+	{
+		Dot = 0,
+		Scope = 1,
+	};
+
 	struct FMemberAccessExpr final : FExpr
 	{
 		FMemberAccessExpr(std::unique_ptr<FExpr> InObject, std::string InMember)
@@ -559,6 +566,8 @@ namespace VeroScript
 
 		std::unique_ptr<FExpr> Object;
 		std::string Member;
+		EMemberAccessSeparator Separator = EMemberAccessSeparator::Dot;
+		FSourceLocation SeparatorLocation;
 		bool bExplicitTemplateArguments = false;
 		std::vector<std::string> TypeArgs;
 	};
@@ -600,6 +609,8 @@ namespace VeroScript
 		// Explicit type or value arguments on a qualified free, instance, or static call.
 		std::vector<std::string> TypeArgs;
 		bool bExplicitTemplateArguments = false;
+		EMemberAccessSeparator Separator = EMemberAccessSeparator::Dot;
+		FSourceLocation SeparatorLocation;
 
 	private:
 		FExprArgumentView BorrowedArguments;
@@ -654,6 +665,44 @@ namespace VeroScript
 
 		std::vector<FMapInitEntry> Entries;
 		std::string TypeName;
+	};
+
+	struct FRequiresParam
+	{
+		std::string TypeName;
+		std::string Name;
+		bool bIsRef = false;
+		bool bIsConst = false;
+		FSourceLocation Location = {};
+	};
+
+	struct FRequiresItem
+	{
+		std::unique_ptr<FExpr> Expression;
+		std::string ExpressionSource;
+		bool bHasResultType = false;
+		std::string ExpectedResultType;
+		FSourceLocation Location = {};
+		FSourceRange SourceRange = {};
+	};
+
+	struct FRequiresExpr final : FExpr
+	{
+		FRequiresExpr()
+			: FExpr(EExprKind::Requires)
+		{
+		}
+
+		std::vector<FRequiresParam> Parameters;
+		std::vector<FRequiresItem> Items;
+	};
+
+	struct FRequiresClause
+	{
+		std::unique_ptr<FExpr> Condition;
+		std::string ConditionSource;
+		FSourceLocation Location = {};
+		FSourceRange SourceRange = {};
 	};
 
 	struct FStmt
@@ -1132,6 +1181,7 @@ namespace VeroScript
 		FTemplateParameterList TemplateParameters;
 		std::vector<std::string> TypeParams, TypeParamDefaults;
 		std::vector<FTypeParamBound> Bounds;
+		FRequiresClause RequiresClause;
 		std::string ReturnType;
 		std::string Name;
 		std::vector<FFunctionParam> Parameters;
@@ -1277,6 +1327,7 @@ namespace VeroScript
 		std::vector<std::string> BaseInterfaceNames;
 		// `where T : I` on generic interfaces.
 		std::vector<FTypeParamBound> Bounds;
+		FRequiresClause RequiresClause;
 		/**
 		 * Methods: bPureVirtual = explicit `virtual ... = 0;` contract;
 		 * Body + bVirtual = dynamically overridable default;
@@ -1312,6 +1363,7 @@ namespace VeroScript
 		std::vector<std::string> TypeParamDefaults;
 		// `where T : I` on generic structs.
 		std::vector<FTypeParamBound> Bounds;
+		FRequiresClause RequiresClause;
 		// Simple base type name as written; empty = no base. Struct: at most one struct base.
 		std::string BaseTypeName;
 		// Inheritance access for BaseTypeName (`public` default for struct).
@@ -1350,6 +1402,7 @@ namespace VeroScript
 		std::vector<std::string> TypeParamDefaults;
 		// `where T : I` on generic classes.
 		std::vector<FTypeParamBound> Bounds;
+		FRequiresClause RequiresClause;
 		// Simple class base type names as written (declaration order). Empty = no class bases.
 		std::vector<std::string> BaseTypeNames;
 		// Parallel to BaseTypeNames; omitted access defaults to private for class (C++).
@@ -1449,6 +1502,23 @@ namespace VeroScript
 		FDeclMeta DeclMeta;
 	};
 
+	struct FConceptDecl
+	{
+		FTemplateParameterList TemplateParameters;
+		std::shared_ptr<const FDeferredSyntax> DeclarationContext;
+		std::string Name;
+		std::string ModulePath;
+		std::vector<std::string> TypeParams;
+		std::vector<std::string> TypeParamDefaults;
+		std::unique_ptr<FExpr> Constraint;
+		std::string ConstraintSource;
+		bool bExported = false;
+		bool bPrecompiledPackage = false;
+		FDeclMeta DeclMeta;
+		FSourceLocation Location = {};
+		FSourceRange SourceRange = {};
+	};
+
 	struct FFunctionDecl
 	{
 		FTemplateParameterList TemplateParameters;
@@ -1461,6 +1531,7 @@ namespace VeroScript
 		std::vector<std::string> TypeParamDefaults;
 		// `where T : I` constraints; only on generics.
 		std::vector<FTypeParamBound> Bounds;
+		FRequiresClause RequiresClause;
 		bool bExported = false;
 		// Declaration imported from a compiled .vslib. The compiler reserves its
 		// canonical function slot but the package linker supplies the body.
@@ -1529,6 +1600,7 @@ namespace VeroScript
 		std::vector<FNamespaceDecl> Namespaces;
 		std::vector<FUsingNamespaceDecl> UsingNamespaces;
 		std::vector<FTypeAliasDecl> TypeAliases;
+		std::vector<FConceptDecl> Concepts;
 		std::vector<FEnumDecl> Enums;
 		std::vector<FStructDecl> Structs;
 		std::vector<FClassDecl> Classes;

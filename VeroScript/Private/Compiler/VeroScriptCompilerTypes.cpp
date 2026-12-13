@@ -85,13 +85,17 @@ namespace VeroScript
 		}
 
 		const FNativeTypeArgumentScope NativeArguments(*this, ConcreteTypes, StructDecl.ModulePath);
-		if (!CheckTypeParamBounds(
-		        TemplateParameterNames(StructDecl),
+		if (!RequireDeclarationConstraints(
+		        StructDecl.TemplateParameters,
+		        StructDecl.TypeParams,
 		        StructDecl.Bounds,
+		        StructDecl.RequiresClause,
 		        ConcreteTypes,
 		        StructDecl.ModulePath,
-		        Location,
-		        "type"))
+		        StructDecl.Name.rfind('.') == std::string::npos ? std::string{} : StructDecl.Name.substr(0, StructDecl.Name.rfind('.')),
+		        StructDecl.Name,
+		        StructDecl.Location,
+		        Location))
 		{
 			return false;
 		}
@@ -586,13 +590,17 @@ namespace VeroScript
 		}
 
 		const FNativeTypeArgumentScope NativeArguments(*this, ConcreteTypes, ClassDecl.ModulePath);
-		if (!CheckTypeParamBounds(
-		        TemplateParameterNames(ClassDecl),
+		if (!RequireDeclarationConstraints(
+		        ClassDecl.TemplateParameters,
+		        ClassDecl.TypeParams,
 		        ClassDecl.Bounds,
+		        ClassDecl.RequiresClause,
 		        ConcreteTypes,
 		        ClassDecl.ModulePath,
-		        Location,
-		        "type"))
+		        ClassDecl.Name.rfind('.') == std::string::npos ? std::string{} : ClassDecl.Name.substr(0, ClassDecl.Name.rfind('.')),
+		        ClassDecl.Name,
+		        ClassDecl.Location,
+		        Location))
 		{
 			return false;
 		}
@@ -1461,7 +1469,10 @@ namespace VeroScript
 			return false;
 		}
 		const std::string ExpectedSimple = GenericCtorSimpleName(ExpectedTypeName);
-		if (ExpectedSimple != CalleeName)
+		const bool bMatchesStdBuiltin =
+		    (CalleeName == "std.handle" && ExpectedSimple == "handle" && !FindGenericClassDecl("handle", CurrentModulePath, 0) && !FindGenericStructDecl("handle", CurrentModulePath, 0)) ||
+		    (CalleeName == "std.pair" && ExpectedSimple == "pair" && !FindGenericClassDecl("pair", CurrentModulePath, 0) && !FindGenericStructDecl("pair", CurrentModulePath, 0));
+		if (ExpectedSimple != CalleeName && !bMatchesStdBuiltin)
 		{
 			// using Alias = Generic<T>; allow Alias() when the expected type is that alias expansion.
 			const std::string Expanded = ExpandUserTypeAlias(CalleeName, CurrentModulePath);
@@ -1483,17 +1494,24 @@ namespace VeroScript
 	bool VeroScriptCompiler::TryInferBuiltinHandleConstructorType(
 	    const FCallExpr& Call, const std::string& CalleeName, std::string& OutTypeName) const
 	{
-		if (CalleeName != "handle" || !Call.TypeArgs.empty() || Call.GetArguments().size() != 1 || FindGenericClassDecl(CalleeName, CurrentModulePath, 0) || FindGenericStructDecl(CalleeName, CurrentModulePath, 0))
+		if ((CalleeName != "handle" && CalleeName != "std.handle") || !Call.TypeArgs.empty() || Call.GetArguments().size() != 1 ||
+		    (CalleeName == "handle" && (FindGenericClassDecl(CalleeName, CurrentModulePath, 0) || FindGenericStructDecl(CalleeName, CurrentModulePath, 0))))
 		{
 			return false;
 		}
-		const bool bBuiltin = std::any_of(BuiltinClassTemplates.begin(), BuiltinClassTemplates.end(),
-		    [](const FClassDecl& Decl)
+		std::string BuiltinName;
+		for (const FClassDecl& Decl : BuiltinClassTemplates)
 		{
-			return Decl.Name == "handle";
-		});
-		if (!bBuiltin) return false;
-		if (MatchesExpectedGenericCtor(CalleeName, ExpressionExpectedType))
+			if (CalleeName == "std.handle"
+			        ? (Decl.Name == "handle" || Decl.Name == "std.handle")
+			        : (Decl.Name == "handle"))
+			{
+				BuiltinName = Decl.Name;
+				break;
+			}
+		}
+		if (BuiltinName.empty()) return false;
+		if (MatchesExpectedGenericCtor(BuiltinName, ExpressionExpectedType))
 		{
 			// Preserve contextual construction, including already instantiated linkage names.
 			return false;
@@ -1503,7 +1521,7 @@ namespace VeroScript
 		{
 			return false;
 		}
-		OutTypeName = MangleGenericInstanceName("handle", {PayloadType});
+		OutTypeName = MangleGenericInstanceName(BuiltinName, {PayloadType});
 		return true;
 	}
 

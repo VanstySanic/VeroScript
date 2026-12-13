@@ -55,6 +55,16 @@ namespace VeroScript
 	{
 		std::string TypeParameter, InterfaceTypeName, CanonicalInterfaceTypeName;
 	};
+	struct FAnnotationConstraintClauseView
+	{
+		std::string ConditionSource;
+		std::string ConceptName;
+		std::string CanonicalConceptId;
+		std::size_t ParameterIndex = static_cast<std::size_t>(-1);
+		bool bShorthand = false;
+		FAnnotationSourcePosition Begin;
+		FAnnotationSourcePosition End;
+	};
 	struct FAnnotationTemplateParameterView
 	{
 		std::string Id, Name, ValueTypeName, DefaultSource;
@@ -89,6 +99,10 @@ namespace VeroScript
 		std::vector<EMemberAccess> BaseAccess;
 		std::string BodySource;
 		bool bConstexpr = false;
+		std::vector<FAnnotationConstraintClauseView> ConstraintClauses;
+		std::string RequiresConditionSource;
+		FAnnotationSourcePosition RequiresBegin;
+		FAnnotationSourcePosition RequiresEnd;
 	};
 	struct FAnnotationDependency
 	{

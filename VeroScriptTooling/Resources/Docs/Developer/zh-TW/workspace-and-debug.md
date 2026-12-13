@@ -162,4 +162,4 @@ LSP 宣告 `capabilities.experimental.veroscriptModuleEnvironment`，帶編譯/�
 
 [開發文件](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/zh-TW/index.md)
 
-語言: [en-US](../en-US/workspace-and-debug.md) · [fr-FR](../fr-FR/workspace-and-debug.md) · [ja-JP](../ja-JP/workspace-and-debug.md) · [ko-KR](../ko-KR/workspace-and-debug.md) · [zh-CN](../zh-CN/workspace-and-debug.md) · [zh-TW](workspace-and-debug.md)
+語言: [en-US](../en-US/workspace-and-debug.md) · [de-DE](../de-DE/workspace-and-debug.md) · [es-ES](../es-ES/workspace-and-debug.md) · [fr-FR](../fr-FR/workspace-and-debug.md) · [it-IT](../it-IT/workspace-and-debug.md) · [ja-JP](../ja-JP/workspace-and-debug.md) · [ko-KR](../ko-KR/workspace-and-debug.md) · [pt-BR](../pt-BR/workspace-and-debug.md) · [ru-RU](../ru-RU/workspace-and-debug.md) · [zh-CN](../zh-CN/workspace-and-debug.md) · [zh-TW](workspace-and-debug.md)

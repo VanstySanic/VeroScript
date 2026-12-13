@@ -42,7 +42,7 @@ enum class RunState : uint8
 RunState state = RunState::Running;
 ```
 
-Les membres d’une énumération de portée ne sont pas introduits sous forme de noms nus dans la portée englobante. Cela fait de `enum class` un bon choix lorsque les noms de membres peuvent entrer en collision ou lorsque différents types d'énumération doivent rester clairement distincts. La documentation et le nouveau code doivent préférer le formulaire `Type::Member` pour l'accès des membres.
+Les membres d’une énumération de portée ne sont pas introduits sous forme de noms nus dans la portée englobante. Cela fait de `enum class` un bon choix lorsque les noms de membres peuvent entrer en collision ou lorsque différents types d'énumération doivent rester clairement distincts. L'accès qualifié aux membres d'énumération exige `Type::Member` (`Type.Member` est rejeté).
 
 Les membres d'une énumération ordinaire peuvent être utilisés directement :
 
@@ -117,4 +117,4 @@ Les types imbriqués, les déclarations locales, les règles d’accès et les a
 
 [Documentation utilisateur](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../../en-US/language-basics/enums.md) · [fr-FR](enums.md) · [ja-JP](../../ja-JP/language-basics/enums.md) · [ko-KR](../../ko-KR/language-basics/enums.md) · [zh-CN](../../zh-CN/language-basics/enums.md) · [zh-TW](../../zh-TW/language-basics/enums.md)
+Langue: [en-US](../../en-US/language-basics/enums.md) · [de-DE](../../de-DE/language-basics/enums.md) · [es-ES](../../es-ES/language-basics/enums.md) · [fr-FR](enums.md) · [it-IT](../../it-IT/language-basics/enums.md) · [ja-JP](../../ja-JP/language-basics/enums.md) · [ko-KR](../../ko-KR/language-basics/enums.md) · [pt-BR](../../pt-BR/language-basics/enums.md) · [ru-RU](../../ru-RU/language-basics/enums.md) · [zh-CN](../../zh-CN/language-basics/enums.md) · [zh-TW](../../zh-TW/language-basics/enums.md)

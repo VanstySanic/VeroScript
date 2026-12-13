@@ -63,4 +63,4 @@ The save stack is separate from the 16 MiB C/C++ stack and retains native frames
 
 [Developer documentation](index.md) · [VeroScript](../../../../../../../Resources/Docs/Developer/en-US/index.md)
 
-Language: [en-US](build-and-artifacts.md) · [fr-FR](../fr-FR/build-and-artifacts.md) · [ja-JP](../ja-JP/build-and-artifacts.md) · [ko-KR](../ko-KR/build-and-artifacts.md) · [zh-CN](../zh-CN/build-and-artifacts.md) · [zh-TW](../zh-TW/build-and-artifacts.md)
+Language: [en-US](build-and-artifacts.md) · [de-DE](../de-DE/build-and-artifacts.md) · [es-ES](../es-ES/build-and-artifacts.md) · [fr-FR](../fr-FR/build-and-artifacts.md) · [it-IT](../it-IT/build-and-artifacts.md) · [ja-JP](../ja-JP/build-and-artifacts.md) · [ko-KR](../ko-KR/build-and-artifacts.md) · [pt-BR](../pt-BR/build-and-artifacts.md) · [ru-RU](../ru-RU/build-and-artifacts.md) · [zh-CN](../zh-CN/build-and-artifacts.md) · [zh-TW](../zh-TW/build-and-artifacts.md)

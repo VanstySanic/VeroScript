@@ -45,10 +45,9 @@ namespace VeroScript
 					}
 				}
 			}
-			if (!bUserPair)
 			{
 				FStructDecl PairDecl;
-				PairDecl.Name = "pair";
+				PairDecl.Name = bUserPair ? "std.pair" : "pair";
 				PairDecl.ModulePath.clear();
 				PairDecl.bExported = true;
 				PairDecl.TypeParams = {"T", "U"};
@@ -87,10 +86,9 @@ namespace VeroScript
 					}
 				}
 			}
-			if (!bUserHandle)
 			{
 				FClassDecl HandleDecl;
-				HandleDecl.Name = "handle";
+				HandleDecl.Name = bUserHandle ? "std.handle" : "handle";
 				HandleDecl.ModulePath.clear();
 				HandleDecl.bExported = true;
 				HandleDecl.TypeParams = {"T"};

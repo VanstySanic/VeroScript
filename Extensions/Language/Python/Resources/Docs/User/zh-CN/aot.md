@@ -74,7 +74,7 @@ Windows 颜色、样式重置、清屏、清行及光标控制使用原生控制
 
 ## 属性源码导出
 
-属性配置比较是受支持的只读 builtin 特例：`has_same_configuration(ref other)` 不建立可写别名。`try_get()` 可用，`try_get(ref output)` 仍不支持；各操作边界见 attribute 参考。
+属性配置比较是受支持的只读 builtin 特例：`has_same_configuration(other)` 不建立可写别名。`try_get()` 可用，`try_get(output)` 仍不支持；各操作边界见 attribute 参考。
 
 [std::attribute](../../../../../../../VeroScript/Resources/Docs/User/zh-CN/standard-library/attribute.md)
 
@@ -88,4 +88,4 @@ Windows 颜色、样式重置、清屏、清行及光标控制使用原生控制
 
 [用户文档](index.md) · [VeroScript](../../../../../../../Resources/Docs/User/zh-CN/index.md)
 
-语言: [en-US](../en-US/aot.md) · [fr-FR](../fr-FR/aot.md) · [ja-JP](../ja-JP/aot.md) · [ko-KR](../ko-KR/aot.md) · [zh-CN](aot.md) · [zh-TW](../zh-TW/aot.md)
+语言: [en-US](../en-US/aot.md) · [de-DE](../de-DE/aot.md) · [es-ES](../es-ES/aot.md) · [fr-FR](../fr-FR/aot.md) · [it-IT](../it-IT/aot.md) · [ja-JP](../ja-JP/aot.md) · [ko-KR](../ko-KR/aot.md) · [pt-BR](../pt-BR/aot.md) · [ru-RU](../ru-RU/aot.md) · [zh-CN](aot.md) · [zh-TW](../zh-TW/aot.md)

@@ -270,6 +270,36 @@
 							ReportError("len expects non-null map");
 							return false;
 						}
+						if ((*MapHandle)->StructEntries && (*MapHandle)->StructEntries->ActiveKeyProtocolDepth > 0)
+						{
+							ReportError("reentrant len() on struct-keyed map during key hash/equality evaluation");
+							return false;
+						}
+						if ((*MapHandle)->StructEntries)
+						{
+							if (Runtime::IsMultiSetTypeName((*MapHandle)->TypeName))
+							{
+								constexpr std::uint64_t MaxLength = static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)());
+								std::uint64_t Total = 0;
+								for (const auto& Bucket : (*MapHandle)->StructEntries->Buckets)
+								{
+									for (const auto& Entry : Bucket.second)
+									{
+										if (Entry && Entry->ValueCell)
+										{
+											if (const auto* Values = std::get_if<FDynamicArrayHandle>(&Entry->ValueCell->Value); Values && *Values)
+											{
+												const std::size_t Count = (*Values)->ElementCount();
+												if (Count > MaxLength - Total) return PushLength(MaxLength + 1);
+												Total += Count;
+											}
+										}
+									}
+								}
+								return PushLength(Total);
+							}
+							return PushLength((*MapHandle)->StructEntries->size());
+						}
 						if (Runtime::IsMultiSetTypeName((*MapHandle)->TypeName))
 						{
 							const auto TotalOccurrences = [&](const auto& Entries)
@@ -357,6 +387,15 @@
 							ReportError("len expects non-null set");
 							return false;
 						}
+						if ((*SetHandle)->StructElements && (*SetHandle)->StructElements->ActiveKeyProtocolDepth > 0)
+						{
+							ReportError("reentrant len() on struct-keyed set during key hash/equality evaluation");
+							return false;
+						}
+						if ((*SetHandle)->StructElements)
+						{
+							return PushLength((*SetHandle)->StructElements->size());
+						}
 						if ((*SetHandle)->ScalarElements.index() != 0)
 						{
 							const std::size_t Size = std::visit(
@@ -417,6 +456,33 @@
 						{
 							ReportError("len expects non-null ordered_map");
 							return false;
+						}
+						if ((*OrderedMapHandle)->StructEntries && (*OrderedMapHandle)->StructEntries->ActiveKeyProtocolDepth > 0)
+						{
+							ReportError("reentrant len() on struct-keyed ordered_map during key hash/equality evaluation");
+							return false;
+						}
+						if ((*OrderedMapHandle)->StructEntries)
+						{
+							if (Runtime::IsOrderedMultiSetTypeName((*OrderedMapHandle)->TypeName))
+							{
+								constexpr std::uint64_t MaxLength = static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)());
+								std::uint64_t Total = 0;
+								for (const auto& Entry : (*OrderedMapHandle)->StructEntries->Order)
+								{
+									if (Entry && Entry->ValueCell)
+									{
+										if (const auto* Values = std::get_if<FDynamicArrayHandle>(&Entry->ValueCell->Value); Values && *Values)
+										{
+											const std::size_t Count = (*Values)->ElementCount();
+											if (Count > MaxLength - Total) return PushLength(MaxLength + 1);
+											Total += Count;
+										}
+									}
+								}
+								return PushLength(Total);
+							}
+							return PushLength((*OrderedMapHandle)->StructEntries->size());
 						}
 						if (Runtime::IsOrderedMultiSetTypeName((*OrderedMapHandle)->TypeName))
 						{
@@ -493,6 +559,48 @@
 					}
 					ReportError("len expects string, wstring, array, or container");
 					return false;
+				}
+			case EBuiltinId::StdHash:
+				{
+					if (Arguments.size() != 2)
+					{
+						ReportError("std::hash expects key and key type");
+						return false;
+					}
+					const auto* KeyType = std::get_if<std::string>(&Arguments[1]);
+					if (!KeyType)
+					{
+						ReportError("std::hash requires key type string");
+						return false;
+					}
+					std::uint64_t Hash = 0;
+					if (!ExecuteStdHash(Arguments[0], *KeyType, Hash, {}))
+					{
+						return false;
+					}
+					Push(Hash);
+					return true;
+				}
+			case EBuiltinId::StdKeyEqual:
+				{
+					if (Arguments.size() != 3)
+					{
+						ReportError("std::key_equal expects two keys and key type");
+						return false;
+					}
+					const auto* KeyType = std::get_if<std::string>(&Arguments[2]);
+					if (!KeyType)
+					{
+						ReportError("std::key_equal requires key type string");
+						return false;
+					}
+					bool bEqual = false;
+					if (!ExecuteStdKeyEqual(Arguments[0], Arguments[1], *KeyType, bEqual, {}))
+					{
+						return false;
+					}
+					Push(bEqual);
+					return true;
 				}
 			case EBuiltinId::ToInt:
 				{

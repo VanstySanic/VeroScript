@@ -89,4 +89,4 @@ Nested types, local declarations, access rules and segmented generic arguments a
 
 [User documentation](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](modules.md) · [fr-FR](../../fr-FR/language-basics/modules.md) · [ja-JP](../../ja-JP/language-basics/modules.md) · [ko-KR](../../ko-KR/language-basics/modules.md) · [zh-CN](../../zh-CN/language-basics/modules.md) · [zh-TW](../../zh-TW/language-basics/modules.md)
+Language: [en-US](modules.md) · [de-DE](../../de-DE/language-basics/modules.md) · [es-ES](../../es-ES/language-basics/modules.md) · [fr-FR](../../fr-FR/language-basics/modules.md) · [it-IT](../../it-IT/language-basics/modules.md) · [ja-JP](../../ja-JP/language-basics/modules.md) · [ko-KR](../../ko-KR/language-basics/modules.md) · [pt-BR](../../pt-BR/language-basics/modules.md) · [ru-RU](../../ru-RU/language-basics/modules.md) · [zh-CN](../../zh-CN/language-basics/modules.md) · [zh-TW](../../zh-TW/language-basics/modules.md)

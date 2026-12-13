@@ -266,11 +266,11 @@ class LocalizationTests(unittest.TestCase):
 			self.assertFalse((output / "en-US/dap.json").exists())
 			unchanged = output / "en-US/language.json"
 			timestamp = unchanged.stat().st_mtime_ns
-			(output / "es-ES").mkdir()
-			(output / "es-ES/obsolete.json").write_text('{}')
+			(output / "sv-SE").mkdir()
+			(output / "sv-SE/obsolete.json").write_text('{}')
 			self.stage(output, "runtime")
 			self.assertEqual(timestamp, unchanged.stat().st_mtime_ns)
-			self.assertFalse((output / "es-ES").exists())
+			self.assertFalse((output / "sv-SE").exists())
 			self.assertFalse((output / "en-US/python-aot.json").exists())
 			self.assertFalse((output / "en-US/python-tools.json").exists())
 			self.assertTrue((output / "en-US/dap.json").is_file())

@@ -242,10 +242,10 @@ int main()
 
 	if (!Expect(
 			CompileFails(
-				"void bad(ref int... xs) {}\n"
+				"void bad(&int... xs) {}\n"
 				"void main() {}\n",
 					&Error),
-			"ref variadic rejected"))
+			"variadic& rejected"))
 	{
 		std::cerr << "expected ref fail\n";
 		return EXIT_FAILURE;

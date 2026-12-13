@@ -11,7 +11,7 @@ Pass an explicit ITextLayoutService as the first argument to FTextLayout::Create
 ## SDK and integration
 
 ```cmake
-find_package(VeroScriptFont 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptFont 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Font)
 ```
 
@@ -37,4 +37,4 @@ Automatic paragraph direction uses its first strong character; explicit left-to-
 
 [VeroScript](../../../../../../../Resources/Docs/User/en-US/index.md)
 
-[en-US](index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+[en-US](index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

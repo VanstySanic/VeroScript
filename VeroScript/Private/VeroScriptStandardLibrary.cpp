@@ -94,14 +94,14 @@ namespace VeroScript::StandardLibrary
 			{"std.stack", "stack"},
 			{"std.deque", "deque"},
 			{"std.channel", "channel"},
-			{"std.pair", "pair"},
+			{"std.pair", "std.pair"},
 			{"std.optional", "optional"},
 			{"std.weak", "weak"},
-			{"std.handle", "handle"},
-			{"std.shared", "handle"},
-			{"std.delegate", "delegate"},
+			{"std.handle", "std.handle"},
+			{"std.shared", "std.handle"},
+			{"std.delegate", "std.delegate"},
 			{"std.attribute", "attribute"},
-			{"std.multicast_delegate", "multicast_delegate"},
+			{"std.multicast_delegate", "std.multicast_delegate"},
 			{"std.task", "task"},
 			{"std.concurrent.task_group", "task_group"},
 			{"std.concurrent.mutex", "mutex"},
@@ -131,6 +131,8 @@ namespace VeroScript::StandardLibrary
 			{"std.variant_has_value", "variant_has_value"},
 			{"std.variant_type_name", "variant_type_name"},
 			{"std.variant_is", "variant_is"},
+			{"std.hash", "__std_hash"},
+			{"std.key_equal", "__std_key_equal"},
 			{"std.numeric.gcd", "std.numeric.gcd"},
 			{"std.numeric.lcm", "std.numeric.lcm"},
 			{"std.numeric.divmod", "numeric_divmod"},
@@ -361,6 +363,8 @@ namespace VeroScript::StandardLibrary
 			{"std::memory::to_array", "__memory_to_array"},
 			{"std::memory::read", "__memory_read"},
 			{"std::memory::write", "__memory_write"},
+			{"std::hash", "__std_hash"},
+			{"std::key_equal", "__std_key_equal"},
 			{"std::chrono::now", "now"},
 			{"std::chrono::steady_now", "steady_now"},
 			{"std::this_thread::sleep", "sleep"},
@@ -542,15 +546,20 @@ namespace VeroScript::StandardLibrary
 			const std::string_view Name,
 			const FNameAlias (&Aliases)[Count])
 		{
-			if (Name.size() < 5 || Name[0] != 's' || Name[1] != 't' || Name[2] != 'd'
-				|| (Name[3] != '.'
-					&& !(Name[3] == ':' && Name[4] == ':')))
+			std::string_view Trimmed = Name;
+			if (Trimmed.size() >= 2 && Trimmed[0] == ':' && Trimmed[1] == ':')
+			{
+				Trimmed.remove_prefix(2);
+			}
+			if (Trimmed.size() < 5 || Trimmed[0] != 's' || Trimmed[1] != 't' || Trimmed[2] != 'd'
+				|| (Trimmed[3] != '.'
+					&& !(Trimmed[3] == ':' && Trimmed[4] == ':')))
 			{
 				return {};
 			}
 			for (const FNameAlias& Alias : Aliases)
 			{
-				if (QualifiedNameEquals(Name, Alias.QualifiedName))
+				if (QualifiedNameEquals(Trimmed, Alias.QualifiedName))
 				{
 					return Alias.CanonicalName;
 				}
@@ -631,8 +640,13 @@ namespace VeroScript::StandardLibrary
 		{
 			return std::binary_search(Namespaces.begin(), Namespaces.end(), Normalized);
 		};
-		return Name.find("::") == std::string_view::npos ? Contains(Name)
-		                                              : Contains(NormalizeNamespaceSpelling(Name));
+		std::string_view Trimmed = Name;
+		if (Trimmed.size() >= 2 && Trimmed[0] == ':' && Trimmed[1] == ':')
+		{
+			Trimmed.remove_prefix(2);
+		}
+		return Trimmed.find("::") == std::string_view::npos ? Contains(Trimmed)
+		                                                 : Contains(NormalizeNamespaceSpelling(Trimmed));
 	}
 
 	bool IsReservedDeclarationNamespace(const std::string_view QualifiedName)

@@ -3,5 +3,5 @@
 
 void main()
 {
-	print("hello, VeroScript");
+	print("Hello, World!");
 }

@@ -38,7 +38,7 @@ SDK とインストーラーのネイティブモジュールは、メインビ�
 
 各 Python ツールが自身の `Resources/Localization/<culture>/` カタログを管理し、複数のツールで使うメッセージだけを Python 領域で共有します。配布時は `python_tools.*` ID が重複しないように統合します。ファイルは UTF-8 の JSON オブジェクトとし、ID は一意、値は空白だけでない文字列にします。破損したカルチャは除外し、次の一致候補を試します。
 
-英語カタログが有効なメッセージ ID と位置引数の契約を定義します。翻訳は `{0}`、`{1}` などの番号付き引数を並べ替えられますが、インデックスの集合を維持する必要があります。名前付きフィールド、属性参照、添字アクセスはサポートしません。リテラルの波括弧は `{{` と `}}` でエスケープします。テンプレートが欠けているか無効な場合は実際に読み込んだ英語カタログに、書式処理が失敗した場合は組み込みの英語にフォールバックします。公開前に Frontend のローカライズ回帰テストと六言語の配布検証を通してください。
+英語カタログが有効なメッセージ ID と位置引数の契約を定義します。翻訳は `{0}`、`{1}` などの番号付き引数を並べ替えられますが、インデックスの集合を維持する必要があります。名前付きフィールド、属性参照、添字アクセスはサポートしません。リテラルの波括弧は `{{` と `}}` でエスケープします。テンプレートが欠けているか無効な場合は実際に読み込んだ英語カタログに、書式処理が失敗した場合は組み込みの英語にフォールバックします。公開前に Frontend のローカライズ回帰テストとローカライズ配布検証を通してください。
 
 不正な JSON、重複したメッセージ ID、文字列以外または空白のみの値、不正な UTF-8 は該当カルチャを拒否する原因になります。翻訳にしか存在しない ID は無視します。
 
@@ -49,7 +49,7 @@ Python グループは `Extensions/Language/Python/pyproject.toml` の PEP 517 �
 ```sh
 python -m pip install build
 python -m build Extensions/Language/Python --outdir .tmp/python-dist
-python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.6.1
+python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.7.1
 ```
 
 ## 配布メタデータの確認
@@ -64,4 +64,4 @@ wheel とソース配布の `Requires-Python` は宣言した行列全体と一�
 
 [開発者文書](index.md) · [VeroScript](../../../../../../../Resources/Docs/Developer/ja-JP/index.md)
 
-言語: [en-US](../en-US/toolchain-and-packaging.md) · [fr-FR](../fr-FR/toolchain-and-packaging.md) · [ja-JP](toolchain-and-packaging.md) · [ko-KR](../ko-KR/toolchain-and-packaging.md) · [zh-CN](../zh-CN/toolchain-and-packaging.md) · [zh-TW](../zh-TW/toolchain-and-packaging.md)
+言語: [en-US](../en-US/toolchain-and-packaging.md) · [de-DE](../de-DE/toolchain-and-packaging.md) · [es-ES](../es-ES/toolchain-and-packaging.md) · [fr-FR](../fr-FR/toolchain-and-packaging.md) · [it-IT](../it-IT/toolchain-and-packaging.md) · [ja-JP](toolchain-and-packaging.md) · [ko-KR](../ko-KR/toolchain-and-packaging.md) · [pt-BR](../pt-BR/toolchain-and-packaging.md) · [ru-RU](../ru-RU/toolchain-and-packaging.md) · [zh-CN](../zh-CN/toolchain-and-packaging.md) · [zh-TW](../zh-TW/toolchain-and-packaging.md)

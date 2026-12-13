@@ -112,7 +112,8 @@ class VeroScriptLexer : LexerBase() {
 			}
 			first.isLetter() || first == '_' -> {
 				while (position < end && (buffer[position].isLetterOrDigit() || buffer[position] == '_')) position++
-				if (buffer.subSequence(start, position).toString() in keywords) VeroScriptTokens.keyword
+				val word = buffer.subSequence(start, position).toString()
+				if (word in keywords || isContextualConstraintKeyword(word)) VeroScriptTokens.keyword
 				else VeroScriptTokens.identifier
 			}
 			else -> when (first) {
@@ -129,6 +130,35 @@ class VeroScriptLexer : LexerBase() {
 
 	private fun peek(character: Char) = position < end && buffer[position] == character
 
+	private fun isContextualConstraintKeyword(word: String): Boolean {
+		if (word != "concept" && word != "requires") return false
+		var probe = position
+		while (probe < end && buffer[probe].isWhitespace()) probe++
+		if (probe >= end) return false
+		if (word == "requires") {
+			val ch = buffer[probe]
+			return ch.isLetter() || ch == '_' || (ch == ':' && probe + 1 < end && buffer[probe + 1] == ':')
+		}
+		if (!buffer[probe].isLetter() && buffer[probe] != '_') return false
+		while (probe < end && (buffer[probe].isLetterOrDigit() || buffer[probe] == '_')) probe++
+		while (probe < end && buffer[probe].isWhitespace()) probe++
+		if (probe < end && buffer[probe] == '<') {
+			var depth = 1
+			probe++
+			while (probe < end && depth > 0) {
+				when (buffer[probe]) {
+					'<' -> depth++
+					'>' -> depth--
+					';', '{', '}' -> return false
+				}
+				probe++
+			}
+			if (depth != 0) return false
+			while (probe < end && buffer[probe].isWhitespace()) probe++
+		}
+		return probe < end && buffer[probe] == '='
+	}
+
 	companion object {
 		private const val integerSuffix = "(?:[iI]64|[uU]64|[uU][lL]?|[lL][uU]?)?"
 		private val numericLiteral = java.util.regex.Pattern.compile(
@@ -144,7 +174,7 @@ class VeroScriptLexer : LexerBase() {
 			"if", "else", "while", "do", "for", "switch", "case", "default", "return", "break", "continue",
 			"fallthrough", "goto", "try", "catch", "finally", "throw", "struct", "class", "interface", "enum",
 			"import", "export", "using", "typedef", "namespace", "friend", "new", "delete", "this", "const", "constexpr",
-			"ref", "static", "explicit", "public", "protected", "private", "virtual", "override", "final",
+			"static", "explicit", "public", "protected", "private", "virtual", "override", "final",
 			"where", "operator", "template", "in", "true", "false", "nullptr", "null"
 		)
 	}

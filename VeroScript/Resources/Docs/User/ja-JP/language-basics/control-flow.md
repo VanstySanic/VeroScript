@@ -185,7 +185,7 @@ int main()
 ```
 
 `catch` 節はソース順に照合されます。型付きハンドラーは `catch (Type name)`、
-`catch (const Type& name)`、`catch (Type& name)`、または `catch (ref Type name)` と
+`catch (const Type& name)`、または `catch (Type& name)` と
 記述できます。`catch (Type)` のように名前を省略することもできます。`catch (...)`
 はすべてのスクリプト例外を受け取り、束縛を持たず、最後の `catch` 節でなければなりません。
 型付きハンドラーは送出された値の型に一致し、クラスまたはインターフェイスでは代入可能な
@@ -226,7 +226,7 @@ int main()
 
 ## `return`
 
-`return` は現在の機能を終了します。 `void` 以外の関数は、宣言された型と互換性のある値を返す必要があります。 `void` 関数は式なしで返される場合があります。
+`return` は現在の関数を終了します。`void` 以外の関数は、到達可能なすべての正常終了経路で宣言された型と互換性のある値を返す必要があります。コンパイラは分岐、ループ、`switch`（`break` および明示的な `fallthrough;`）、`goto` ラベル、`try`/`catch`/`finally` をコンパイル時に統一的に解析します。`int main()` は明示的な `return` なしで正常終了に到達できる場合、暗黙的に `0` を返します。`void` 関数は式なしで返ることができます。
 
 ```VeroScript
 int square(int value)
@@ -247,4 +247,4 @@ void log_done()
 
 [ユーザー文書](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../../en-US/language-basics/control-flow.md) · [fr-FR](../../fr-FR/language-basics/control-flow.md) · [ja-JP](control-flow.md) · [ko-KR](../../ko-KR/language-basics/control-flow.md) · [zh-CN](../../zh-CN/language-basics/control-flow.md) · [zh-TW](../../zh-TW/language-basics/control-flow.md)
+言語: [en-US](../../en-US/language-basics/control-flow.md) · [de-DE](../../de-DE/language-basics/control-flow.md) · [es-ES](../../es-ES/language-basics/control-flow.md) · [fr-FR](../../fr-FR/language-basics/control-flow.md) · [it-IT](../../it-IT/language-basics/control-flow.md) · [ja-JP](control-flow.md) · [ko-KR](../../ko-KR/language-basics/control-flow.md) · [pt-BR](../../pt-BR/language-basics/control-flow.md) · [ru-RU](../../ru-RU/language-basics/control-flow.md) · [zh-CN](../../zh-CN/language-basics/control-flow.md) · [zh-TW](../../zh-TW/language-basics/control-flow.md)

@@ -1,0 +1,20 @@
+{
+  "diag.i18n_invalid_argument": "Недопустимый аргумент i18n: {0}",
+  "diag.i18n_invalid_configuration": "Недопустимая конфигурация i18n: {0}",
+  "diag.i18n_invalid_state": "Недопустимое состояние i18n: {0}",
+  "diag.i18n_missing_resolver": "Отсутствует резолвер ресурсов: {0}",
+  "diag.i18n_missing_message": "Сообщение не найдено: {0}",
+  "diag.i18n_unsupported_format": "Неподдерживаемый формат: {0}",
+  "diag.i18n_missing_argument": "Отсутствует именованный параметр: {0}",
+  "diag.i18n_argument_type": "Недопустимый тип параметра: {0}",
+  "diag.i18n_numeric_conversion": "Неточное преобразование числа или выход за пределы диапазона: {0}",
+  "diag.i18n_invalid_pattern": "Недопустимый шаблон форматирования: {0}",
+  "diag.i18n_unsupported_option": "Неподдерживаемый параметр форматирования: {0}",
+  "diag.i18n_provider_failure": "Недопустимый результат провайдера: {0}",
+  "diag.i18n_resource_limit": "Превышен лимит вывода: {0}",
+  "diag.i18n_out_of_memory": "Ошибка выделения памяти: {0}",
+  "diag.i18n_interrupted": "Операция прервана: {0}",
+  "diag.i18n_reentrant_operation": "Рекурсивная операция i18n: {0}",
+  "diag.stdlib_native_limit": "Таблица нативных функций хоста переполнена с учётом базовых стандартных привязок",
+  "diag.stdlib_reserved_binding": "Базовые привязки стандартной библиотеки нельзя заменить"
+}

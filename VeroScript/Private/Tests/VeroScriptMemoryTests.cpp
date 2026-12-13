@@ -204,7 +204,7 @@ int main() {
     assert(std::memory::object_id(b) == std::memory::object_id(same));
     std::memory::fill(b, 0, 16, 1);
     assert(independent.get(1) != 1u);
-    int x = 1; ref int y = x;
+    int x = 1; int& y = x;
     assert(std::memory::address_of(&x) == std::memory::address_of(&y));
     assert(std::memory::data_address(b) != 0u64);
     return 0;
@@ -243,7 +243,7 @@ class Box : Readable { public: int value = 7; int get() { return value; } };
 int main() {
     Box box = new Box(); Readable readable = box;
     assert(std::memory::object_id(box) == std::memory::object_id(readable));
-    ref int member = box.value;
+    int& member = box.value;
     assert(std::memory::address_of(&member) == std::memory::address_of(&box.value));
     assert(std::memory::address_of(&identity(&global)) == std::memory::address_of(&global));
     const int& stable = 17;
@@ -617,8 +617,8 @@ int main() {
 		}
 		VeroScriptLexer L("export int nested(int depth){if(depth>0)return nested(depth-1);int q=9;"
 		                  "assert(value_address(q,0u64));return q;}"
-		                  "int main(){int x=4;auto a=std::memory::address_of(&x);assert(mutable_address(ref "
-		                  "x,a));assert(const_address(ref x,a));assert(value_address(x,a));return 0;}",
+		                  "int main(){int x=4;auto a=std::memory::address_of(&x);assert(mutable_address(&"
+		                  "x,a));assert(const_address(&x,a));assert(value_address(x,a));return 0;}",
 		    "native-address.vs");
 		VeroScriptParser P(L.Tokenize(), "native-address.vs");
 		auto A = P.ParseProgram();

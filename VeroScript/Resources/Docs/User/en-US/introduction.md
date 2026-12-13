@@ -39,7 +39,7 @@ The table below gives a quick overview of the language. Detailed syntax and rule
 | Data structures | Arrays, maps, sets, queues, stacks, deques, priority queues, and channels |
 | Type system | `struct`, `class`, `interface`, namespaces, type aliases, and access control |
 | Object orientation | Inheritance, interfaces, virtual methods, overrides, static members, constructors, and destructors |
-| Generics and overloads | Generic types and functions, `where` constraints, default type parameters, and function/method/operator overloading |
+| Generics and overloads | Generic types and functions, `where`, `requires`, and `concept` constraints, default type/value parameters, and function/method/operator overloading |
 | Functions | Default arguments, variadic arguments, reference parameters, reference returns, reference aliases, function values, lambdas, and reference captures |
 | Control flow | Conditions, loops, `foreach`, `switch`, jumps, labels, and return statements |
 | Standard library | Strings, paths, mathematics, formatting, files, input/output, and concurrency |
@@ -72,7 +72,7 @@ A script should provide a `main` entry point. The entry point may return `int` o
 ```VeroScript
 int main()
 {
-	print("Hello, VeroScript!");
+	print("Hello, World!");
 	return 0;
 }
 ```
@@ -109,7 +109,7 @@ For deployments that do not need dynamic loading, the AOT backend can generate C
 
 This document describes the current public capabilities of VeroScript. Scripts, bytecode caches, packages, and host bindings should use compatible versions.
 
-VeroScript deliberately maintains its own runtime boundary. The current release does not provide script-pointer semantics or standalone C++ concept syntax; `__VA_OPT__` for variadic macros, reference captures, reference returns, and runtime reflection are public capabilities subject to VeroScript's own type and lifetime rules. Graphical user interfaces are outside the core runtime.
+VeroScript deliberately maintains its own runtime boundary. The current release does not provide script-pointer semantics; trailing `requires (...)` clauses, `concept` declarations, `template<Concept T>` shorthands (within the documented v1 scope), `__VA_OPT__` for variadic macros, reference captures, reference returns, and runtime reflection are public capabilities subject to VeroScript's own type and lifetime rules. Graphical user interfaces are outside the core runtime.
 
 Start with the [documentation home](../../../../../Resources/Docs/User/en-US/index.md). See [Language Basics](language-basics/index.md) for syntax and semantics, [Standard Library Reference](standard-library/index.md) for library APIs, and [Toolchain](../../../../../Resources/Docs/User/en-US/toolchain/index.md) for the command line, debugging, AOT, host integration, WebAssembly/WASM, and Interop SDKs.
 
@@ -129,4 +129,4 @@ Selection runs during factory creation and preparation, never while business exe
 
 [User documentation](index.md) · [VeroScript](../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](introduction.md) · [fr-FR](../fr-FR/introduction.md) · [ja-JP](../ja-JP/introduction.md) · [ko-KR](../ko-KR/introduction.md) · [zh-CN](../zh-CN/introduction.md) · [zh-TW](../zh-TW/introduction.md)
+Language: [en-US](introduction.md) · [de-DE](../de-DE/introduction.md) · [es-ES](../es-ES/introduction.md) · [fr-FR](../fr-FR/introduction.md) · [it-IT](../it-IT/introduction.md) · [ja-JP](../ja-JP/introduction.md) · [ko-KR](../ko-KR/introduction.md) · [pt-BR](../pt-BR/introduction.md) · [ru-RU](../ru-RU/introduction.md) · [zh-CN](../zh-CN/introduction.md) · [zh-TW](../zh-TW/introduction.md)

@@ -49,7 +49,7 @@ int64 counter = 9007199254740993i64;
 int64 script_double(int64 x) { return x * 2; }
 int64 bump(int64 delta) {
 	int64 v = counter;
-	int64 doubled = host_step(ref v, delta);
+	int64 doubled = host_step(&v, delta);
 	counter = v;
 	return doubled;
 }

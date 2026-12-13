@@ -15,4 +15,4 @@ Python runtime SDK와 Python AOT backend는 서로 다른 실행 방식입니다
 
 [튜토리얼](../index.md)
 
-언어: [en-US](../../en-US/python/index.md) · [fr-FR](../../fr-FR/python/index.md) · [ja-JP](../../ja-JP/python/index.md) · [ko-KR](index.md) · [zh-CN](../../zh-CN/python/index.md) · [zh-TW](../../zh-TW/python/index.md)
+언어: [en-US](../../en-US/python/index.md) · [de-DE](../../de-DE/python/index.md) · [es-ES](../../es-ES/python/index.md) · [fr-FR](../../fr-FR/python/index.md) · [it-IT](../../it-IT/python/index.md) · [ja-JP](../../ja-JP/python/index.md) · [ko-KR](index.md) · [pt-BR](../../pt-BR/python/index.md) · [ru-RU](../../ru-RU/python/index.md) · [zh-CN](../../zh-CN/python/index.md) · [zh-TW](../../zh-TW/python/index.md)

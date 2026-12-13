@@ -169,7 +169,7 @@ Régions hôtes et sessions de script ont des quotas séparés : initialement 16
 
 <a id="compiler-diagnostics"></a>
 
-Le compilateur embarqué prépare les déclarations entre fichiers et accepte les annotations structurées ; les annotations inconnues restent des métadonnées. Le SDK navigateur ne registre pas de processeurs natifs d’annotations. Importez `delegate.vs` pour utiliser `std::delegate` et `std::multicast_delegate`, dont les membres sont nommés en minuscules. Les diagnostics conservent les niveaux `error`, `warning`, `info` et `hint` ; un résultat réussi peut contenir des diagnostics non bloquants. L’exécution du source conserve les diagnostics de compilation ; les programmes réutilisables les exposent dans le résultat de compilation. Le bytecode utilise l’identifiant fixe `VSBC` et la version de format `0.5.1`. Reconstruisez les paquets et caches issus d’anciennes versions de développement.
+Le compilateur embarqué prépare les déclarations entre fichiers et accepte les annotations structurées ; les annotations inconnues restent des métadonnées. Le SDK navigateur ne registre pas de processeurs natifs d’annotations. Importez `delegate.vs` pour utiliser `std::delegate` et `std::multicast_delegate`, dont les membres sont nommés en minuscules. Les diagnostics conservent les niveaux `error`, `warning`, `info` et `hint` ; un résultat réussi peut contenir des diagnostics non bloquants. L’exécution du source conserve les diagnostics de compilation ; les programmes réutilisables les exposent dans le résultat de compilation. Le bytecode utilise l’identifiant fixe `VSBC` et la version de format `0.7.1`. Reconstruisez les paquets et caches issus d’anciennes versions de développement.
 
 ## Propriété de l’entrée interactive
 
@@ -219,4 +219,4 @@ Core fournit `std::bigint` et `std::rational` via `bigint.vs`, `rational.vs` et 
 
 [Documentation utilisateur](index.md) · [VeroScript](../../../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../en-US/index.md) · [fr-FR](index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+Langue: [en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

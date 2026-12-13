@@ -5,7 +5,7 @@ import "Fixtures/reexport.vs";
 import "Fixtures/default_mapping.vs";
 int main() {
  Leaf::Plain input=Leaf::Plain();
- VS::Json::value encoded=VS::Json::converter<Leaf::Plain>::write(ref input);
+ VS::Json::value encoded=VS::Json::converter<Leaf::Plain>::write(&input);
  Leaf::Plain decoded=VS::Json::converter<Leaf::Plain>::read(encoded);
  assert(decoded.count==37 && decoded.enabled && decoded.label=="leaf");
  JsonDefault defaults=JsonDefault();assert(defaults.count==19);

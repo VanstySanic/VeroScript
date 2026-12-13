@@ -28,7 +28,7 @@ bytecode と package の互換性は asmjit の有無から独立しています
 
 Json と Network 系モジュールはスクリプトバインディングに `vs_select_source_core` を使います。Image、Font、Stb、FontBackend、Gui、RmlUi の Core 連携でも同じヘルパーを使います。明示的な要件がない場合、`VeroScriptVersion.h` に記載されたネイティブバージョンが最低要件です。既存の Core ターゲットを先に確認し、なければ SDK に記録されたネイティブバージョンに基づいてインストール済み SDK を検索します。
 
-Json、Network、Http、WebSocket、P2P、Boost、Curl、DataChannel のバインディングをソースからビルドする際、`VEROSCRIPT_<MODULE>_CORE_REQUIREMENT` が未設定または空の場合は `VeroScriptVersion.h` にあるネイティブ Core バージョン（このソースでは `0.6.1`）と完全に一致する必要があります。個別の開発ビルドでは、`VEROSCRIPT_JSON_CORE_REQUIREMENT` のようにモジュール名を大文字で指定し、完全一致（`0.6.1`）、下限（`>=0.6.1`）、範囲（`>=0.6.1 <0.7.0`）を選べます。上限のバージョンは含みません。キャッシュ値を削除するか空にすると既定の完全一致に戻ります。選んだ Core ターゲットはネイティブ契約と実装の識別情報を提供する必要があります。
+Json、Network、Http、WebSocket、P2P、Boost、Curl、DataChannel のバインディングをソースからビルドする際、`VEROSCRIPT_<MODULE>_CORE_REQUIREMENT` が未設定または空の場合は `VeroScriptVersion.h` にあるネイティブ Core バージョン（このソースでは `0.7.1`）と完全に一致する必要があります。個別の開発ビルドでは、`VEROSCRIPT_JSON_CORE_REQUIREMENT` のようにモジュール名を大文字で指定し、完全一致（`0.7.1`）、下限（`>=0.7.1`）、範囲（`>=0.7.1 <0.8.0`）を選べます。上限のバージョンは含みません。キャッシュ値を削除するか空にすると既定の完全一致に戻ります。選んだ Core ターゲットはネイティブ契約と実装の識別情報を提供する必要があります。
 
 インストール済み Bindings のエクスポートは、選んだ Core SDK の製品バージョンを固定します。Json と Network 系のエクスポートでは、Core 実装の識別情報も確認します。GUI スクリプトは、その Core でビルドした C++ Runtime SDK も使用し、その SDK 自体の製品バージョンを記録します。互換動的パッケージの実行時の再利用は、`requires.core`、対象 ABI、依存関係を別途照合します。公式のインストール可能モジュールは、`requires.core` にリリースの Core バージョンを完全一致で指定し、対応する Core ビルドを `target.coreBuild` に固定します。
 
@@ -38,4 +38,4 @@ Json、Network、Http、WebSocket、P2P、Boost、Curl、DataChannel のバイ�
 
 [開発者文書](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/ja-JP/index.md)
 
-言語: [en-US](../en-US/build-and-assets.md) · [fr-FR](../fr-FR/build-and-assets.md) · [ja-JP](build-and-assets.md) · [ko-KR](../ko-KR/build-and-assets.md) · [zh-CN](../zh-CN/build-and-assets.md) · [zh-TW](../zh-TW/build-and-assets.md)
+言語: [en-US](../en-US/build-and-assets.md) · [de-DE](../de-DE/build-and-assets.md) · [es-ES](../es-ES/build-and-assets.md) · [fr-FR](../fr-FR/build-and-assets.md) · [it-IT](../it-IT/build-and-assets.md) · [ja-JP](build-and-assets.md) · [ko-KR](../ko-KR/build-and-assets.md) · [pt-BR](../pt-BR/build-and-assets.md) · [ru-RU](../ru-RU/build-and-assets.md) · [zh-CN](../zh-CN/build-and-assets.md) · [zh-TW](../zh-TW/build-and-assets.md)

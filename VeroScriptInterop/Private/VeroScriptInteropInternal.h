@@ -248,9 +248,16 @@ namespace VeroScript::Interop
 	const FValue* ReadValue(const ::vs_interop_value* Value,
 	    FSessionState* ExpectedOwner = nullptr);
 	void AssignValue(::vs_interop_value& Value, FValue Data, const ::vs_interop_value* Source = nullptr);
+	std::vector<std::uint8_t> BuildWritableRefMask(const FBytecodeFunction& Function);
+	vs_interop_status ValidateWritableOutputAliasing(
+	    ::vs_interop_value* const* Arguments,
+	    std::uint64_t ArgumentCount,
+	    const std::vector<std::uint8_t>& WritableRefMask,
+	    ::vs_interop_value* OutReturn);
 	void PublishNestedCallValues(
 	    ::vs_interop_value* const* Arguments,
 	    const std::vector<FValue>& Values,
+	    const std::vector<std::uint8_t>& WritableRefMask,
 	    ::vs_interop_value* OutReturn,
 	    const FValue& Return);
 	void ResetValue(::vs_interop_value& Value);
@@ -265,7 +272,8 @@ namespace VeroScript::Interop
 	vs_interop_status CommitArguments(
 	    ::vs_interop_value* const* Arguments,
 	    std::uint64_t ArgumentCount,
-	    const std::vector<FValue>& Values);
+	    const std::vector<FValue>& Values,
+	    const std::vector<std::uint8_t>& WritableRefMask);
 
 	bool ConvertNativeType(
 	    const vs_interop_native_type_desc& Source,
@@ -357,6 +365,7 @@ struct vs_interop_callable
 {
 	std::weak_ptr<VeroScript::Interop::FSessionState> State;
 	VeroScript::FRetainedCallableHandle Handle;
+	std::vector<std::uint8_t> WritableRefParams;
 	std::thread::id OwnerThread;
 	bool bOwnerThreadOnly = true;
 };

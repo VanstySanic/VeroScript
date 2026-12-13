@@ -24,7 +24,7 @@ int main()
 	PolymorphicAliasScope::Anchor anchor=PolymorphicAliasScope::Anchor();
 	assert(anchor.value==0);
 	PolymorphicAliasScope::Base input=PolymorphicAliasScope::Case();
-	VS::Json::value data=VS::Json::custom_converter<PolymorphicAliasScope::Base,PolymorphicAliasScope::Table>::write(ref input);
+	VS::Json::value data=VS::Json::custom_converter<PolymorphicAliasScope::Base,PolymorphicAliasScope::Table>::write(&input);
 	assert(data.get("kind").as_string()=="item");
 	assert(data.get("value").get("value").as_int64()==7 && data.get("value").get("child").as_int64()==11);
 	PolymorphicAliasScope::Base copy=VS::Json::custom_converter<PolymorphicAliasScope::Base,PolymorphicAliasScope::Table>::read(data);
@@ -33,7 +33,7 @@ int main()
 	assert(schema.is_valid(data));
 
 	PolymorphicAliasScope::EnumBase<PolymorphicAliasScope::Mode::Ready> enum_input=PolymorphicAliasScope::EnumCase<PolymorphicAliasScope::Mode::Ready>();
-	data=VS::Json::custom_converter<PolymorphicAliasScope::EnumBase<PolymorphicAliasScope::Mode::Ready>,PolymorphicAliasScope::EnumTable>::write(ref enum_input);
+	data=VS::Json::custom_converter<PolymorphicAliasScope::EnumBase<PolymorphicAliasScope::Mode::Ready>,PolymorphicAliasScope::EnumTable>::write(&enum_input);
 	assert(data.get("kind").as_string()=="item" && data.get("value").get("value").as_int64()==1);
 	PolymorphicAliasScope::EnumBase<PolymorphicAliasScope::Mode::Ready> enum_copy=VS::Json::custom_converter<PolymorphicAliasScope::EnumBase<PolymorphicAliasScope::Mode::Ready>,PolymorphicAliasScope::EnumTable>::read(data);
 	assert(enum_copy.value==1);

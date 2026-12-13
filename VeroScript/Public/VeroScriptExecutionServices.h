@@ -386,6 +386,11 @@ namespace VeroScript
 		    const FSourceLocation& Location) = 0;
 		virtual bool HostKeyMatchesType(const FHostObjectHandle& Key, std::string_view Type) = 0;
 		virtual bool ScriptKeyMatchesType(const FObjectHandle& Key, const std::string& Type) = 0;
+		virtual bool IsScriptStructKeyType(const std::string& Type) = 0;
+		virtual bool StructMapFind(FMap& Map, const FObjectHandle& Key, std::shared_ptr<FScriptStructMapEntry>& OutEntry, const FSourceLocation& Location) = 0;
+		virtual bool StructMapSet(FMap& Map, const FObjectHandle& Key, const FValue& Value, bool bCloneValue, const FSourceLocation& Location) = 0;
+		virtual bool StructOrderedMapFind(FOrderedMap& Map, const FObjectHandle& Key, std::shared_ptr<FScriptStructMapEntry>& OutEntry, const FSourceLocation& Location) = 0;
+		virtual bool StructOrderedMapSet(FOrderedMap& Map, const FObjectHandle& Key, const FValue& Value, bool bCloneValue, const FSourceLocation& Location) = 0;
 		virtual bool CloneValueOrReport(
 		    const FValue& Value,
 		    FValue& Out,

@@ -10,7 +10,7 @@
 #include <vector>
 
 #ifndef VEROSCRIPT_MEDIA_GSTREAMER_MODULE_VERSION
-#define VEROSCRIPT_MEDIA_GSTREAMER_MODULE_VERSION "0.6.1"
+#define VEROSCRIPT_MEDIA_GSTREAMER_MODULE_VERSION "0.7.1"
 #endif
 
 namespace VeroScript::Media::GStreamer

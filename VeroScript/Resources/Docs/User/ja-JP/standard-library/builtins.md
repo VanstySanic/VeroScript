@@ -171,4 +171,4 @@ int main()
 
 [ユーザー文書](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/ja-JP/index.md)
 
-言語: [en-US](../../en-US/standard-library/builtins.md) · [fr-FR](../../fr-FR/standard-library/builtins.md) · [ja-JP](builtins.md) · [ko-KR](../../ko-KR/standard-library/builtins.md) · [zh-CN](../../zh-CN/standard-library/builtins.md) · [zh-TW](../../zh-TW/standard-library/builtins.md)
+言語: [en-US](../../en-US/standard-library/builtins.md) · [de-DE](../../de-DE/standard-library/builtins.md) · [es-ES](../../es-ES/standard-library/builtins.md) · [fr-FR](../../fr-FR/standard-library/builtins.md) · [it-IT](../../it-IT/standard-library/builtins.md) · [ja-JP](builtins.md) · [ko-KR](../../ko-KR/standard-library/builtins.md) · [pt-BR](../../pt-BR/standard-library/builtins.md) · [ru-RU](../../ru-RU/standard-library/builtins.md) · [zh-CN](../../zh-CN/standard-library/builtins.md) · [zh-TW](../../zh-TW/standard-library/builtins.md)

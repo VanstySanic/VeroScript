@@ -510,7 +510,7 @@ namespace VeroScript::CppBindGen
 			}
 			if (Type.Reference == EReferenceKind::LValue)
 			{
-				return Type.bConst ? "const ref " + Mapped.VeroType : "ref " + Mapped.VeroType;
+				return Type.bConst ? Mapped.VeroType + " const&" : Mapped.VeroType + "&";
 			}
 			return Mapped.VeroType;
 		}

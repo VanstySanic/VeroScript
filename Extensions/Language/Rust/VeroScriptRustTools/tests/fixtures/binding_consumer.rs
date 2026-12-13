@@ -16,15 +16,15 @@ int exercise(Counter existing) {
     counter.count = 15;
     counter.label = "样例";
     int n = 1;
-    bump(ref n);
+    bump(&n);
     if (n != 2 || counter.add(n) != 17 || counter.count != 17)
         return -1;
     if (combine(counter, existing) != 34 || counter.label_text() != "样例")
         return -2;
     string text = counter.label;
-    if (letters(ref text) != 2)
+    if (letters(&text) != 2)
         return -3;
-    string result = append_marker(ref text);
+    string result = append_marker(&text);
     if (result != "样例!" || text != result)
         return -4;
     return Counter::answer();

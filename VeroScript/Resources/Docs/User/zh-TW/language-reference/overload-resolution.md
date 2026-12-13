@@ -8,8 +8,8 @@
 
 - 參數數量是否匹配；
 - 實參型別是否符合參數型別的轉換規則；
-- `ref`、`const ref` 或 `&` 標記是否與參數宣告一致；
-- 泛型類型參數是否能夠推導，且 `where` 約束是否滿足；
+- 參考繫結規則（`T&`、`const T&` 以及選用的明確 `&x` 標記）是否滿足；
+- 泛型類型／值參數是否能夠推導，且所有 `where`、concept 簡寫與尾置 `requires` 約束是否滿足；
 - 預設參數是否能夠補齊省略的位置。
 
 傳回類型通常不單獨用於區分同名重載：
@@ -32,7 +32,7 @@ string parse(string value)
 
 ## 引用參數
 
-引用標記是參數匹配的一部分，呼叫時必須明確寫出：
+一般呼叫會自動繫結參考參數；明確 `&x` 實參要求目標為參考參數，並拒絕傳值參數或暫時值：
 
 ```VeroScript
 void update(int& value)
@@ -46,10 +46,10 @@ void update(const int& value)
 }
 
 int number = 1;
-update(&number);
+update(number); // 選擇 int&（可寫左值優先匹配 T& 而非 const T&）
 ```
 
-不要省略引用標記，也不要把唯讀引用當作可寫引用使用。涉及引用重載時，明確標記可以避免候選選擇不明確；`ref T` 和 `ref expression` 仍可作為相容寫法。
+多個可行重載採用 Pareto 支配規則兩兩比較：若某候選在所有參數上均不差於對方，且至少在一個參數上嚴格更優，則該候選勝出。對於可變左值的精確類型匹配，`T&` 優於 `const T&`，且兩者皆優於隱式數值轉換（例如傳入 `int` 變數 `a` 時，`f(int&)` 優於 `f(double)`；若需選擇傳值 `double` 重載，請寫成 `f(cast<double>(a))`）。相同精確類型的傳值 `f(T)` 與參考 `f(T&)` 在 `f(x)` 處會產生歧義，可透過 `f(&x)` 消歧。
 
 ## 泛型重載
 
@@ -77,4 +77,4 @@ string text = identity<string>("text");
 
 [使用者文件](../index.md) · [VeroScript](../../../../../../Resources/Docs/User/zh-TW/index.md)
 
-語言: [en-US](../../en-US/language-reference/overload-resolution.md) · [fr-FR](../../fr-FR/language-reference/overload-resolution.md) · [ja-JP](../../ja-JP/language-reference/overload-resolution.md) · [ko-KR](../../ko-KR/language-reference/overload-resolution.md) · [zh-CN](../../zh-CN/language-reference/overload-resolution.md) · [zh-TW](overload-resolution.md)
+語言: [en-US](../../en-US/language-reference/overload-resolution.md) · [de-DE](../../de-DE/language-reference/overload-resolution.md) · [es-ES](../../es-ES/language-reference/overload-resolution.md) · [fr-FR](../../fr-FR/language-reference/overload-resolution.md) · [it-IT](../../it-IT/language-reference/overload-resolution.md) · [ja-JP](../../ja-JP/language-reference/overload-resolution.md) · [ko-KR](../../ko-KR/language-reference/overload-resolution.md) · [pt-BR](../../pt-BR/language-reference/overload-resolution.md) · [ru-RU](../../ru-RU/language-reference/overload-resolution.md) · [zh-CN](../../zh-CN/language-reference/overload-resolution.md) · [zh-TW](overload-resolution.md)

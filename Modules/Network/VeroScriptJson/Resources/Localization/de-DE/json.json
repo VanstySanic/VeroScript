@@ -1,0 +1,23 @@
+{
+  "json.syntax": "JSON — Syntax: {0} (Pfad: {1})",
+  "json.utf8": "JSON — Ungültiges UTF-8: {0} (Pfad: {1})",
+  "json.duplicate_key": "JSON — Doppelter Schlüssel: {0} (Pfad: {1})",
+  "json.type": "JSON — Typkonflikt: {0} (Pfad: {1})",
+  "json.range": "JSON — Außerhalb des Bereichs: {0} (Pfad: {1})",
+  "json.missing": "JSON — Fehlender Wert: {0} (Pfad: {1})",
+  "json.pointer": "JSON — Zeiger: {0} (Pfad: {1})",
+  "json.patch": "JSON — Patch: {0} (Pfad: {1})",
+  "json.limit": "JSON — Limit überschritten: {0} (Pfad: {1})",
+  "json.cancelled": "JSON — Abgebrochen: {0} (Pfad: {1})",
+  "json.allocation": "JSON — Speicherzuweisung fehlgeschlagen: {0} (Pfad: {1})",
+  "json.state": "JSON — Ungültiger Zustand: {0} (Pfad: {1})",
+  "json.sink": "JSON — Ausgabe fehlgeschlagen: {0} (Pfad: {1})",
+  "json.unsupported": "JSON — Nicht unterstützte Operation: {0} (Pfad: {1})",
+  "json.callback": "JSON — Callback fehlgeschlagen: {0} (Pfad: {1})",
+  "json.schema": "JSON — Schema: {0} (Pfad: {1})",
+  "json.resource": "JSON — Ressource: {0} (Pfad: {1})",
+  "json.cycle": "JSON — Objektzyklus: {0} (Pfad: {1})",
+  "json.unknown": "JSON — Unbekannter Fehler: {0} (Pfad: {1})",
+  "json.binding": "JSON — Bindung: {0} (Pfad: {1})",
+  "json.mapping.declaration": "JSON — Bindung: {0}"
+}

@@ -17,6 +17,7 @@
 #include "VeroScriptModuleAnalysisInternal.h"
 #include "TypeSupport/VeroScriptTypeMemberBinding.h"
 #include <algorithm>
+#include <chrono>
 #include <functional>
 #include <map>
 #include <set>
@@ -265,6 +266,40 @@ namespace VeroScript
 					{
 						TD.View.TypeBounds.push_back({B.TypeParam, B.InterfaceTypeName, {}});
 					}
+					const auto PopulateConstraints = [&](FAnnotationDeclarationView& View, const auto& Decl)
+					{
+						const auto& Params = Decl.TemplateParameters.GetParameters();
+						for (std::size_t ParamIdx = 0; ParamIdx < Params.size(); ++ParamIdx)
+						{
+							const auto& Param = Params[ParamIdx];
+							if (!Param.ConceptConstraintName.empty())
+							{
+								FAnnotationConstraintClauseView Clause;
+								Clause.ConditionSource = Param.ConceptConstraintName + "<" + Param.Name + ">";
+								Clause.ConceptName = Param.ConceptConstraintName;
+								Clause.CanonicalConceptId = Param.CanonicalConceptId;
+								Clause.ParameterIndex = ParamIdx;
+								Clause.bShorthand = true;
+								Clause.Begin = Param.ConceptConstraintRange.Position.Begin;
+								Clause.End = Param.ConceptConstraintRange.Position.End;
+								View.ConstraintClauses.push_back(std::move(Clause));
+							}
+						}
+						if (Decl.RequiresClause.Condition || !Decl.RequiresClause.ConditionSource.empty())
+						{
+							View.RequiresConditionSource = Decl.RequiresClause.ConditionSource;
+							View.RequiresBegin = Decl.RequiresClause.SourceRange.Position.Begin;
+							View.RequiresEnd = Decl.RequiresClause.SourceRange.Position.End;
+							FAnnotationConstraintClauseView Clause;
+							Clause.ConditionSource = Decl.RequiresClause.ConditionSource;
+							Clause.ParameterIndex = static_cast<std::size_t>(-1);
+							Clause.bShorthand = false;
+							Clause.Begin = Decl.RequiresClause.SourceRange.Position.Begin;
+							Clause.End = Decl.RequiresClause.SourceRange.Position.End;
+							View.ConstraintClauses.push_back(std::move(Clause));
+						}
+					};
+					PopulateConstraints(TD.View, T);
 
 					const auto Owner = TD.View.Id;
 					using TType = std::decay_t<decltype(T)>;
@@ -336,6 +371,11 @@ namespace VeroScript
 						D.View.TypeParameters = M.TypeParams;
 						D.View.TypeParameterDefaults = M.TypeParamDefaults;
 						D.View.TemplateParameters = Templates(M, T.TemplateParameters);
+						for (const auto& B : M.Bounds)
+						{
+							D.View.TypeBounds.push_back({B.TypeParam, B.InterfaceTypeName, {}});
+						}
+						PopulateConstraints(D.View, M);
 						D.View.bFromPackage = T.bPrecompiledPackage;
 						Params(D, M.Parameters);
 					}
@@ -387,6 +427,38 @@ namespace VeroScript
 				for (const auto& B : F.Bounds)
 				{
 					D.View.TypeBounds.push_back({B.TypeParam, B.InterfaceTypeName, {}});
+				}
+				{
+					const auto& Params = F.TemplateParameters.GetParameters();
+					for (std::size_t ParamIdx = 0; ParamIdx < Params.size(); ++ParamIdx)
+					{
+						const auto& Param = Params[ParamIdx];
+						if (!Param.ConceptConstraintName.empty())
+						{
+							FAnnotationConstraintClauseView Clause;
+							Clause.ConditionSource = Param.ConceptConstraintName + "<" + Param.Name + ">";
+							Clause.ConceptName = Param.ConceptConstraintName;
+							Clause.CanonicalConceptId = Param.CanonicalConceptId;
+							Clause.ParameterIndex = ParamIdx;
+							Clause.bShorthand = true;
+							Clause.Begin = Param.ConceptConstraintRange.Position.Begin;
+							Clause.End = Param.ConceptConstraintRange.Position.End;
+							D.View.ConstraintClauses.push_back(std::move(Clause));
+						}
+					}
+					if (F.RequiresClause.Condition || !F.RequiresClause.ConditionSource.empty())
+					{
+						D.View.RequiresConditionSource = F.RequiresClause.ConditionSource;
+						D.View.RequiresBegin = F.RequiresClause.SourceRange.Position.Begin;
+						D.View.RequiresEnd = F.RequiresClause.SourceRange.Position.End;
+						FAnnotationConstraintClauseView Clause;
+						Clause.ConditionSource = F.RequiresClause.ConditionSource;
+						Clause.ParameterIndex = static_cast<std::size_t>(-1);
+						Clause.bShorthand = false;
+						Clause.Begin = F.RequiresClause.SourceRange.Position.Begin;
+						Clause.End = F.RequiresClause.SourceRange.Position.End;
+						D.View.ConstraintClauses.push_back(std::move(Clause));
+					}
 				}
 
 				D.View.bDeleted = F.bDeleted;
@@ -632,6 +704,16 @@ namespace VeroScript
 			{
 				Add(B.TypeParameter);
 				Add(B.InterfaceTypeName);
+			}
+			Add(V.RequiresConditionSource);
+			Add(std::to_string(V.ConstraintClauses.size()));
+			for (const auto& C : V.ConstraintClauses)
+			{
+				Add(C.ConditionSource);
+				Add(C.ConceptName);
+				Add(C.CanonicalConceptId);
+				Add(std::to_string(C.ParameterIndex));
+				Add(C.bShorthand ? "1" : "0");
 			}
 			for (const auto& P : V.Parameters)
 			{
@@ -1177,6 +1259,15 @@ namespace VeroScript
 					}
 					break;
 				}
+			case EExprKind::Requires:
+				{
+					auto& X = static_cast<FRequiresExpr&>(*E);
+					for (auto& Item : X.Items)
+					{
+						WalkExpr(Item.Expression, F, S, Parents, E.get());
+					}
+					break;
+				}
 			default:
 				{
 
@@ -1202,6 +1293,8 @@ namespace VeroScript
 			{
 				for (auto& T : Ts)
 				{
+					Root(T.RequiresClause.Condition, &T);
+					WalkExpr(T.RequiresClause.Condition, Expr, Stmt, Parents);
 					for (auto& X : T.Fields)
 					{
 						Root(X.DefaultValue, &X);
@@ -1210,6 +1303,8 @@ namespace VeroScript
 
 					for (auto& X : T.Methods)
 					{
+						Root(X.RequiresClause.Condition, &X);
+						WalkExpr(X.RequiresClause.Condition, Expr, Stmt, Parents);
 						Root(X.Body, &X);
 						WalkStmt(X.Body, Expr, Stmt, Parents);
 						for (auto& Q : X.Parameters)
@@ -1271,8 +1366,15 @@ namespace VeroScript
 					WalkExpr(Member.Initializer, Expr, Stmt, Parents);
 				}
 			}
+			for (auto& Concept : P.Concepts)
+			{
+				Root(Concept.Constraint, &Concept);
+				WalkExpr(Concept.Constraint, Expr, Stmt, Parents);
+			}
 			for (auto& Function : P.Functions)
 			{
+				Root(Function.RequiresClause.Condition, &Function);
+				WalkExpr(Function.RequiresClause.Condition, Expr, Stmt, Parents);
 				Root(Function.Body, &Function);
 				WalkStmt(Function.Body, Expr, Stmt, Parents);
 				for (auto& Q : Function.Parameters)
@@ -2868,6 +2970,19 @@ namespace VeroScript
 		{
 			return true;
 		}
+		const auto SubStageStart = std::chrono::steady_clock::now();
+		struct FSubStageTimerGuard
+		{
+			std::uint64_t& Target;
+			std::chrono::steady_clock::time_point Start;
+			~FSubStageTimerGuard()
+			{
+				Target += static_cast<std::uint64_t>(
+				    std::chrono::duration_cast<std::chrono::microseconds>(
+				        std::chrono::steady_clock::now() - Start)
+				        .count());
+			}
+		} TimerGuard{S->TypePrepSubStageDurationUs, SubStageStart};
 		bool OK = true;
 		const FDeferredSyntax* TypeContext = nullptr;
 		FParserLookupContext ParserLookups(P, B);
@@ -3012,10 +3127,52 @@ namespace VeroScript
 
 		return OK;
 	}
+	namespace ModuleAnalysisInternal
+	{
+		bool TryReuseDeferredBodyWithTypeUses(
+		    const FDeferredFragmentRequest& Request,
+		    std::unique_ptr<FBlockStmt>& OutBody,
+		    std::vector<std::shared_ptr<const void>>& OutAnchors,
+		    std::vector<FScopedTypeUse>& OutScopedTypeUses);
+		bool TryReuseDeferredExprWithTypeUses(
+		    const FDeferredFragmentRequest& Request,
+		    std::unique_ptr<FExpr>& OutExpr,
+		    std::vector<std::shared_ptr<const void>>& OutAnchors,
+		    std::vector<FScopedTypeUse>& OutScopedTypeUses);
+		void StoreDeferredBodyWithTypeUses(
+		    const FDeferredFragmentRequest& Request,
+		    const FBlockStmt& Body,
+		    std::shared_ptr<const VeroScriptParser::FLookupProof> Proof,
+		    std::vector<std::shared_ptr<const void>> Anchors,
+		    const std::vector<FScopedTypeUse>* ScopedTypeUses);
+		void StoreDeferredExprWithTypeUses(
+		    const FDeferredFragmentRequest& Request,
+		    const FExpr& Expr,
+		    std::shared_ptr<const VeroScriptParser::FLookupProof> Proof,
+		    std::vector<std::shared_ptr<const void>> Anchors,
+		    const std::vector<FScopedTypeUse>* ScopedTypeUses);
+	}
+
 	bool ResolveDeferredProgram(
 	    FProgram& P, const IHostBindingCatalog* B, std::vector<FScriptError>& Diagnostics, const bool OutlineOnly)
 	{
 		FAnalysisStage Stage("prepare.deferred");
+		const auto SubStageStart = std::chrono::steady_clock::now();
+		struct FDeferredTimerGuard
+		{
+			std::shared_ptr<FCompileProcessingSession> Session;
+			std::chrono::steady_clock::time_point Start;
+			~FDeferredTimerGuard()
+			{
+				if (Session)
+				{
+					Session->ParseSubStageDurationUs += static_cast<std::uint64_t>(
+					    std::chrono::duration_cast<std::chrono::microseconds>(
+					        std::chrono::steady_clock::now() - Start)
+					        .count());
+				}
+			}
+		} TimerGuard{P.CompileProcessingSession, SubStageStart};
 		bool OK = true;
 		std::vector<std::unique_ptr<FProgram>> Fragments;
 		FParserLookupContext ParserLookups(P, B);
@@ -3040,15 +3197,26 @@ namespace VeroScript
 				std::unique_ptr<FExpr> ReusedE;
 				std::unique_ptr<FBlockStmt> ReusedS;
 				std::vector<std::shared_ptr<const void>> ReusedAnchors;
+				std::vector<FScopedTypeUse> ReusedTypeUses;
 				const bool bHit = Body
-				    ? ModuleAnalysisInternal::TryReuseDeferredBody(ReuseReq, ReusedS, ReusedAnchors)
-				    : ModuleAnalysisInternal::TryReuseDeferredExpr(ReuseReq, ReusedE, ReusedAnchors);
+				    ? ModuleAnalysisInternal::TryReuseDeferredBodyWithTypeUses(ReuseReq, ReusedS, ReusedAnchors, ReusedTypeUses)
+				    : ModuleAnalysisInternal::TryReuseDeferredExprWithTypeUses(ReuseReq, ReusedE, ReusedAnchors, ReusedTypeUses);
 				if (bHit)
 				{
 					FAnalysisStage ReusedStage("prepare.deferred.reused");
 					for (auto& Anchor : ReusedAnchors)
 					{
 						P.LifetimeAnchors.push_back(std::move(Anchor));
+					}
+					if (!ReusedTypeUses.empty())
+					{
+						auto ReusedFragment = std::make_unique<FProgram>();
+						for (auto& Use : ReusedTypeUses)
+						{
+							Use.Context = DAnchor;
+						}
+						ReusedFragment->ScopedTypeUses = std::move(ReusedTypeUses);
+						Fragments.push_back(std::move(ReusedFragment));
 					}
 					ModuleAnalysisInternal::RecordDeferredFragmentReused();
 					return std::make_pair(std::move(ReusedE), std::move(ReusedS));
@@ -3107,18 +3275,19 @@ namespace VeroScript
 				        FragmentDecls->Interfaces.empty() && FragmentDecls->Enums.empty() &&
 				        FragmentDecls->TypeAliases.empty() && FragmentDecls->Functions.empty() &&
 				        FragmentDecls->Namespaces.empty() && FragmentDecls->TopLevelStatements.empty() &&
-				        FragmentDecls->ScopedTypeUses.empty() && FragmentDecls->GeneratedBlockTypes.empty());
+				        FragmentDecls->GeneratedBlockTypes.empty());
 				if (bNoFragmentDecls)
 				{
 					std::vector<std::shared_ptr<const void>> Anchors;
 					Anchors.push_back(DAnchor);
+					const auto* TypeUses = FragmentDecls ? &FragmentDecls->ScopedTypeUses : nullptr;
 					if (Body && S)
 					{
-						ModuleAnalysisInternal::StoreDeferredBody(ReuseReq, *S, Parser.GetLookupProof(), std::move(Anchors));
+						ModuleAnalysisInternal::StoreDeferredBodyWithTypeUses(ReuseReq, *S, Parser.GetLookupProof(), std::move(Anchors), TypeUses);
 					}
 					else if (!Body && E)
 					{
-						ModuleAnalysisInternal::StoreDeferredExpr(ReuseReq, *E, Parser.GetLookupProof(), std::move(Anchors));
+						ModuleAnalysisInternal::StoreDeferredExprWithTypeUses(ReuseReq, *E, Parser.GetLookupProof(), std::move(Anchors), TypeUses);
 					}
 				}
 			}
@@ -3378,6 +3547,19 @@ namespace VeroScript
 		FSourceOffsetIndex Offsets;
 		if (!P.CompileProcessingSession) return;
 		auto& Session = *P.CompileProcessingSession;
+		const auto SubStageStart = std::chrono::steady_clock::now();
+		struct FMetadataTimerGuard
+		{
+			std::uint64_t& Target;
+			std::chrono::steady_clock::time_point Start;
+			~FMetadataTimerGuard()
+			{
+				Target += static_cast<std::uint64_t>(
+				    std::chrono::duration_cast<std::chrono::microseconds>(
+				        std::chrono::steady_clock::now() - Start)
+				        .count());
+			}
+		} TimerGuard{Session.MetadataSubStageDurationUs, SubStageStart};
 		auto& Meta = *Session.Metadata;
 		if (Session.bMetadataCollected && !Session.bMetadataDirty)
 		{

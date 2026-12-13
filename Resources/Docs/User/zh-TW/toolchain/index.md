@@ -30,4 +30,4 @@ VeroScript 工具鏈涵蓋腳本檢查與執行、套件建置、除錯、AOT �
 
 [使用者文件](../index.md) · [VeroScript](../index.md)
 
-語言: [en-US](../../en-US/toolchain/index.md) · [fr-FR](../../fr-FR/toolchain/index.md) · [ja-JP](../../ja-JP/toolchain/index.md) · [ko-KR](../../ko-KR/toolchain/index.md) · [zh-CN](../../zh-CN/toolchain/index.md) · [zh-TW](index.md)
+語言: [en-US](../../en-US/toolchain/index.md) · [de-DE](../../de-DE/toolchain/index.md) · [es-ES](../../es-ES/toolchain/index.md) · [fr-FR](../../fr-FR/toolchain/index.md) · [it-IT](../../it-IT/toolchain/index.md) · [ja-JP](../../ja-JP/toolchain/index.md) · [ko-KR](../../ko-KR/toolchain/index.md) · [pt-BR](../../pt-BR/toolchain/index.md) · [ru-RU](../../ru-RU/toolchain/index.md) · [zh-CN](../../zh-CN/toolchain/index.md) · [zh-TW](index.md)

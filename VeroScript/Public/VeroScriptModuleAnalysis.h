@@ -22,12 +22,21 @@ namespace VeroScript
 		std::size_t PeakCacheMemoryBytes = 0;
 	};
 
+	struct FModuleAnalysisSessionOptions
+	{
+		std::size_t MaxDeferredFragments = 512;
+		std::size_t MaxDeferredFragmentBytes = 8u * 1024u * 1024u;
+		// 0 uses MaxDeferredFragmentBytes as the single-entry ceiling.
+		std::size_t MaxDeferredSingleEntryBytes = 0;
+	};
+
 	// Bounded, shareable cache of module syntax artifacts. Each load still owns
 	// its inputs, import resolution, diagnostics and mutable program.
 	class FModuleAnalysisSession
 	{
 	public:
 		FModuleAnalysisSession();
+		explicit FModuleAnalysisSession(const FModuleAnalysisSessionOptions& Options);
 		~FModuleAnalysisSession();
 		FModuleAnalysisSession(const FModuleAnalysisSession&) = delete;
 		FModuleAnalysisSession& operator=(const FModuleAnalysisSession&) = delete;

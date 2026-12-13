@@ -18,4 +18,4 @@ Les clés et noms de valeurs du registre sont comparés sans tenir compte de la 
 
 [Installer](index.md)
 
-[en-US](../en-US/file-associations.md) · [fr-FR](file-associations.md) · [ja-JP](../ja-JP/file-associations.md) · [ko-KR](../ko-KR/file-associations.md) · [zh-CN](../zh-CN/file-associations.md) · [zh-TW](../zh-TW/file-associations.md)
+[en-US](../en-US/file-associations.md) · [de-DE](../de-DE/file-associations.md) · [es-ES](../es-ES/file-associations.md) · [fr-FR](file-associations.md) · [it-IT](../it-IT/file-associations.md) · [ja-JP](../ja-JP/file-associations.md) · [ko-KR](../ko-KR/file-associations.md) · [pt-BR](../pt-BR/file-associations.md) · [ru-RU](../ru-RU/file-associations.md) · [zh-CN](../zh-CN/file-associations.md) · [zh-TW](../zh-TW/file-associations.md)

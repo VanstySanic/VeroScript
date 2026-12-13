@@ -2,7 +2,7 @@
 
 Choisissez le paquet correspondant à votre système et à votre architecture. Runtime exécute les scripts et fournit CLI, LSP et DAP ; les SDK permettent d’intégrer VeroScript dans une application hôte. Les installateurs déploient les composants sélectionnés. Les archives portables peuvent être extraites dans le répertoire de votre choix.
 
-Les installateurs Windows et les programmes de maintenance intégrés préparés pour VeroScript 0.6.1 ne sont pas signés.
+Les installateurs Windows et les programmes de maintenance intégrés préparés pour VeroScript 0.7.1 ne sont pas signés.
 
 ## Choisir un produit
 
@@ -45,16 +45,16 @@ Choisissez une seule opération ci-dessous. Remplacez les chemins de l’install
 Réparation uniquement:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.6.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.6.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.7.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.7.1\.veroscript-install.json'
 & $installer --repair-record $record
 ```
 
 Désinstallation uniquement:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.6.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.6.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.7.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.7.1\.veroscript-install.json'
 & $installer --uninstall-record $record
 ```
 
@@ -75,7 +75,7 @@ Si l’installateur conserve des fichiers d’origine non gérés à l’issue d
 Ajoutez la racine SDK extraite à `CMAKE_PREFIX_PATH` :
 
 ```cmake
-find_package(VeroScript 0.6.1 CONFIG REQUIRED)
+find_package(VeroScript 0.7.1 CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScript)
 ```
 
@@ -88,7 +88,7 @@ Lorsque vous utilisez le paquet CMake installé `VeroScriptPackageManager` de la
 Le SDK C++ exige le Core SDK correspondant et son répertoire `Runtime` :
 
 ```cmake
-find_package(VeroScriptCpp 0.6.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.7.1 EXACT CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScriptCpp)
 ```
 
@@ -110,10 +110,10 @@ Obtenez séparément la distribution Resources correspondante. Ouvrez `Resources
 
 ## Langue de l’installateur
 
-L’installateur fournit l’anglais, le français, le japonais, le coréen et les chinois simplifié et traditionnel. Choisissez la langue dans la fenêtre ou passez `--language` au lancement. Par défaut il suit la langue d’interface du système, avec repli en anglais si aucune langue ne correspond. Ce choix concerne l’installateur ; utilisez CLI `--lang` ou les API des SDK pour les diagnostics. Dans cet exemple Windows, remplacez le chemin et la version par votre fichier téléchargé :
+L’installateur fournit l’anglais, l’allemand, l’espagnol, le français, l’italien, le japonais, le coréen, le portugais, le russe et les chinois simplifié et traditionnel. Choisissez la langue dans la fenêtre ou passez `--language` au lancement. Par défaut il suit la langue d’interface du système, avec repli en anglais si aucune langue ne correspond. Ce choix concerne l’installateur ; utilisez CLI `--lang` ou les API des SDK pour les diagnostics. Dans cet exemple Windows, remplacez le chemin et la version par votre fichier téléchargé :
 
 ```powershell
-& 'D:\Downloads\VeroScriptRuntimeInstaller-0.6.1-win-x64.exe' --language fr-FR
+& 'D:\Downloads\VeroScriptRuntimeInstaller-0.7.1-win-x64.exe' --language fr-FR
 ```
 
 ## Installation Linux/macOS
@@ -125,8 +125,8 @@ Choisissez une seule opération ci-dessous. Remplacez les chemins de l’install
 Réparation uniquement:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.6.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.6.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.7.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.7.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --repair-record "$record"
 ```
@@ -134,8 +134,8 @@ chmod +x "$installer"
 Désinstallation uniquement:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.6.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.6.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.7.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.7.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --uninstall-record "$record"
 ```
@@ -147,7 +147,7 @@ Le texte complet de la [licence MIT](../../../../../LICENSE) du projet est inclu
 L’exemple utilise temporairement UTF-8 pour afficher correctement les caractères des avis dans Windows PowerShell 5.1, puis rétablit l’encodage initial du terminal.
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.6.1-win-x64.exe'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.7.1-win-x64.exe'
 $noticeEncoding = [Console]::OutputEncoding
 try {
 	[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -178,4 +178,4 @@ L’icône `.vspkg` est ajoutée uniquement si aucune icône n’est déjà enre
 
 [Documentation utilisateur](index.md) · [VeroScript](../../../../../Resources/Docs/User/fr-FR/index.md)
 
-Langue: [en-US](../en-US/index.md) · [fr-FR](index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+Langue: [en-US](../en-US/index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

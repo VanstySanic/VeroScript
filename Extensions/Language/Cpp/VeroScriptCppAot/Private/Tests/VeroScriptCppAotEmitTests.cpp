@@ -685,8 +685,8 @@ int main(int Argc, char** Argv)
 		return EXIT_FAILURE;
 	}
 	if (!ExpectEmitFailure(
-	        "array<int> values={7};void bump(ref int value){values.clear();value=9;}"
-	        "void main(){bump(ref values[0]);}",
+	        "array<int> values={7};void bump(int& value){values.clear();value=9;}"
+	        "void main(){bump(&values[0]);}",
 	        "indexed reference arguments require managed identity checks", "requires managed storage paths"))
 	{
 		return EXIT_FAILURE;
@@ -817,7 +817,7 @@ int count_shared<T>(shared<T>... owners) { return len(owners); }
 int sum_from<T>(shared<T> first, shared<T>... rest) {
     return to_int(first.value) + sum_shared(rest[0], rest[1]);
 }
-void clear_shared<T>(ref handle<T> owner) { owner = nullptr; }
+void clear_shared<T>(handle<T>& owner) { owner = nullptr; }
 void main() {
     auto owner = shared(3);
     assert(sum_shared(owner, owner, owner) == 9);
@@ -1052,7 +1052,7 @@ void main() {
 	if (!ExpectEmit(
 	        "void touch(int& value) { value++; }\n"
 	        "class Cell { public: int value; };\n"
-	        "int main() { Cell cell = Cell(); touch(ref cell.value); return cell.value; }\n",
+	        "int main() { Cell cell = Cell(); touch(&cell.value); return cell.value; }\n",
 	        "field passed across a call keeps owning object storage",
 	        {},
 	        {"std::shared_ptr<vs_Cell> cell = vs_Cell_new()"},
@@ -1250,7 +1250,7 @@ void main() {
 	}
 	if (!ExpectEmit("void operator1(int& n, int delta = 4) { n += delta; } "
 	                "class F { public: static void operator_helper(int& n) { n++; } }; "
-	                "void main() { int n = 2; F::operator_helper(ref n); operator1(ref n); print(n); }",
+	                "void main() { int n = 2; F::operator_helper(&n); operator1(&n); print(n); }",
 	        "ordinary names with operator prefix retain reference parameter support", {}))
 	{
 		return EXIT_FAILURE;
@@ -1350,6 +1350,25 @@ void main() {
 		    Following + " next=" + Following + "();print(next.read());}\n";
 		if (!ExpectEmit(Source, "late generic interface layouts preserve following declarations", {},
 		        {"struct vs_" + Receiver, "struct vs_" + Following, "std::is_convertible_v"}))
+		{
+			return EXIT_FAILURE;
+		}
+	}
+	{
+		const std::string Source =
+		    "class AncestorBase { public: virtual int ping() { return 1; } };\n"
+		    "class AncestorChild : public AncestorBase { public: int ping() override { return 2; } };\n"
+		    "void increment(int& value) { value++; }\n"
+		    "int read(const int& value) { return value; }\n"
+		    "void main() {\n"
+		    "    int a = 10;\n"
+		    "    increment(a);\n"
+		    "    increment(&a);\n"
+		    "    AncestorChild obj = AncestorChild();\n"
+		    "    std::print(read(a + 1) + obj.AncestorBase::ping());\n"
+		    "}\n";
+		if (!ExpectEmit(Source, "0.7.1 LANG-01 auto-binding f(x), f(&x), read(a + 1), obj.A::f(), and std::print", {},
+		        {"int& value", "const int& value", "vs_AncestorBase::ping()"}))
 		{
 			return EXIT_FAILURE;
 		}

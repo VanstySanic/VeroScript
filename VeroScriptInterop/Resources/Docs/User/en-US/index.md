@@ -355,7 +355,11 @@ scoped enums, host values, and script class objects. Script objects compare by
 identity. A derived object can be used with its script base class as the declared
 key type. Host values use identity by default or a registered equality and hash
 protocol. A missing map key returns success with `out_found == 0` and preserves
-the output value. Receiving from an open channel may block. Closing a channel
+the output value. For script struct-keyed containers, C Interop supports `count`
+and enumeration, while keyed lookup (`vs_interop_value_map_get`,
+`vs_interop_value_set_contains`) and C-side creation
+(`vs_interop_value_create_map*`, `vs_interop_value_create_set*`) explicitly
+return `VS_INTEROP_STATUS_UNSUPPORTED`. Receiving from an open channel may block. Closing a channel
 wakes waiters.
 
 ## Value kinds in ABI
@@ -635,4 +639,4 @@ Object IDs preserve uint64 identity and do not extend object lifetime. Address q
 
 [User documentation](index.md) · [VeroScript](../../../../../Resources/Docs/User/en-US/index.md)
 
-Language: [en-US](index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)
+Language: [en-US](index.md) · [de-DE](../de-DE/index.md) · [es-ES](../es-ES/index.md) · [fr-FR](../fr-FR/index.md) · [it-IT](../it-IT/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [pt-BR](../pt-BR/index.md) · [ru-RU](../ru-RU/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

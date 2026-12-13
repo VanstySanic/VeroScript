@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptCompiler.h"
+#include "Compiler/VeroScriptEmissionCache.h"
 #include "VeroScriptAst.h"
 #include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptModuleVisibility.h"
@@ -287,6 +288,15 @@ namespace VeroScript
 			{
 				ReportError(Failure, CurrentEmitLocation);
 				return false;
+			}
+			if (auto* EmissionScope = FCompileEmissionScope::Current)
+			{
+				if (std::find(EmissionScope->PendingExternalDependencies.begin(),
+				        EmissionScope->PendingExternalDependencies.end(), *D) ==
+				    EmissionScope->PendingExternalDependencies.end())
+				{
+					EmissionScope->PendingExternalDependencies.push_back(*D);
+				}
 			}
 		}
 		return true;

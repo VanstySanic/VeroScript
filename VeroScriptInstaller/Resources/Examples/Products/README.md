@@ -4,7 +4,7 @@
 
 <!-- locale-navigation -->
 
-> **Developer documentation:** [English](../../Docs/Developer/en-US/index.md) · [Français](../../Docs/Developer/fr-FR/index.md) · [日本語](../../Docs/Developer/ja-JP/index.md) · [한국어](../../Docs/Developer/ko-KR/index.md) · [简体中文](../../Docs/Developer/zh-CN/index.md) · [繁體中文](../../Docs/Developer/zh-TW/index.md)
+> **Developer documentation:** [English](../../Docs/Developer/en-US/index.md) · [Deutsch](../../Docs/Developer/de-DE/index.md) · [Español](../../Docs/Developer/es-ES/index.md) · [Français](../../Docs/Developer/fr-FR/index.md) · [Italiano](../../Docs/Developer/it-IT/index.md) · [日本語](../../Docs/Developer/ja-JP/index.md) · [한국어](../../Docs/Developer/ko-KR/index.md) · [Português](../../Docs/Developer/pt-BR/index.md) · [Русский](../../Docs/Developer/ru-RU/index.md) · [简体中文](../../Docs/Developer/zh-CN/index.md) · [繁體中文](../../Docs/Developer/zh-TW/index.md)
 
 Product definitions describe identity, default installation location, components,
 selection defaults, dependencies, PATH integration and payload validation. They
