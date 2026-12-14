@@ -5,5 +5,8 @@
   "tooling.builtin_type.documentation": "Tipo integrado de VeroScript.",
   "tooling.hover.builtin": "Símbolo integrado.",
   "tooling.source_documentation.parameter": "Parámetro `{0}`:",
-  "tooling.source_documentation.returns": "Devuelve:"
+  "tooling.source_documentation.returns": "Devuelve:",
+  "tooling.hint.temporary_field_write": "asignar al campo '{0}' de un valor temporal '{1}' modifica una copia descartada; guarda el valor en una variable, modifícalo y vuelve a escribirlo si es necesario",
+  "tooling.hint.mixed_equality_relational_grouping": "mezclar '{0}' y '{1}' sin paréntesis agrupa '{2}' con mayor prioridad que '{3}'; añade paréntesis para explicitar la agrupación deseada",
+  "tooling.hint.wrapper_field_access": "'{0}' es un campo del tipo de carga '{1}', no de '{2}'; usa '.value.{0}' o '.get().{0}' para acceder a él"
 }

@@ -49,7 +49,11 @@ int number = 1;
 update(number); // seleciona int& (lvalue gravável prefere T& em vez de const T&)
 ```
 
-Múltiplas sobrecargas viáveis são comparadas em pares usando dominância de Pareto: um candidato vence se não for pior em nenhum parâmetro e for estritamente melhor em pelo menos um. Para uma correspondência exata de tipo em um lvalue mutável, `T&` vence `const T&`, e ambos vencem conversões numéricas implícitas (por exemplo, `f(int&)` vence `f(double)` quando chamado com uma variável `int` `a`; escreva `f(cast<double>(a))` para selecionar a sobrecarga por valor `double`). Por valor `f(T)` e referência `f(T&)` do mesmo tipo exato são ambíguas em `f(x)` e podem ser desambiguadas com `f(&x)`.
+Múltiplas sobrecargas viáveis são comparadas em pares usando dominância de Pareto: um candidato vence se não for pior em nenhum parâmetro e for estritamente melhor em pelo menos um:
+
+- **Parâmetro único do mesmo tipo prefere por valor**: Quando `f(T)` e `f(T&)` (ou `f(const T&)`) possuem correspondências igualmente exatas em um único parâmetro, `f(x)` seleciona `f(T)` por valor (e um temporário da mesma forma prefere `f(T)` em vez de `f(const T&)`); escreva `f(&x)` para selecionar `f(T&)`. Quando apenas `f(T&)` e `f(const T&)` são viáveis, um lvalue mutável prefere `f(T&)` e um lvalue somente leitura prefere `f(const T&)`. Ambos vencem conversões numéricas implícitas (por exemplo, `f(int&)` vence `f(double)` para uma variável `int` `a`; escreva `f(cast<double>(a))` para selecionar `f(double)`).
+- **Ambiguidade genuína multiparâmetro**: Quando parâmetros diferentes favorecem candidatos diferentes (por exemplo, `f(int, int&)` vs `f(int&, int)` chamados como `f(a, b)`), nenhum candidato domina em todos os parâmetros e a chamada é rejeitada como genuinamente ambígua; desambigue com `f(a, &b)` ou `f(&a, b)`.
+- **`&x` no ponto de chamada não se aplica a operadores**: `&x` explícito é um marcador de argumento de chamada apenas para funções, métodos e construtores, nunca para expressões de operador (`a + b`, `a[i]`).
 
 ## Sobrecargas genéricas
 
@@ -69,7 +73,7 @@ Forneça argumentos de tipo explícitos ou ajuste os parâmetros quando a infer�
 
 ## Sobrecargas de operadores
 
-Sobrecargas de operadores seguem as mesmas regras de correspondência de candidatos. Um operador membro inclui o objeto atual implícito, enquanto um operador não membro usa operandos explícitos; seus tipos de parâmetro e retorno devem satisfazer as regras de implementação do operador. Consulte [Operadores](../language-basics/operators.md) para declarações.
+Sobrecargas de operadores seguem as mesmas regras de correspondência de candidatos por dominância de Pareto (incluindo preferência por valor em operando único vs ambiguidade genuína em múltiplos operandos quando operandos favorecem candidatos diferentes), sem o marcador `&x` no ponto de chamada. Um operador membro inclui o objeto atual implícito, enquanto um operador não membro usa operandos explícitos; seus tipos de parâmetro e retorno devem satisfazer as regras de implementação do operador. Consulte [Operadores](../language-basics/operators.md) para declarações.
 
 <!-- docs-navigation -->
 

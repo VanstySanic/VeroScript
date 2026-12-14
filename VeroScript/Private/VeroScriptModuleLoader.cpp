@@ -303,6 +303,7 @@ namespace VeroScript
 			std::shared_ptr<const FExpr> Expr;
 			std::shared_ptr<const VeroScriptParser::FLookupProof> Proof;
 			std::vector<FScopedTypeUse> ScopedTypeUses;
+			std::vector<FScopedTypeUseProof> ScopedTypeProofs;
 			std::shared_ptr<std::vector<std::string>> OwnedTypeUseFileLabels;
 			std::uint32_t OriginLine = 0;
 			std::uint32_t OriginColumn = 0;
@@ -311,10 +312,25 @@ namespace VeroScript
 			std::size_t Weight = 0;
 		};
 
+		struct FGeneratedDeclarationEntry
+		{
+			std::string Key;
+			std::shared_ptr<const FProgram> Part;
+			std::shared_ptr<const VeroScriptParser::FLookupProof> Proof;
+			std::vector<FScopedTypeUse> ScopedTypeUses;
+			std::vector<FScopedTypeUseProof> ScopedTypeProofs;
+			std::shared_ptr<std::vector<std::string>> OwnedTypeUseFileLabels;
+			std::vector<std::shared_ptr<const void>> Anchors;
+			std::size_t Weight = 0;
+		};
+
 		static constexpr std::size_t MaxStageSnapshots = 4;
 		std::size_t MaxDeferredFragments = 512;
 		std::size_t MaxDeferredWeight = 8u * 1024u * 1024u;
 		std::size_t MaxDeferredSingleEntryWeight = 0;
+		std::size_t MaxGeneratedDeclarations = 512;
+		std::size_t MaxGeneratedDeclarationWeight = 8u * 1024u * 1024u;
+		std::size_t MaxGeneratedDeclarationSingleEntryWeight = 0;
 
 		std::mutex Mutex;
 		std::shared_ptr<const FArtifacts> Artifacts;
@@ -323,6 +339,9 @@ namespace VeroScript
 		std::unordered_map<std::string, std::list<FDeferredFragmentEntry>::iterator> DeferredIndex;
 		std::unordered_set<std::string> DeferredEvictedKeys;
 		std::size_t DeferredWeight = 0;
+		std::list<FGeneratedDeclarationEntry> GeneratedDeclLru;
+		std::unordered_map<std::string, std::list<FGeneratedDeclarationEntry>::iterator> GeneratedDeclIndex;
+		std::size_t GeneratedDeclWeight = 0;
 		std::size_t CurrentMemoryBytes = 0;
 		std::size_t PeakMemoryBytes = 0;
 		std::uint64_t Started = 0, Published = 0;
@@ -336,10 +355,19 @@ namespace VeroScript
 		std::atomic<std::size_t> ActiveDeferredNotWrittenTooLarge{0};
 		std::atomic<std::size_t> ActiveDeferredNotWrittenIncompleteProof{0};
 		std::atomic<std::size_t> ActiveDeferredEvictions{0};
+		std::atomic<std::size_t> ActiveScopedTypeProofHits{0};
+		std::atomic<std::size_t> ActiveScopedTypeProofFailed{0};
+		std::atomic<std::size_t> ActiveLookupIndexDeclarationBuilds{0};
+		std::atomic<std::size_t> ActiveLookupIndexNamespaceBuilds{0};
+		std::atomic<std::size_t> ActiveLookupIndexForwardBuilds{0};
+		std::atomic<std::size_t> ActiveGeneratedDeclParsed{0};
+		std::atomic<std::size_t> ActiveGeneratedDeclReused{0};
+		std::atomic<std::size_t> ActiveGeneratedDeclProofFailed{0};
+		std::atomic<std::size_t> ActiveGeneratedDeclEvictions{0};
 
 		void RecomputeMemoryLocked()
 		{
-			std::size_t Bytes = DeferredWeight;
+			std::size_t Bytes = DeferredWeight + GeneratedDeclWeight;
 			for (const auto& Snap : StageSnapshots)
 			{
 				if (Snap) Bytes += Snap->TotalWeight;
@@ -395,6 +423,9 @@ namespace VeroScript
 		Impl->MaxDeferredFragments = Options.MaxDeferredFragments ? Options.MaxDeferredFragments : 1;
 		Impl->MaxDeferredWeight = Options.MaxDeferredFragmentBytes ? Options.MaxDeferredFragmentBytes : 1024u;
 		Impl->MaxDeferredSingleEntryWeight = Options.MaxDeferredSingleEntryBytes;
+		Impl->MaxGeneratedDeclarations = Options.MaxGeneratedDeclarations ? Options.MaxGeneratedDeclarations : 1;
+		Impl->MaxGeneratedDeclarationWeight = Options.MaxGeneratedDeclarationBytes ? Options.MaxGeneratedDeclarationBytes : 1024u;
+		Impl->MaxGeneratedDeclarationSingleEntryWeight = Options.MaxGeneratedDeclarationSingleEntryBytes;
 	}
 
 	FModuleAnalysisSession::~FModuleAnalysisSession() = default;
@@ -700,40 +731,17 @@ namespace VeroScript
 		}
 
 		static bool VerifyScopedTypeUsesStillExist(
+		    const std::vector<FScopedTypeUseProof>& Proofs,
 		    const std::vector<FScopedTypeUse>& Uses,
 		    const FProgram& Program,
 		    const std::string& CurrentModulePath,
 		    const std::unordered_set<std::string>& HostNames,
-		    const ModuleVisibility::FImportIndex* ImportIndex)
+		    const ModuleVisibility::FImportIndex* ImportIndex,
+		    const FParserLookupContext* LookupContext)
 		{
 			if (Uses.empty()) return true;
-			const auto HasType = [&](const std::string& Name) -> bool
-			{
-				if (HostNames.count(Name) != 0) return true;
-				const auto CheckDecls = [&](const auto& Decls)
-				{
-					for (const auto& D : Decls)
-					{
-						if ((D.Name == Name || (!D.Scope.DisplayName.empty() && D.Scope.DisplayName == Name)) &&
-						    ModuleVisibility::CanAccessSymbol(Program, D.ModulePath, D.bExported, CurrentModulePath, ImportIndex))
-						{
-							return true;
-						}
-					}
-					return false;
-				};
-				return CheckDecls(Program.Structs) || CheckDecls(Program.Classes) ||
-				    CheckDecls(Program.Interfaces) || CheckDecls(Program.Enums) ||
-				    CheckDecls(Program.TypeAliases);
-			};
-			for (const auto& Use : Uses)
-			{
-				if (!Use.Name.empty() && !HasType(Use.Name))
-				{
-					return false;
-				}
-			}
-			return true;
+			if (Proofs.size() != Uses.size()) return false;
+			return VerifyScopedTypeUseProofs(Proofs, Program, CurrentModulePath, HostNames, ImportIndex, LookupContext);
 		}
 
 		static bool TryReuseDeferredBody(
@@ -748,6 +756,7 @@ namespace VeroScript
 			std::shared_ptr<const FBlockStmt> CachedBody;
 			std::shared_ptr<const VeroScriptParser::FLookupProof> Proof;
 			std::vector<FScopedTypeUse> CachedTypeUses;
+			std::vector<FScopedTypeUseProof> CachedTypeProofs;
 			std::shared_ptr<std::vector<std::string>> OwnedTypeUseLabels;
 			std::uint32_t OriginLine = 0;
 			std::uint32_t OriginColumn = 0;
@@ -776,6 +785,7 @@ namespace VeroScript
 				CachedBody = It->second->Body;
 				Proof = It->second->Proof;
 				CachedTypeUses = It->second->ScopedTypeUses;
+				CachedTypeProofs = It->second->ScopedTypeProofs;
 				OwnedTypeUseLabels = It->second->OwnedTypeUseFileLabels;
 				OriginLine = It->second->OriginLine;
 				OriginColumn = It->second->OriginColumn;
@@ -785,12 +795,21 @@ namespace VeroScript
 			}
 			static const std::unordered_set<std::string> EmptyVisible;
 			if (!VerifyParserLookupProof(*Proof, Request.Program, Request.Deferred->ModulePath, EmptyVisible,
-			        *Request.HostNames, true, Request.ImportIndex) ||
-			    !VerifyScopedTypeUsesStillExist(CachedTypeUses, *Request.Program, Request.Deferred->ModulePath,
-			        *Request.HostNames, Request.ImportIndex))
+			        *Request.HostNames, true, Request.ImportIndex, Request.LookupContext))
 			{
 				Cache->ActiveDeferredProofFailed.fetch_add(1, std::memory_order_relaxed);
 				return false;
+			}
+			if (!CachedTypeUses.empty())
+			{
+				if (!VerifyScopedTypeUsesStillExist(CachedTypeProofs, CachedTypeUses, *Request.Program,
+				        Request.Deferred->ModulePath, *Request.HostNames, Request.ImportIndex, Request.LookupContext))
+				{
+					Cache->ActiveScopedTypeProofFailed.fetch_add(1, std::memory_order_relaxed);
+					Cache->ActiveDeferredProofFailed.fetch_add(1, std::memory_order_relaxed);
+					return false;
+				}
+				Cache->ActiveScopedTypeProofHits.fetch_add(1, std::memory_order_relaxed);
 			}
 			try
 			{
@@ -880,6 +899,7 @@ namespace VeroScript
 			std::shared_ptr<const FExpr> CachedExpr;
 			std::shared_ptr<const VeroScriptParser::FLookupProof> Proof;
 			std::vector<FScopedTypeUse> CachedTypeUses;
+			std::vector<FScopedTypeUseProof> CachedTypeProofs;
 			std::shared_ptr<std::vector<std::string>> OwnedTypeUseLabels;
 			std::uint32_t OriginLine = 0;
 			std::uint32_t OriginColumn = 0;
@@ -908,6 +928,7 @@ namespace VeroScript
 				CachedExpr = It->second->Expr;
 				Proof = It->second->Proof;
 				CachedTypeUses = It->second->ScopedTypeUses;
+				CachedTypeProofs = It->second->ScopedTypeProofs;
 				OwnedTypeUseLabels = It->second->OwnedTypeUseFileLabels;
 				OriginLine = It->second->OriginLine;
 				OriginColumn = It->second->OriginColumn;
@@ -917,12 +938,21 @@ namespace VeroScript
 			}
 			static const std::unordered_set<std::string> EmptyVisible;
 			if (!VerifyParserLookupProof(*Proof, Request.Program, Request.Deferred->ModulePath, EmptyVisible,
-			        *Request.HostNames, true, Request.ImportIndex) ||
-			    !VerifyScopedTypeUsesStillExist(CachedTypeUses, *Request.Program, Request.Deferred->ModulePath,
-			        *Request.HostNames, Request.ImportIndex))
+			        *Request.HostNames, true, Request.ImportIndex, Request.LookupContext))
 			{
 				Cache->ActiveDeferredProofFailed.fetch_add(1, std::memory_order_relaxed);
 				return false;
+			}
+			if (!CachedTypeUses.empty())
+			{
+				if (!VerifyScopedTypeUsesStillExist(CachedTypeProofs, CachedTypeUses, *Request.Program,
+				        Request.Deferred->ModulePath, *Request.HostNames, Request.ImportIndex, Request.LookupContext))
+				{
+					Cache->ActiveScopedTypeProofFailed.fetch_add(1, std::memory_order_relaxed);
+					Cache->ActiveDeferredProofFailed.fetch_add(1, std::memory_order_relaxed);
+					return false;
+				}
+				Cache->ActiveScopedTypeProofHits.fetch_add(1, std::memory_order_relaxed);
 			}
 			try
 			{
@@ -977,15 +1007,28 @@ namespace VeroScript
 
 		static void CopyScopedTypeUsesForCache(
 		    const std::vector<FScopedTypeUse>* SourceUses,
+		    const ModuleAnalysisInternal::FDeferredFragmentRequest& Request,
 		    std::vector<FScopedTypeUse>& OutUses,
-		    std::shared_ptr<std::vector<std::string>>& OutLabels)
+		    std::shared_ptr<std::vector<std::string>>& OutLabels,
+		    std::vector<FScopedTypeUseProof>& OutProofs)
 		{
 			if (!SourceUses || SourceUses->empty()) return;
 			OutUses = *SourceUses;
 			OutLabels = std::make_shared<std::vector<std::string>>();
 			OutLabels->reserve(OutUses.size());
+			OutProofs.reserve(OutUses.size());
 			for (auto& Use : OutUses)
 			{
+				if (Request.Program && Request.HostNames && Request.Deferred)
+				{
+					OutProofs.push_back(CaptureScopedTypeUseProof(
+					    Use, Request.Deferred, *Request.Program, Request.Deferred->ModulePath,
+					    *Request.HostNames, Request.ImportIndex, Request.LookupContext));
+				}
+				else
+				{
+					OutProofs.emplace_back();
+				}
 				Use.Context.reset();
 				OutLabels->emplace_back(Use.Location.FileLabel);
 			}
@@ -1038,7 +1081,8 @@ namespace VeroScript
 			}
 			std::vector<FScopedTypeUse> StoredTypeUses;
 			std::shared_ptr<std::vector<std::string>> StoredLabels;
-			CopyScopedTypeUsesForCache(ScopedTypeUses, StoredTypeUses, StoredLabels);
+			std::vector<FScopedTypeUseProof> StoredProofs;
+			CopyScopedTypeUsesForCache(ScopedTypeUses, Request, StoredTypeUses, StoredLabels, StoredProofs);
 			const std::lock_guard Lock(Cache->Mutex);
 			if (const auto Existing = Cache->DeferredIndex.find(Key); Existing != Cache->DeferredIndex.end())
 			{
@@ -1065,6 +1109,7 @@ namespace VeroScript
 			Entry.Body = std::move(Cloned);
 			Entry.Proof = std::move(Proof);
 			Entry.ScopedTypeUses = std::move(StoredTypeUses);
+			Entry.ScopedTypeProofs = std::move(StoredProofs);
 			Entry.OwnedTypeUseFileLabels = std::move(StoredLabels);
 			Entry.OriginLine = Request.Deferred->Range.Position.Begin.Line;
 			Entry.OriginColumn = Request.Deferred->Range.Position.Begin.Column;
@@ -1120,7 +1165,8 @@ namespace VeroScript
 			}
 			std::vector<FScopedTypeUse> StoredTypeUses;
 			std::shared_ptr<std::vector<std::string>> StoredLabels;
-			CopyScopedTypeUsesForCache(ScopedTypeUses, StoredTypeUses, StoredLabels);
+			std::vector<FScopedTypeUseProof> StoredProofs;
+			CopyScopedTypeUsesForCache(ScopedTypeUses, Request, StoredTypeUses, StoredLabels, StoredProofs);
 			const std::lock_guard Lock(Cache->Mutex);
 			if (const auto Existing = Cache->DeferredIndex.find(Key); Existing != Cache->DeferredIndex.end())
 			{
@@ -1147,6 +1193,7 @@ namespace VeroScript
 			Entry.Expr = std::move(Cloned);
 			Entry.Proof = std::move(Proof);
 			Entry.ScopedTypeUses = std::move(StoredTypeUses);
+			Entry.ScopedTypeProofs = std::move(StoredProofs);
 			Entry.OwnedTypeUseFileLabels = std::move(StoredLabels);
 			Entry.OriginLine = Request.Deferred->Range.Position.Begin.Line;
 			Entry.OriginColumn = Request.Deferred->Range.Position.Begin.Column;
@@ -1175,6 +1222,200 @@ namespace VeroScript
 			}
 		}
 
+		static void RecordLookupIndexDeclarationBuild()
+		{
+			if (auto* Cache = ActiveImpl())
+			{
+				Cache->ActiveLookupIndexDeclarationBuilds.fetch_add(1, std::memory_order_relaxed);
+			}
+		}
+
+		static void RecordLookupIndexNamespaceBuild()
+		{
+			if (auto* Cache = ActiveImpl())
+			{
+				Cache->ActiveLookupIndexNamespaceBuilds.fetch_add(1, std::memory_order_relaxed);
+			}
+		}
+
+		static void RecordLookupIndexForwardBuild()
+		{
+			if (auto* Cache = ActiveImpl())
+			{
+				Cache->ActiveLookupIndexForwardBuilds.fetch_add(1, std::memory_order_relaxed);
+			}
+		}
+
+		static bool TryReuseGeneratedDeclaration(
+		    const ModuleAnalysisInternal::FGeneratedDeclarationRequest& Request,
+		    std::unique_ptr<FProgram>& OutPart,
+		    std::vector<std::shared_ptr<const void>>& OutAnchors)
+		{
+			auto* Cache = ActiveImpl();
+			if (!Cache || Request.Key.empty() || !Request.Program || !Request.HostNames) return false;
+			std::shared_ptr<const FProgram> CachedPart;
+			std::shared_ptr<const VeroScriptParser::FLookupProof> Proof;
+			std::vector<FScopedTypeUse> CachedTypeUses;
+			std::vector<FScopedTypeUseProof> CachedTypeProofs;
+			std::shared_ptr<std::vector<std::string>> OwnedTypeUseLabels;
+			std::vector<std::shared_ptr<const void>> Anchors;
+			{
+				const std::lock_guard Lock(Cache->Mutex);
+				const auto It = Cache->GeneratedDeclIndex.find(Request.Key);
+				if (It == Cache->GeneratedDeclIndex.end() || !It->second->Part || !It->second->Proof)
+				{
+					return false;
+				}
+				CachedPart = It->second->Part;
+				Proof = It->second->Proof;
+				CachedTypeUses = It->second->ScopedTypeUses;
+				CachedTypeProofs = It->second->ScopedTypeProofs;
+				OwnedTypeUseLabels = It->second->OwnedTypeUseFileLabels;
+				Anchors = It->second->Anchors;
+				Cache->GeneratedDeclLru.splice(Cache->GeneratedDeclLru.begin(), Cache->GeneratedDeclLru, It->second);
+			}
+			static const std::unordered_set<std::string> EmptyVisible;
+			if (!VerifyParserLookupProof(*Proof, Request.Program, Request.ModulePath, EmptyVisible,
+			        *Request.HostNames, true, Request.ImportIndex, Request.LookupContext))
+			{
+				Cache->ActiveGeneratedDeclProofFailed.fetch_add(1, std::memory_order_relaxed);
+				return false;
+			}
+			if (!CachedTypeUses.empty())
+			{
+				if (!VerifyScopedTypeUsesStillExist(CachedTypeProofs, CachedTypeUses, *Request.Program,
+				        Request.ModulePath, *Request.HostNames, Request.ImportIndex, Request.LookupContext))
+				{
+					Cache->ActiveScopedTypeProofFailed.fetch_add(1, std::memory_order_relaxed);
+					Cache->ActiveGeneratedDeclProofFailed.fetch_add(1, std::memory_order_relaxed);
+					return false;
+				}
+				Cache->ActiveScopedTypeProofHits.fetch_add(1, std::memory_order_relaxed);
+			}
+			try
+			{
+				auto Cloned = CloneProgram(*CachedPart);
+				if (!Cloned)
+				{
+					return false;
+				}
+				OutAnchors = std::move(Anchors);
+				if (OwnedTypeUseLabels)
+				{
+					OutAnchors.push_back(std::move(OwnedTypeUseLabels));
+				}
+				for (const auto& Anchor : Cloned->LifetimeAnchors)
+				{
+					OutAnchors.push_back(Anchor);
+				}
+				OutPart = std::move(Cloned);
+				return true;
+			}
+			catch (const std::exception&)
+			{
+				return false;
+			}
+		}
+
+		static void StoreGeneratedDeclaration(
+		    const ModuleAnalysisInternal::FGeneratedDeclarationRequest& Request,
+		    const FProgram& Part,
+		    std::shared_ptr<const VeroScriptParser::FLookupProof> Proof,
+		    std::vector<std::shared_ptr<const void>> Anchors)
+		{
+			auto* Cache = ActiveImpl();
+			if (!Cache || Request.Key.empty() || !Request.Program || !Request.HostNames) return;
+			if (!Proof || !Proof->bComplete) return;
+			std::shared_ptr<const FProgram> Cloned;
+			try
+			{
+				Cloned = CloneProgram(Part);
+				if (!Cloned) return;
+			}
+			catch (const std::exception&)
+			{
+				return;
+			}
+			const std::size_t TypeUseWeight = Part.ScopedTypeUses.size() * 128;
+			const std::size_t Weight = Request.Key.size() + Request.SourceBytes * 4 + TypeUseWeight + 512;
+			const std::size_t SingleCap =
+			    (Cache->MaxGeneratedDeclarationSingleEntryWeight > 0 &&
+			        Cache->MaxGeneratedDeclarationSingleEntryWeight < Cache->MaxGeneratedDeclarationWeight)
+			    ? Cache->MaxGeneratedDeclarationSingleEntryWeight
+			    : Cache->MaxGeneratedDeclarationWeight;
+			if (Weight > SingleCap || Weight > Cache->MaxGeneratedDeclarationWeight)
+			{
+				return;
+			}
+			std::vector<FScopedTypeUse> StoredTypeUses;
+			std::shared_ptr<std::vector<std::string>> StoredLabels;
+			std::vector<FScopedTypeUseProof> StoredProofs;
+			if (!Part.ScopedTypeUses.empty())
+			{
+				StoredTypeUses = Part.ScopedTypeUses;
+				StoredLabels = std::make_shared<std::vector<std::string>>();
+				StoredLabels->reserve(StoredTypeUses.size());
+				StoredProofs.reserve(StoredTypeUses.size());
+				for (auto& Use : StoredTypeUses)
+				{
+					StoredProofs.push_back(CaptureScopedTypeUseProof(
+					    Use, Request.OwnerContext, *Request.Program, Request.ModulePath,
+					    *Request.HostNames, Request.ImportIndex, Request.LookupContext));
+					Use.Context.reset();
+					StoredLabels->emplace_back(Use.Location.FileLabel);
+				}
+				for (std::size_t I = 0; I < StoredTypeUses.size(); ++I)
+				{
+					StoredTypeUses[I].Location.FileLabel = (*StoredLabels)[I];
+				}
+			}
+			const std::lock_guard Lock(Cache->Mutex);
+			if (const auto Existing = Cache->GeneratedDeclIndex.find(Request.Key); Existing != Cache->GeneratedDeclIndex.end())
+			{
+				Cache->GeneratedDeclWeight -= Existing->second->Weight;
+				Cache->GeneratedDeclLru.erase(Existing->second);
+				Cache->GeneratedDeclIndex.erase(Existing);
+			}
+			while (!Cache->GeneratedDeclLru.empty() &&
+			    (Cache->GeneratedDeclLru.size() >= Cache->MaxGeneratedDeclarations ||
+			        Cache->GeneratedDeclWeight + Weight > Cache->MaxGeneratedDeclarationWeight))
+			{
+				Cache->GeneratedDeclWeight -= Cache->GeneratedDeclLru.back().Weight;
+				Cache->GeneratedDeclIndex.erase(Cache->GeneratedDeclLru.back().Key);
+				Cache->GeneratedDeclLru.pop_back();
+				Cache->ActiveGeneratedDeclEvictions.fetch_add(1, std::memory_order_relaxed);
+			}
+			FModuleAnalysisSession::FImpl::FGeneratedDeclarationEntry Entry;
+			Entry.Key = Request.Key;
+			Entry.Part = std::move(Cloned);
+			Entry.Proof = std::move(Proof);
+			Entry.ScopedTypeUses = std::move(StoredTypeUses);
+			Entry.ScopedTypeProofs = std::move(StoredProofs);
+			Entry.OwnedTypeUseFileLabels = std::move(StoredLabels);
+			Entry.Anchors = std::move(Anchors);
+			Entry.Weight = Weight;
+			Cache->GeneratedDeclWeight += Weight;
+			Cache->GeneratedDeclLru.push_front(std::move(Entry));
+			Cache->GeneratedDeclIndex.emplace(Request.Key, Cache->GeneratedDeclLru.begin());
+			Cache->RecomputeMemoryLocked();
+		}
+
+		static void RecordGeneratedDeclarationParsed()
+		{
+			if (auto* Cache = ActiveImpl())
+			{
+				Cache->ActiveGeneratedDeclParsed.fetch_add(1, std::memory_order_relaxed);
+			}
+		}
+
+		static void RecordGeneratedDeclarationReused()
+		{
+			if (auto* Cache = ActiveImpl())
+			{
+				Cache->ActiveGeneratedDeclReused.fetch_add(1, std::memory_order_relaxed);
+			}
+		}
+
 		static ModuleAnalysisInternal::FDeferredFragmentStats ConsumeActiveDeferredStats()
 		{
 			ModuleAnalysisInternal::FDeferredFragmentStats Out;
@@ -1189,6 +1430,15 @@ namespace VeroScript
 				Out.NotWrittenTooLarge = Cache->ActiveDeferredNotWrittenTooLarge.exchange(0, std::memory_order_relaxed);
 				Out.NotWrittenIncompleteProof = Cache->ActiveDeferredNotWrittenIncompleteProof.exchange(0, std::memory_order_relaxed);
 				Out.Evictions = Cache->ActiveDeferredEvictions.exchange(0, std::memory_order_relaxed);
+				Out.ScopedTypeProofHits = Cache->ActiveScopedTypeProofHits.exchange(0, std::memory_order_relaxed);
+				Out.ScopedTypeProofFailed = Cache->ActiveScopedTypeProofFailed.exchange(0, std::memory_order_relaxed);
+				Out.LookupIndexDeclarationBuilds = Cache->ActiveLookupIndexDeclarationBuilds.exchange(0, std::memory_order_relaxed);
+				Out.LookupIndexNamespaceBuilds = Cache->ActiveLookupIndexNamespaceBuilds.exchange(0, std::memory_order_relaxed);
+				Out.LookupIndexForwardBuilds = Cache->ActiveLookupIndexForwardBuilds.exchange(0, std::memory_order_relaxed);
+				Out.ParsedGeneratedDeclarations = Cache->ActiveGeneratedDeclParsed.exchange(0, std::memory_order_relaxed);
+				Out.ReusedGeneratedDeclarations = Cache->ActiveGeneratedDeclReused.exchange(0, std::memory_order_relaxed);
+				Out.GeneratedDeclCacheProofFailed = Cache->ActiveGeneratedDeclProofFailed.exchange(0, std::memory_order_relaxed);
+				Out.GeneratedDeclCacheEvictions = Cache->ActiveGeneratedDeclEvictions.exchange(0, std::memory_order_relaxed);
 			}
 			return Out;
 		}
@@ -1293,6 +1543,48 @@ namespace VeroScript
 		void RecordDeferredFragmentReused()
 		{
 			FModuleAnalysisInternalAccess::RecordDeferredFragmentReused();
+		}
+
+		void RecordLookupIndexDeclarationBuild()
+		{
+			FModuleAnalysisInternalAccess::RecordLookupIndexDeclarationBuild();
+		}
+
+		void RecordLookupIndexNamespaceBuild()
+		{
+			FModuleAnalysisInternalAccess::RecordLookupIndexNamespaceBuild();
+		}
+
+		void RecordLookupIndexForwardBuild()
+		{
+			FModuleAnalysisInternalAccess::RecordLookupIndexForwardBuild();
+		}
+
+		bool TryReuseGeneratedDeclaration(
+		    const FGeneratedDeclarationRequest& Request,
+		    std::unique_ptr<FProgram>& OutPart,
+		    std::vector<std::shared_ptr<const void>>& OutAnchors)
+		{
+			return FModuleAnalysisInternalAccess::TryReuseGeneratedDeclaration(Request, OutPart, OutAnchors);
+		}
+
+		void StoreGeneratedDeclaration(
+		    const FGeneratedDeclarationRequest& Request,
+		    const FProgram& Part,
+		    std::shared_ptr<const VeroScriptParser::FLookupProof> Proof,
+		    std::vector<std::shared_ptr<const void>> Anchors)
+		{
+			FModuleAnalysisInternalAccess::StoreGeneratedDeclaration(Request, Part, std::move(Proof), std::move(Anchors));
+		}
+
+		void RecordGeneratedDeclarationParsed()
+		{
+			FModuleAnalysisInternalAccess::RecordGeneratedDeclarationParsed();
+		}
+
+		void RecordGeneratedDeclarationReused()
+		{
+			FModuleAnalysisInternalAccess::RecordGeneratedDeclarationReused();
 		}
 
 		FDeferredFragmentStats ConsumeActiveDeferredStats()

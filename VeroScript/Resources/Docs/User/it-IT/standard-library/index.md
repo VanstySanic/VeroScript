@@ -20,6 +20,7 @@ Quando si chiamano funzioni appartenenti a un modulo, utilizzare il namespace pu
 - [Memoria gestita](memory.md): identità dei riferimenti `std::memory`, buffer binari, ordine dei byte e viste condivise.
 - [Attributi e metodi chiamabili](attribute.md): valori osservabili `std::attribute<T>` e metodi chiamabili `std::bind_method<F>`.
 - [Internazionalizzazione delle applicazioni — std::i18n](i18n.md): cataloghi di locale `std::i18n`, ricerca di messaggi e formattazione.
+- [Type traits a tempo di compilazione — std::traits](traits.md): query di tipo a tempo di compilazione e trasformazioni `*_t` di `std::traits` (`traits.vs` / `core.vs`).
 - [Fondamenti della libreria standard](foundation.md): utilità runtime fondamentali, helper condivisi e convenzioni di base.
 - [variant — Contenitore dinamico di valori](variant.md): contenitori di valori a tipizzazione dinamica e ispezione del tipo a runtime.
 - [Estensioni di compilazione](compiler.md): API per estensioni in fase di compilazione (richiede un esplicito `import "compiler.vs";`; non riesportato da `core.vs`).

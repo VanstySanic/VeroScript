@@ -315,10 +315,14 @@ int main()
 			"void main() { int a = 0; int b = 1; a, b; }",
 			"comma operator is not supported",
 			"general comma operator diagnostic")
+		|| !ExpectOutput(
+			"void main() { auto first = 1, second = 2; print(first + second); }",
+			"3\n",
+			"homogeneous auto declaration groups are supported in 0.8.1")
 		|| !ExpectCompileFailureContaining(
-			"void main() { auto first = 1, second = 2; }",
-			"auto declarations cannot declare multiple variables",
-			"auto declaration groups are intentionally unsupported")
+			"void main() { auto first = 1, second = 2.0; }",
+			"inconsistent deduction for 'auto' in declaration group",
+			"heterogeneous auto declaration groups must fail")
 		|| !ExpectCompileFailureContaining(
 			"void main() { int first = 1, first = 2; }",
 			"duplicate local: first",
@@ -332,9 +336,13 @@ int main()
 			"named arguments are not supported",
 			"named argument diagnostic")
 		|| !ExpectCompileFailureContaining(
-			"auto f() { return 1; }",
-			"cannot be 'auto'",
-			"auto return diagnostic")
+			"array<auto> f() { return array<int>(); }",
+			"auto",
+			"nested auto return diagnostic")
+		|| !ExpectCompileFailureContaining(
+			"auto main() { return 0; }",
+			"explicit return type",
+			"auto main diagnostic")
 		|| !ExpectCompileFailureContaining(
 			"void main() { char c = ''; }",
 			"character literal",

@@ -69,29 +69,133 @@ class LexerTest {
 	}
 
 	@Test fun conceptAndRequiresRemainContextualInSourceAndDocumentationLexers() {
+		fun scanDoc(text: String): List<Pair<String, IElementType>> {
+			val docLexer = VeroScriptDocumentationLexer()
+			docLexer.start(text)
+			val result = mutableListOf<Pair<String, IElementType>>()
+			while (docLexer.tokenType != null) {
+				result += text.substring(docLexer.tokenStart, docLexer.tokenEnd) to docLexer.tokenType!!
+				docLexer.advance()
+			}
+			return result
+		}
+
+		// Per-position assertions for the 5 core requires cases in both source and documentation lexers.
+		val cases = listOf(
+			Triple("template<T> concept Addable = requires(T a, T b) { a + b; };",
+				VeroScriptTokens.keyword, VeroScriptTokens.keyword),
+			Triple("int readBlock<T, int N>(T input) requires (N > 0 && N <= 64)",
+				VeroScriptTokens.keyword, VeroScriptTokens.keyword),
+			Triple("int readBlock<T, int N>(T input) where T : IReader requires (N > 0 && N <= 64) { return input.read(N); }",
+				VeroScriptTokens.keyword, VeroScriptTokens.keyword),
+			Triple("int requires(int x) { return x; }",
+				VeroScriptTokens.identifier, VeroScriptDocumentationTokens.function),
+			Triple("int test(){ int x = requires(3); return x; }",
+				VeroScriptTokens.identifier, VeroScriptDocumentationTokens.function)
+		)
+		for ((line, expectedSource, expectedDoc) in cases) {
+			val srcTokens = scan(line)
+			val srcRequires = srcTokens.filter { line.substring(it.start, it.end) == "requires" }
+			assertEquals("Source requires count for: $line", 1, srcRequires.size)
+			assertEquals("Source requires type for: $line", expectedSource, srcRequires.single().type)
+			srcTokens.forEachIndexed { index, token ->
+				assertEquals("Restart at ${token.start} for: $line", srcTokens.drop(index), scan(line, token.start, token.state))
+			}
+
+			val docTokens = scanDoc(line)
+			val docRequires = docTokens.filter { it.first == "requires" }
+			assertEquals("Doc requires count for: $line", 1, docRequires.size)
+			assertEquals("Doc requires type for: $line", expectedDoc, docRequires.single().second)
+		}
+
+		// Multiline, comment, qualified concept, and restart boundary checks for requires.
+		val multiline = """
+			template<T> concept Addable =
+			    /* comment */
+			    requires(T a, T b)
+			    { a + b; };
+			int readBlock<T, int N>(T input)
+			    // trailing constraint
+			    where T : IReader /* bound */
+			    requires (N > 0 && N <= 64)
+			{
+			    int x = requires(3);
+			    return x;
+			}
+			T add(T a, T b) requires ::std::Addable<T>;
+		""".trimIndent()
+		val mlSource = scan(multiline)
+		val mlSourceRequires = mlSource.filter { multiline.substring(it.start, it.end) == "requires" }
+		assertEquals(listOf(
+			VeroScriptTokens.keyword,
+			VeroScriptTokens.keyword,
+			VeroScriptTokens.identifier,
+			VeroScriptTokens.keyword
+		), mlSourceRequires.map { it.type })
+		mlSource.forEachIndexed { index, token ->
+			assertEquals("Multiline restart at ${token.start}", mlSource.drop(index), scan(multiline, token.start, token.state))
+		}
+		val mlDocRequires = scanDoc(multiline).filter { it.first == "requires" }
+		assertEquals(listOf(
+			VeroScriptTokens.keyword,
+			VeroScriptTokens.keyword,
+			VeroScriptDocumentationTokens.function,
+			VeroScriptTokens.keyword
+		), mlDocRequires.map { it.second })
+
 		val decl = "template<T> concept Addable = requires(T a, T b) { a + b; }; T add(T a, T b) requires Addable<T>;"
 		val declTokens = scan(decl)
-		assertTrue(declTokens.any { it.type == VeroScriptTokens.keyword && decl.substring(it.start, it.end) == "concept" })
-		assertTrue(declTokens.any { it.type == VeroScriptTokens.keyword && decl.substring(it.start, it.end) == "requires" })
+		assertEquals(VeroScriptTokens.keyword, declTokens.single { decl.substring(it.start, it.end) == "concept" }.type)
+		assertEquals(listOf(VeroScriptTokens.keyword, VeroScriptTokens.keyword),
+			declTokens.filter { decl.substring(it.start, it.end) == "requires" }.map { it.type })
 		declTokens.forEachIndexed { index, token -> assertEquals(declTokens.drop(index), scan(decl, token.start, token.state)) }
 
-		val ordinary = "int concept(int x); int requires(int y); int concept = 1; int requires = 2;"
+		val ordinary = "int concept(int x); int requires(int y); int concept = 1; int requires = 2; if (cond) requires(3);"
 		val ordinaryTokens = scan(ordinary)
 		assertTrue(ordinaryTokens.filter { ordinary.substring(it.start, it.end) in setOf("concept", "requires") }
 			.all { it.type == VeroScriptTokens.identifier })
+	}
 
-		val doc = "int readBlock<T, int N>(T input) requires (N > 0); int requires(int x);"
-		val docLexer = VeroScriptDocumentationLexer()
-		docLexer.start(doc)
-		val docTokens = mutableListOf<Pair<String, IElementType>>()
-		while (docLexer.tokenType != null) {
-			docTokens += doc.substring(docLexer.tokenStart, docLexer.tokenEnd) to docLexer.tokenType!!
-			docLexer.advance()
+	@Test fun exportDefineDirectiveHighlightsBothWordsWithoutAffectingOrdinaryExport() {
+		val text = listOf(
+			"#export define VALUE 21",
+			"  #  export\tdefine DOUBLE(x) ((x) * 2)",
+			"#export \\",
+			"define CONTINUED 9",
+			"#export define MULTI \\",
+			"10",
+			"export int ordinary = 1;",
+			"#define export 42",
+			"#export defineX 1",
+			"#export\\",
+			"define NOT_SEPARATED 1"
+		).joinToString("\n")
+		val tokens = scan(text)
+		tokens.forEachIndexed { index, token ->
+			assertEquals("Restart at ${token.start}", tokens.drop(index), scan(text, token.start, token.state))
 		}
-		val requiresTokens = docTokens.filter { it.first == "requires" }
-		assertEquals(2, requiresTokens.size)
-		assertEquals(VeroScriptTokens.keyword, requiresTokens[0].second)
-		assertEquals(VeroScriptDocumentationTokens.function, requiresTokens[1].second)
+		val preprocessors = tokens.filter { it.type == VeroScriptTokens.preprocessor }.map { text.substring(it.start, it.end) }
+		assertEquals(listOf(
+			"#export define",
+			"#  export\tdefine",
+			"#export \\\ndefine",
+			"#export define",
+			"#define",
+			"#export",
+			"#export"
+		), preprocessors)
+		val identifiers = tokens.filter { it.type == VeroScriptTokens.identifier }.map { text.substring(it.start, it.end) }
+		assertTrue("VALUE must remain identifier", "VALUE" in identifiers)
+		assertTrue("DOUBLE must remain identifier", "DOUBLE" in identifiers)
+		assertTrue("CONTINUED must remain identifier", "CONTINUED" in identifiers)
+		assertTrue("defineX must remain identifier", "defineX" in identifiers)
+		assertFalse("define in #export define must not be an identifier",
+			tokens.any { it.type == VeroScriptTokens.identifier && text.substring(it.start, it.end) == "define" &&
+				it.start < text.indexOf("#export\\") })
+		val ordinaryExportOffset = text.indexOf("export int ordinary")
+		val ordinaryExport = tokens.single { it.start == ordinaryExportOffset }
+		assertEquals(VeroScriptTokens.keyword, ordinaryExport.type)
+		assertEquals("export", text.substring(ordinaryExport.start, ordinaryExport.end))
 	}
 
 	@Test fun documentationSignaturesHighlightNamesWithoutChangingSourceTokens() {

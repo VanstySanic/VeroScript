@@ -41,7 +41,7 @@ Tooling. `InsertText` содержит сгенерированную загот
 уровне всего проекта и необязательные метаданные привязок хоста. И
 `FAnalyzeOptions`, и `FWorkspaceOptions` также предоставляют
 `IncrementalCacheDirectory` (для включения локального дискового инкрементального
-кеша `VSIC v1`) и `MaxParallelCompileThreads` (`0` использует стандартную
+кеша `VSIC v3`) и `MaxParallelCompileThreads` (`0` использует стандартную
 ограниченную политику ядра, `1` принудительно включает однопоточную компиляцию).
 
 `FWorkspaceSymbolsOptions.WorkspaceRoots` задаёт корни для индексации символов в

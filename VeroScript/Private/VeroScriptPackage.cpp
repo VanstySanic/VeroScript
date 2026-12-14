@@ -8,6 +8,7 @@
 #include "VeroScriptMethodKey.h"
 
 #include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <functional>
 #include <limits>
@@ -27,6 +28,21 @@ namespace VeroScript
 		constexpr std::uint64_t kMaxTotalMetadataBytes = 128ull * 1024ull * 1024ull;
 		constexpr std::uint32_t kMaxPackageNameBytes = 255;
 		constexpr std::size_t kPackageHeaderBytes = 28;
+
+		struct FPackageWorkloadCounterState
+		{
+			std::atomic<std::uint64_t> ModuleDeepCopies{0};
+			std::atomic<std::uint64_t> ModuleDeepCopyBytes{0};
+			std::atomic<std::uint64_t> PortablePreparations{0};
+			std::atomic<std::uint64_t> PackageEncodes{0};
+			std::atomic<std::uint64_t> PackageDecodes{0};
+		};
+
+		FPackageWorkloadCounterState& PackageWorkloadCounters() noexcept
+		{
+			static FPackageWorkloadCounterState State;
+			return State;
+		}
 
 		bool ValidateCompileExtensionEntry(const FBytecodeModule& Module, const FCompileExtensionManifest& Manifest)
 		{
@@ -305,6 +321,7 @@ namespace VeroScript
 		    const bool bStripDebugInfo,
 		    std::string& OutError)
 		{
+			PackageWorkloadCounters().PortablePreparations.fetch_add(1, std::memory_order_relaxed);
 			std::vector<std::string> ModulePrefixes;
 			const auto CollectPrefix =
 			    [&](const std::string& LinkageName)
@@ -1029,215 +1046,71 @@ namespace VeroScript
 			}
 			return true;
 		}
-	}
 
-	bool BuildPackage(
-	    const FBytecodeModule& Module,
-	    const FPackageBuildOptions& Options,
-	    std::vector<std::uint8_t>& OutBytes,
-	    std::string& OutError)
-	try
-	{
-		OutBytes.clear();
-		OutError.clear();
-		if (Options.Kind != EPackageKind::Application && Options.Kind != EPackageKind::Library)
+		bool ValidateHostMetadata(
+		    const std::map<std::string, std::vector<std::uint8_t>>& HostMetadata,
+		    std::uint64_t& OutTotalMetadataBytes,
+		    std::string& OutError)
 		{
-			OutError = "invalid package kind";
-			return false;
-		}
-		if (!IsPackageNameValid(Options.PackageName))
-		{
-			OutError = "invalid package name: " + Options.PackageName;
-			return false;
-		}
-		if (Options.Kind == EPackageKind::Application && Module.MainFunctionIndex < 0)
-		{
-			OutError = "application package requires a main entry point";
-			return false;
-		}
-		if (Options.Kind == EPackageKind::Library && Module.MainFunctionIndex >= 0)
-		{
-			OutError = "library package must not define a main entry point";
-			return false;
-		}
-		if (Options.Kind == EPackageKind::Library && !Module.PackageInterfaceError.empty())
-		{
-			OutError = Module.PackageInterfaceError;
-			return false;
-		}
-		// Check source provenance before rewriting it or stripping locations.
-		if (Options.Kind == EPackageKind::Library && !ValidatePublicMacros(Module.PublicMacros, OutError))
-		{
-			return false;
-		}
-
-		if (Options.HostMetadata.size() > kMaxMetadataEntries)
-		{
-			OutError = "package metadata entry count exceeds safety limit";
-			return false;
-		}
-
-		std::uint64_t TotalMetadataBytes = 0;
-		for (const auto& Entry : Options.HostMetadata)
-		{
-			if (!IsMetadataKeyValid(Entry.first))
+			OutTotalMetadataBytes = 0;
+			if (HostMetadata.size() > kMaxMetadataEntries)
 			{
-				OutError = "invalid package metadata key: " + Entry.first;
+				OutError = "package metadata entry count exceeds safety limit";
 				return false;
 			}
-			if (Entry.second.size() > kMaxMetadataValueBytes)
+			for (const auto& Entry : HostMetadata)
 			{
-				OutError = "package metadata value exceeds safety limit: " + Entry.first;
-				return false;
-			}
-			const std::uint64_t EntryBytes =
-			    static_cast<std::uint64_t>(Entry.first.size()) + static_cast<std::uint64_t>(Entry.second.size());
-			if (TotalMetadataBytes > kMaxTotalMetadataBytes - EntryBytes)
-			{
-				OutError = "total package metadata exceeds safety limit";
-				return false;
-			}
-			TotalMetadataBytes += EntryBytes;
-		}
-
-		// Private library linkage names must live in the package namespace: two
-		// independently built libraries may otherwise collide, and the old stripped
-		// form used the same synthetic prefix in every package. An unstripped
-		// application keeps source identities so source -> deployed-module hot reload
-		// can migrate private state. Public exported names have no module delimiter
-		// and deliberately remain unchanged.
-		const FBytecodeModule* ModuleToSerialize = &Module;
-		FBytecodeModule PackagedModule;
-		if (Options.Kind == EPackageKind::Library || Options.bStripDebugInfo ||
-		    !Module.PublicMacros.empty() || (Options.Kind == EPackageKind::Application && !Module.PackageTemplateModules.empty()))
-		{
-			PackagedModule = Module;
-			if (Options.Kind == EPackageKind::Library || Options.bStripDebugInfo)
-			{
-				if (!PreparePackageModule(PackagedModule, Options.PackageName, Options.bStripDebugInfo, OutError))
+				if (!IsMetadataKeyValid(Entry.first))
 				{
+					OutError = "invalid package metadata key: " + Entry.first;
 					return false;
 				}
-			}
-
-			if (Options.Kind == EPackageKind::Application)
-			{
-				PackagedModule.PublicMacros.clear();
-				PackagedModule.PackageTemplateModules.clear();
-			}
-
-			else
-			{
-				std::unordered_map<std::string, std::string> PortableOrigins;
-				for (auto& M : PackagedModule.PublicMacros)
+				if (Entry.second.size() > kMaxMetadataValueBytes)
 				{
-					if (M.OriginModule.rfind("<vslib:", 0) != 0)
-					{
-						const auto Portable = "<vslib:" + Options.PackageName + "@" +
-						    std::to_string(Options.PackageVersion) + ":macro-" +
-						    StableModuleId(M.OriginModule) + ">";
-						const auto Existing = PortableOrigins.emplace(Portable, M.OriginModule);
-						if (!Existing.second && Existing.first->second != M.OriginModule)
-						{
-							OutError = "colliding portable public macro origins";
-							return false;
-						}
-						M.OriginModule = Portable;
-					}
-					if (Options.bStripDebugInfo)
-					{
-						M.SourceName.clear();
-						M.Line = M.Column = M.DirectiveStartLine = M.DirectiveEndLine = 0;
-					}
+					OutError = "package metadata value exceeds safety limit: " + Entry.first;
+					return false;
 				}
-			}
-			ModuleToSerialize = &PackagedModule;
-		}
-		if (Options.Kind == EPackageKind::Library)
-		{
-			// Fingerprint the complete prepared image before adding its own ownership
-			// record. Dependency records are already present and therefore participate
-			// in the identity without making the hash self-referential.
-			std::vector<std::uint8_t> IdentityBytes;
-			if (!VeroScriptBytecodeIO::SerializeBytecode(
-			        PackagedModule, 0, IdentityBytes, OutError))
-			{
-				return false;
-			}
-			const std::string OwnerId = Options.PackageName + "@" + std::to_string(Options.PackageVersion);
-			const auto ExistingComponent = std::find_if(
-			    PackagedModule.PackageComponents.begin(),
-			    PackagedModule.PackageComponents.end(),
-			    [&](const FBytecodePackageComponent& Component)
-			{
-				return Component.Id == OwnerId;
-			});
-			if (ExistingComponent != PackagedModule.PackageComponents.end())
-			{
-				OutError = "package dependency cycle or reused package identity: " + OwnerId;
-				return false;
-			}
-			PackagedModule.PackageComponents.push_back(
-			    FBytecodePackageComponent{
-			        OwnerId, FingerprintBytes(IdentityBytes)});
-			FillPackageOwners(
-			    PackagedModule.PackageTypeOwners,
-			    PackagedModule.Types.size(),
-			    OwnerId);
-			FillPackageOwners(
-			    PackagedModule.PackageInterfaceOwners,
-			    PackagedModule.Interfaces.size(),
-			    OwnerId);
-			FillPackageOwners(
-			    PackagedModule.PackageEnumOwners,
-			    PackagedModule.Enums.size(),
-			    OwnerId);
-			FillPackageOwners(
-			    PackagedModule.PackageFunctionOwners,
-			    PackagedModule.Functions.size(),
-			    OwnerId);
-			FillPackageOwners(
-			    PackagedModule.PackageGlobalOwners,
-			    PackagedModule.GlobalNames.size(),
-			    OwnerId);
-			FillPackageInitOwnership(PackagedModule, OwnerId);
-			for (auto& Template : PackagedModule.PackageTemplateModules)
-			{
-				if (Template.OwnerComponentId.empty())
+				const std::uint64_t EntryBytes =
+				    static_cast<std::uint64_t>(Entry.first.size()) + static_cast<std::uint64_t>(Entry.second.size());
+				if (OutTotalMetadataBytes > kMaxTotalMetadataBytes - EntryBytes)
 				{
-					Template.OwnerComponentId = OwnerId;
+					OutError = "total package metadata exceeds safety limit";
+					return false;
 				}
+				OutTotalMetadataBytes += EntryBytes;
 			}
-		}
-		if (!ValidatePackageMacroOrigins(
-		        *ModuleToSerialize, Options.Kind, Options.PackageName, Options.PackageVersion, OutError))
-		{
-			return false;
+			return true;
 		}
 
-		std::vector<std::uint8_t> BytecodeBytes;
-		std::vector<std::uint8_t> ExtensionBytes;
-		if (Options.CompileExtension)
+		bool EncodeCompileExtensionManifest(
+		    const FBytecodeModule& Module,
+		    const FPackageBuildOptions& Options,
+		    std::vector<std::uint8_t>& OutExtensionBytes,
+		    std::string& OutError)
 		{
+			OutExtensionBytes.clear();
+			if (!Options.CompileExtension)
+			{
+				return true;
+			}
 			if (Options.Kind != EPackageKind::Library)
 			{
 				OutError = "compilation extensions require a library package";
 				return false;
 			}
 			auto M = *Options.CompileExtension;
-			M.ModuleId = ModuleToSerialize->EntryModulePath;
+			M.ModuleId = Module.EntryModulePath;
 			if (M.ServiceFingerprint.empty())
 			{
 				M.ServiceFingerprint = GetScriptCompileServiceFingerprint();
 			}
-
 			if (M.Version != "0.1.1" || M.ServiceFingerprint != GetScriptCompileServiceFingerprint() ||
 			    M.RegistrationEntry.empty() || M.Dependencies.size() > 64)
 			{
 				OutError = "invalid compilation extension manifest";
 				return false;
 			}
-			Bytecode::WriteU32LE(ExtensionBytes, 0x45435356u);
+			Bytecode::WriteU32LE(OutExtensionBytes, 0x45435356u);
 			auto Text = [&](const std::string& S)
 			{
 				if (S.size() > 65536)
@@ -1245,8 +1118,8 @@ namespace VeroScript
 					OutError = "compilation extension manifest text too large";
 					return false;
 				}
-				Bytecode::WriteU32LE(ExtensionBytes, static_cast<std::uint32_t>(S.size()));
-				ExtensionBytes.insert(ExtensionBytes.end(), S.begin(), S.end());
+				Bytecode::WriteU32LE(OutExtensionBytes, static_cast<std::uint32_t>(S.size()));
+				OutExtensionBytes.insert(OutExtensionBytes.end(), S.begin(), S.end());
 				return true;
 			};
 			if (!Text(M.ModuleId) || !Text(M.RegistrationEntry) || !Text(M.Version) ||
@@ -1254,8 +1127,7 @@ namespace VeroScript
 			{
 				return false;
 			}
-
-			Bytecode::WriteU32LE(ExtensionBytes, static_cast<std::uint32_t>(M.Dependencies.size()));
+			Bytecode::WriteU32LE(OutExtensionBytes, static_cast<std::uint32_t>(M.Dependencies.size()));
 			std::unordered_set<std::string> Paths;
 			for (const auto& Dep : M.Dependencies)
 			{
@@ -1269,78 +1141,510 @@ namespace VeroScript
 					return false;
 				}
 			}
-			if (!ValidateCompileExtensionEntry(*ModuleToSerialize, M))
+			if (!ValidateCompileExtensionEntry(Module, M))
 			{
 				OutError = "compilation extension registration entry is missing, ambiguous or invalid";
 				return false;
 			}
+			return true;
 		}
-		if (!VeroScriptBytecodeIO::SerializeBytecode(
-		        *ModuleToSerialize, 0, BytecodeBytes, OutError))
+	}
+
+	struct FPreparedPackage
+	{
+		EPackageKind Kind = EPackageKind::Application;
+		std::string PackageName;
+		std::uint64_t PackageVersion = 0;
+		bool bStripDebugInfo = false;
+		bool bHasCompileExtension = false;
+		std::vector<std::uint8_t> ExtensionBytes;
+		std::unique_ptr<FBytecodeModule> OwningModule;
+		const FBytecodeModule* BorrowedModule = nullptr;
+		FPackagePathProjection PathProjection;
+
+		const FBytecodeModule* GetModule() const noexcept
 		{
-			return false;
+			return OwningModule ? OwningModule.get() : BorrowedModule;
 		}
-		if (BytecodeBytes.size() > VEROSCRIPT_BYTECODE_MAX_BYTES)
+	};
+
+	namespace
+	{
+		void DestroyPreparedPackage(FPreparedPackage* Ptr) noexcept
 		{
-			OutError = "package bytecode exceeds safety limit";
-			return false;
-		}
-		const std::uint64_t EncodedPackageSize =
-		    static_cast<std::uint64_t>(kPackageHeaderBytes) + static_cast<std::uint64_t>(Options.PackageName.size()) + static_cast<std::uint64_t>(Options.HostMetadata.size()) * 12u + TotalMetadataBytes + ExtensionBytes.size() + 8u + static_cast<std::uint64_t>(BytecodeBytes.size());
-		if (EncodedPackageSize > VEROSCRIPT_PACKAGE_MAX_BYTES)
-		{
-			OutError = "package exceeds safety limit";
-			return false;
+			delete Ptr;
 		}
 
-		std::vector<std::uint8_t> Buffer;
-		Buffer.reserve(static_cast<std::size_t>(EncodedPackageSize));
-		Bytecode::WriteU32LE(Buffer, VEROSCRIPT_PACKAGE_MAGIC);
-		Bytecode::WriteU16LE(Buffer, VEROSCRIPT_PACKAGE_FORMAT_MAJOR);
-		Bytecode::WriteU16LE(Buffer, VEROSCRIPT_PACKAGE_FORMAT_MINOR);
-		Bytecode::WriteU64LE(Buffer, Options.PackageVersion);
-		Bytecode::WriteU8(
-		    Buffer, static_cast<std::uint8_t>(Options.Kind));
-		// Reserved bytes must remain zero so future format changes cannot acquire
-		// multiple encodings under the current version.
-		Bytecode::WriteU8(Buffer, Options.CompileExtension ? 1 : 0);
-		Bytecode::WriteU8(Buffer, 0);
-		Bytecode::WriteU8(Buffer, 0);
-		Bytecode::WriteU32LE(
-		    Buffer, static_cast<std::uint32_t>(Options.PackageName.size()));
-		Bytecode::WriteU32LE(
-		    Buffer, static_cast<std::uint32_t>(Options.HostMetadata.size()));
-		Buffer.insert(
-		    Buffer.end(), Options.PackageName.begin(), Options.PackageName.end());
-
-		for (const auto& Entry : Options.HostMetadata)
+		bool PreparePackageInternal(
+		    const FBytecodeModule* BorrowedModule,
+		    std::unique_ptr<FBytecodeModule> OwnedModule,
+		    const FPackageBuildOptions& Options,
+		    FPreparedPackageHandle& OutPrepared,
+		    std::string& OutError)
 		{
-			const std::uint64_t EncodedSize =
-			    4u + Entry.first.size() + 8u + Entry.second.size();
-			if (!CanAppend(Buffer, EncodedSize))
+			OutError.clear();
+			const FBytecodeModule* SourceModule = OwnedModule ? OwnedModule.get() : BorrowedModule;
+			if (!SourceModule)
+			{
+				OutError = "package bytecode module is null";
+				return false;
+			}
+			if (Options.Kind != EPackageKind::Application && Options.Kind != EPackageKind::Library)
+			{
+				OutError = "invalid package kind";
+				return false;
+			}
+			if (!IsPackageNameValid(Options.PackageName))
+			{
+				OutError = "invalid package name: " + Options.PackageName;
+				return false;
+			}
+			if (Options.Kind == EPackageKind::Application && SourceModule->MainFunctionIndex < 0)
+			{
+				OutError = "application package requires a main entry point";
+				return false;
+			}
+			if (Options.Kind == EPackageKind::Library && SourceModule->MainFunctionIndex >= 0)
+			{
+				OutError = "library package must not define a main entry point";
+				return false;
+			}
+			if (Options.Kind == EPackageKind::Library && !SourceModule->PackageInterfaceError.empty())
+			{
+				OutError = SourceModule->PackageInterfaceError;
+				return false;
+			}
+			// Check source provenance before rewriting it or stripping locations.
+			if (Options.Kind == EPackageKind::Library && !ValidatePublicMacros(SourceModule->PublicMacros, OutError))
+			{
+				return false;
+			}
+
+			FPreparedPackageHandle Candidate(new FPreparedPackage(), FPreparedPackageDeleter{&DestroyPreparedPackage});
+			Candidate->Kind = Options.Kind;
+			Candidate->PackageName = Options.PackageName;
+			Candidate->PackageVersion = Options.PackageVersion;
+			Candidate->bStripDebugInfo = Options.bStripDebugInfo;
+			Candidate->bHasCompileExtension = Options.CompileExtension.has_value();
+
+			// Capture original module paths by stable slot correspondence before any in-place mutation.
+			Candidate->PathProjection.Entry.OriginalPath = SourceModule->EntryModulePath;
+			Candidate->PathProjection.Functions.resize(SourceModule->Functions.size());
+			for (std::size_t Index = 0; Index < SourceModule->Functions.size(); ++Index)
+			{
+				Candidate->PathProjection.Functions[Index].OriginalPath = SourceModule->Functions[Index].ModulePath;
+			}
+			Candidate->PathProjection.Globals.resize(SourceModule->GlobalMetadata.size());
+			for (std::size_t Index = 0; Index < SourceModule->GlobalMetadata.size(); ++Index)
+			{
+				Candidate->PathProjection.Globals[Index].OriginalPath = SourceModule->GlobalMetadata[Index].ModulePath;
+			}
+
+			const bool bNeedsMutation =
+			    Options.Kind == EPackageKind::Library ||
+			    Options.bStripDebugInfo ||
+			    !SourceModule->PublicMacros.empty() ||
+			    (Options.Kind == EPackageKind::Application && !SourceModule->PackageTemplateModules.empty());
+
+			if (OwnedModule)
+			{
+				Candidate->OwningModule = std::move(OwnedModule);
+			}
+			else if (bNeedsMutation)
+			{
+				PackageWorkloadCounters().ModuleDeepCopies.fetch_add(1, std::memory_order_relaxed);
+				PackageWorkloadCounters().ModuleDeepCopyBytes.fetch_add(
+				    EstimateBytecodeModuleBytes(*BorrowedModule), std::memory_order_relaxed);
+				Candidate->OwningModule = std::make_unique<FBytecodeModule>(*BorrowedModule);
+			}
+			else
+			{
+				Candidate->BorrowedModule = BorrowedModule;
+			}
+
+			if (bNeedsMutation)
+			{
+				FBytecodeModule& PackagedModule = *Candidate->OwningModule;
+				if (Options.Kind == EPackageKind::Library || Options.bStripDebugInfo)
+				{
+					if (!PreparePackageModule(PackagedModule, Options.PackageName, Options.bStripDebugInfo, OutError))
+					{
+						return false;
+					}
+				}
+				if (Options.Kind == EPackageKind::Application)
+				{
+					PackagedModule.PublicMacros.clear();
+					PackagedModule.PackageTemplateModules.clear();
+				}
+				else
+				{
+					std::unordered_map<std::string, std::string> PortableOrigins;
+					for (auto& M : PackagedModule.PublicMacros)
+					{
+						if (M.OriginModule.rfind("<vslib:", 0) != 0)
+						{
+							const auto Portable = "<vslib:" + Options.PackageName + "@" +
+							    std::to_string(Options.PackageVersion) + ":macro-" +
+							    StableModuleId(M.OriginModule) + ">";
+							const auto Existing = PortableOrigins.emplace(Portable, M.OriginModule);
+							if (!Existing.second && Existing.first->second != M.OriginModule)
+							{
+								OutError = "colliding portable public macro origins";
+								return false;
+							}
+							M.OriginModule = Portable;
+						}
+						if (Options.bStripDebugInfo)
+						{
+							M.SourceName.clear();
+							M.Line = M.Column = M.DirectiveStartLine = M.DirectiveEndLine = 0;
+						}
+					}
+				}
+				if (Options.Kind == EPackageKind::Library)
+				{
+					// Fingerprint the complete prepared image before adding its own ownership
+					// record. Dependency records are already present and therefore participate
+					// in the identity without making the hash self-referential.
+					std::vector<std::uint8_t> IdentityBytes;
+					if (!VeroScriptBytecodeIO::SerializeBytecode(
+					        PackagedModule, 0, IdentityBytes, OutError))
+					{
+						return false;
+					}
+					const std::string OwnerId = Options.PackageName + "@" + std::to_string(Options.PackageVersion);
+					const auto ExistingComponent = std::find_if(
+					    PackagedModule.PackageComponents.begin(),
+					    PackagedModule.PackageComponents.end(),
+					    [&](const FBytecodePackageComponent& Component)
+					{
+						return Component.Id == OwnerId;
+					});
+					if (ExistingComponent != PackagedModule.PackageComponents.end())
+					{
+						OutError = "package dependency cycle or reused package identity: " + OwnerId;
+						return false;
+					}
+					PackagedModule.PackageComponents.push_back(
+					    FBytecodePackageComponent{
+					        OwnerId, FingerprintBytes(IdentityBytes)});
+					FillPackageOwners(
+					    PackagedModule.PackageTypeOwners,
+					    PackagedModule.Types.size(),
+					    OwnerId);
+					FillPackageOwners(
+					    PackagedModule.PackageInterfaceOwners,
+					    PackagedModule.Interfaces.size(),
+					    OwnerId);
+					FillPackageOwners(
+					    PackagedModule.PackageEnumOwners,
+					    PackagedModule.Enums.size(),
+					    OwnerId);
+					FillPackageOwners(
+					    PackagedModule.PackageFunctionOwners,
+					    PackagedModule.Functions.size(),
+					    OwnerId);
+					FillPackageOwners(
+					    PackagedModule.PackageGlobalOwners,
+					    PackagedModule.GlobalNames.size(),
+					    OwnerId);
+					FillPackageInitOwnership(PackagedModule, OwnerId);
+					for (auto& Template : PackagedModule.PackageTemplateModules)
+					{
+						if (Template.OwnerComponentId.empty())
+						{
+							Template.OwnerComponentId = OwnerId;
+						}
+					}
+				}
+			}
+
+			const FBytecodeModule* FinalModule = Candidate->GetModule();
+			if (!ValidatePackageMacroOrigins(
+			        *FinalModule, Options.Kind, Options.PackageName, Options.PackageVersion, OutError))
+			{
+				return false;
+			}
+			if (!EncodeCompileExtensionManifest(*FinalModule, Options, Candidate->ExtensionBytes, OutError))
+			{
+				return false;
+			}
+
+			Candidate->PathProjection.Entry.PackagedPath = FinalModule->EntryModulePath;
+			for (std::size_t Index = 0; Index < FinalModule->Functions.size(); ++Index)
+			{
+				Candidate->PathProjection.Functions[Index].PackagedPath = FinalModule->Functions[Index].ModulePath;
+			}
+			for (std::size_t Index = 0; Index < FinalModule->GlobalMetadata.size(); ++Index)
+			{
+				Candidate->PathProjection.Globals[Index].PackagedPath = FinalModule->GlobalMetadata[Index].ModulePath;
+			}
+
+			OutPrepared = std::move(Candidate);
+			return true;
+		}
+
+		bool EncodePreparedPackageInternal(
+		    const FPreparedPackage& Prepared,
+		    const std::map<std::string, std::vector<std::uint8_t>>& HostMetadata,
+		    std::vector<std::uint8_t>& OutBytes,
+		    std::string& OutError)
+		{
+			OutError.clear();
+			const FBytecodeModule* ModuleToSerialize = Prepared.GetModule();
+			if (!ModuleToSerialize)
+			{
+				OutError = "prepared package module is null";
+				return false;
+			}
+			std::uint64_t TotalMetadataBytes = 0;
+			if (!ValidateHostMetadata(HostMetadata, TotalMetadataBytes, OutError))
+			{
+				return false;
+			}
+
+			PackageWorkloadCounters().PackageEncodes.fetch_add(1, std::memory_order_relaxed);
+			std::vector<std::uint8_t> BytecodeBytes;
+			if (!VeroScriptBytecodeIO::SerializeBytecode(
+			        *ModuleToSerialize, 0, BytecodeBytes, OutError))
+			{
+				return false;
+			}
+			if (BytecodeBytes.size() > VEROSCRIPT_BYTECODE_MAX_BYTES)
+			{
+				OutError = "package bytecode exceeds safety limit";
+				return false;
+			}
+			const std::uint64_t EncodedPackageSize =
+			    static_cast<std::uint64_t>(kPackageHeaderBytes) +
+			    static_cast<std::uint64_t>(Prepared.PackageName.size()) +
+			    static_cast<std::uint64_t>(HostMetadata.size()) * 12u +
+			    TotalMetadataBytes +
+			    static_cast<std::uint64_t>(Prepared.ExtensionBytes.size()) +
+			    8u +
+			    static_cast<std::uint64_t>(BytecodeBytes.size());
+			if (EncodedPackageSize > VEROSCRIPT_PACKAGE_MAX_BYTES)
 			{
 				OutError = "package exceeds safety limit";
 				return false;
 			}
-			Bytecode::WriteU32LE(
-			    Buffer, static_cast<std::uint32_t>(Entry.first.size()));
-			Buffer.insert(Buffer.end(), Entry.first.begin(), Entry.first.end());
-			Bytecode::WriteU64LE(
-			    Buffer, static_cast<std::uint64_t>(Entry.second.size()));
-			Buffer.insert(Buffer.end(), Entry.second.begin(), Entry.second.end());
-		}
 
-		Buffer.insert(Buffer.end(), ExtensionBytes.begin(), ExtensionBytes.end());
-		if (!CanAppend(Buffer, 8u + BytecodeBytes.size()))
+			std::vector<std::uint8_t> Buffer;
+			Buffer.reserve(static_cast<std::size_t>(EncodedPackageSize));
+			Bytecode::WriteU32LE(Buffer, VEROSCRIPT_PACKAGE_MAGIC);
+			Bytecode::WriteU16LE(Buffer, VEROSCRIPT_PACKAGE_FORMAT_MAJOR);
+			Bytecode::WriteU16LE(Buffer, VEROSCRIPT_PACKAGE_FORMAT_MINOR);
+			Bytecode::WriteU64LE(Buffer, Prepared.PackageVersion);
+			Bytecode::WriteU8(Buffer, static_cast<std::uint8_t>(Prepared.Kind));
+			// Reserved bytes must remain zero so future format changes cannot acquire
+			// multiple encodings under the current version.
+			Bytecode::WriteU8(Buffer, Prepared.bHasCompileExtension ? 1 : 0);
+			Bytecode::WriteU8(Buffer, 0);
+			Bytecode::WriteU8(Buffer, 0);
+			Bytecode::WriteU32LE(Buffer, static_cast<std::uint32_t>(Prepared.PackageName.size()));
+			Bytecode::WriteU32LE(Buffer, static_cast<std::uint32_t>(HostMetadata.size()));
+			Buffer.insert(Buffer.end(), Prepared.PackageName.begin(), Prepared.PackageName.end());
+
+			for (const auto& Entry : HostMetadata)
+			{
+				const std::uint64_t EncodedSize = 4u + Entry.first.size() + 8u + Entry.second.size();
+				if (!CanAppend(Buffer, EncodedSize))
+				{
+					OutError = "package exceeds safety limit";
+					return false;
+				}
+				Bytecode::WriteU32LE(Buffer, static_cast<std::uint32_t>(Entry.first.size()));
+				Buffer.insert(Buffer.end(), Entry.first.begin(), Entry.first.end());
+				Bytecode::WriteU64LE(Buffer, static_cast<std::uint64_t>(Entry.second.size()));
+				Buffer.insert(Buffer.end(), Entry.second.begin(), Entry.second.end());
+			}
+
+			Buffer.insert(Buffer.end(), Prepared.ExtensionBytes.begin(), Prepared.ExtensionBytes.end());
+			if (!CanAppend(Buffer, 8u + BytecodeBytes.size()))
+			{
+				OutError = "package exceeds safety limit";
+				return false;
+			}
+			Bytecode::WriteU64LE(Buffer, static_cast<std::uint64_t>(BytecodeBytes.size()));
+			Buffer.insert(Buffer.end(), BytecodeBytes.begin(), BytecodeBytes.end());
+			OutBytes = std::move(Buffer);
+			return true;
+		}
+	}
+
+	std::uint64_t EstimateBytecodeModuleBytes(const FBytecodeModule& Module) noexcept
+	{
+		std::uint64_t Bytes = sizeof(FBytecodeModule);
+		Bytes += Module.EntryModulePath.size();
+		Bytes += Module.PackageInterfaceSource.size();
+		Bytes += Module.PackageInterfaceError.size();
+		for (const auto& Text : Module.StringPool)
 		{
-			OutError = "package exceeds safety limit";
+			Bytes += sizeof(std::string) + Text.size();
+		}
+		for (const auto& Text : Module.WStringPool)
+		{
+			Bytes += sizeof(std::u16string) + Text.size() * sizeof(char16_t);
+		}
+		Bytes += static_cast<std::uint64_t>(Module.Constants.size()) * sizeof(FBytecodeConstant);
+		Bytes += static_cast<std::uint64_t>(Module.Types.size()) * sizeof(FBytecodeTypeDesc);
+		Bytes += static_cast<std::uint64_t>(Module.Interfaces.size()) * sizeof(FBytecodeInterfaceDesc);
+		Bytes += static_cast<std::uint64_t>(Module.Enums.size()) * sizeof(FBytecodeEnumDesc);
+		for (const auto& Function : Module.Functions)
+		{
+			Bytes += sizeof(FBytecodeFunction) + Function.Name.size() + Function.ModulePath.size() +
+			    Function.ClosureTypeName.size() + Function.Code.size() +
+			    static_cast<std::uint64_t>(Function.DebugLines.size()) * sizeof(FDebugLine);
+		}
+		for (const auto& Name : Module.GlobalNames)
+		{
+			Bytes += sizeof(std::string) + Name.size();
+		}
+		for (const auto& TypeName : Module.GlobalTypeNames)
+		{
+			Bytes += sizeof(std::string) + TypeName.size();
+		}
+		for (const auto& Meta : Module.GlobalMetadata)
+		{
+			Bytes += sizeof(FBytecodeGlobalMeta) + Meta.ModulePath.size();
+		}
+		Bytes += Module.InitCode.size();
+		Bytes += static_cast<std::uint64_t>(Module.InitDebugLines.size()) * sizeof(FDebugLine);
+		for (const auto& File : Module.DebugFiles)
+		{
+			Bytes += sizeof(std::string) + File.size();
+		}
+		for (const auto& Template : Module.PackageTemplateModules)
+		{
+			Bytes += sizeof(FBytecodePackageTemplateModule) + Template.ModulePath.size() +
+			    Template.FacadePath.size() + Template.Source.size();
+		}
+		for (const auto& Macro : Module.PublicMacros)
+		{
+			Bytes += sizeof(FPublicMacro) + Macro.Name.size() + Macro.OriginModule.size() + Macro.SourceName.size();
+		}
+		return Bytes;
+	}
+
+	FPackageWorkloadCounters GetPackageWorkloadCounters() noexcept
+	{
+		const auto& State = PackageWorkloadCounters();
+		FPackageWorkloadCounters Snapshot;
+		Snapshot.ModuleDeepCopies = State.ModuleDeepCopies.load(std::memory_order_relaxed);
+		Snapshot.ModuleDeepCopyBytes = State.ModuleDeepCopyBytes.load(std::memory_order_relaxed);
+		Snapshot.PortablePreparations = State.PortablePreparations.load(std::memory_order_relaxed);
+		Snapshot.PackageEncodes = State.PackageEncodes.load(std::memory_order_relaxed);
+		Snapshot.PackageDecodes = State.PackageDecodes.load(std::memory_order_relaxed);
+		return Snapshot;
+	}
+
+	void ResetPackageWorkloadCounters() noexcept
+	{
+		auto& State = PackageWorkloadCounters();
+		State.ModuleDeepCopies.store(0, std::memory_order_relaxed);
+		State.ModuleDeepCopyBytes.store(0, std::memory_order_relaxed);
+		State.PortablePreparations.store(0, std::memory_order_relaxed);
+		State.PackageEncodes.store(0, std::memory_order_relaxed);
+		State.PackageDecodes.store(0, std::memory_order_relaxed);
+	}
+
+	bool PreparePackageForEncoding(
+	    const FBytecodeModule& Module,
+	    const FPackageBuildOptions& Options,
+	    FPreparedPackageHandle& OutPrepared,
+	    std::string& OutError)
+	try
+	{
+		return PreparePackageInternal(&Module, nullptr, Options, OutPrepared, OutError);
+	}
+	catch (const std::bad_alloc&)
+	{
+		OutError.clear();
+		OutError = "out of memory";
+		return false;
+	}
+	catch (const std::length_error&)
+	{
+		OutError.clear();
+		OutError = "size overflow";
+		return false;
+	}
+
+	bool PrepareOwnedPackageForEncoding(
+	    std::unique_ptr<FBytecodeModule> Module,
+	    const FPackageBuildOptions& Options,
+	    FPreparedPackageHandle& OutPrepared,
+	    std::string& OutError)
+	try
+	{
+		return PreparePackageInternal(nullptr, std::move(Module), Options, OutPrepared, OutError);
+	}
+	catch (const std::bad_alloc&)
+	{
+		OutError.clear();
+		OutError = "out of memory";
+		return false;
+	}
+	catch (const std::length_error&)
+	{
+		OutError.clear();
+		OutError = "size overflow";
+		return false;
+	}
+
+	bool EncodePreparedPackage(
+	    const FPreparedPackage& Prepared,
+	    const std::map<std::string, std::vector<std::uint8_t>>& HostMetadata,
+	    std::vector<std::uint8_t>& OutBytes,
+	    std::string& OutError)
+	try
+	{
+		return EncodePreparedPackageInternal(Prepared, HostMetadata, OutBytes, OutError);
+	}
+	catch (const std::bad_alloc&)
+	{
+		OutError.clear();
+		OutError = "out of memory";
+		return false;
+	}
+	catch (const std::length_error&)
+	{
+		OutError.clear();
+		OutError = "size overflow";
+		return false;
+	}
+
+	const FBytecodeModule* GetPreparedPackageModule(const FPreparedPackage& Prepared) noexcept
+	{
+		return Prepared.GetModule();
+	}
+
+	const FPackagePathProjection* GetPreparedPackagePathProjection(const FPreparedPackage& Prepared) noexcept
+	{
+		return &Prepared.PathProjection;
+	}
+
+	bool BuildPackage(
+	    const FBytecodeModule& Module,
+	    const FPackageBuildOptions& Options,
+	    std::vector<std::uint8_t>& OutBytes,
+	    std::string& OutError)
+	try
+	{
+		OutBytes.clear();
+		OutError.clear();
+		std::uint64_t TotalMetadataBytes = 0;
+		if (!ValidateHostMetadata(Options.HostMetadata, TotalMetadataBytes, OutError))
+		{
 			return false;
 		}
-		Bytecode::WriteU64LE(
-		    Buffer, static_cast<std::uint64_t>(BytecodeBytes.size()));
-		Buffer.insert(Buffer.end(), BytecodeBytes.begin(), BytecodeBytes.end());
-		OutBytes = std::move(Buffer);
-		return true;
+		FPreparedPackageHandle Prepared;
+		if (!PreparePackageInternal(&Module, nullptr, Options, Prepared, OutError))
+		{
+			return false;
+		}
+		return EncodePreparedPackageInternal(*Prepared, Options.HostMetadata, OutBytes, OutError);
 	}
 	catch (const std::bad_alloc&)
 	{
@@ -1363,6 +1667,7 @@ namespace VeroScript
 	    std::string& OutError)
 	try
 	{
+		PackageWorkloadCounters().PackageDecodes.fetch_add(1, std::memory_order_relaxed);
 		OutError.clear();
 		if (Bytes.Size != 0 && Bytes.Data == nullptr)
 		{

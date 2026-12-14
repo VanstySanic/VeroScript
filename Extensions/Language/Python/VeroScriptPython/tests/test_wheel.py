@@ -333,10 +333,15 @@ class VeroScriptWheelTests(unittest.TestCase):
 		self.assertTrue((package / "_veroscript.pyi").is_file())
 		self.assertTrue((package / "localization" / "en-US").is_dir())
 		self.assertTrue((package / "stdlib" / "core.vs").is_file())
+		self.assertTrue((package / "stdlib" / "compiler.vs").is_file())
 		self.assertTrue((package / "stdlib" / "memory.vs").is_file())
 		self.assertTrue((package / "stdlib" / "bigint.vs").is_file())
 		self.assertTrue((package / "stdlib" / "rational.vs").is_file())
-		for language in ("en-US", "fr-FR", "ja-JP", "ko-KR", "zh-CN", "zh-TW"):
+		self.assertTrue((package / "stdlib" / "traits.vs").is_file())
+		for language in (
+			"en-US", "de-DE", "es-ES", "fr-FR", "it-IT",
+			"ja-JP", "ko-KR", "pt-BR", "ru-RU", "zh-CN", "zh-TW",
+		):
 			self.assertTrue((package / "localization" / language / "memory.json").is_file())
 		self.assertTrue(any(package.glob("VeroScriptInterop.dll"))
 						or any(package.glob("libVeroScriptInterop.*")))

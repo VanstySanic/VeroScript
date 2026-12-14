@@ -142,6 +142,10 @@ namespace VeroScript
 		}
 
 		if (D.Operations & ~Allowed) return Fail("compile operations do not match processor phases");
+		if (D.Capabilities.CapabilityVersion == 0 || (D.Capabilities.BodyReadPhases & ~31u))
+		{
+			return Fail("invalid compile processor capability descriptor");
+		}
 		if (Processors.size() >= 4096) return Fail("compile processor registry limit exceeded");
 		Processors.push_back(std::move(D));
 		return true;
@@ -177,6 +181,12 @@ namespace VeroScript
 			Add(std::to_string(D.Order));
 			Add(D.Cacheable ? "1" : "0");
 			Add(D.ReadDependenciesAsSource ? "1" : "0");
+			Add(std::to_string(D.Capabilities.CapabilityVersion));
+			Add(D.Capabilities.bRequiresSyntaxNodes ? "1" : "0");
+			Add(D.Capabilities.bBodyPhaseCanAffectDeclarations ? "1" : "0");
+			Add(std::to_string(D.Capabilities.BodyReadPhases));
+			Add(D.Capabilities.bReadsComments ? "1" : "0");
+			Add(D.Capabilities.bPositionSensitive ? "1" : "0");
 			Add(std::to_string(D.Subscriptions.size()));
 			for (const auto& S : D.Subscriptions)
 			{
@@ -195,6 +205,56 @@ namespace VeroScript
 		for (const auto& D : Processors)
 		{
 			if (D.Phases & CompilePhaseMask(P)) return true;
+		}
+		return false;
+	}
+	bool FCompileProcessorRegistry::RequiresSyntaxNodes() const
+	{
+		for (const auto& D : Processors)
+		{
+			if (D.Capabilities.bRequiresSyntaxNodes) return true;
+			if (D.Operations & CompileOperationMask(ECompileOperation::SetMetadata)) return true;
+			for (const auto& S : D.Subscriptions)
+			{
+				if (S.Event == ECompileProcessingEvent::Syntax) return true;
+			}
+		}
+		return false;
+	}
+	bool FCompileProcessorRegistry::ReadsBodyInPhase(ECompileProcessingPhase P) const
+	{
+		const auto Mask = CompilePhaseMask(P);
+		for (const auto& D : Processors)
+		{
+			if ((D.Phases & Mask) && (D.Capabilities.BodyReadPhases & Mask))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+	bool FCompileProcessorRegistry::BodyPhaseCanAffectDeclarations() const
+	{
+		const auto Mask = CompilePhaseMask(ECompileProcessingPhase::Bodies);
+		for (const auto& D : Processors)
+		{
+			if ((D.Phases & Mask) && D.Capabilities.bBodyPhaseCanAffectDeclarations)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+	bool FCompileProcessorRegistry::ReadsComments() const
+	{
+		for (const auto& D : Processors)
+		{
+			if (D.Capabilities.bReadsComments) return true;
+			if (D.Operations & CompileOperationMask(ECompileOperation::SetMetadata)) return true;
+			for (const auto& S : D.Subscriptions)
+			{
+				if (S.Event == ECompileProcessingEvent::Comment) return true;
+			}
 		}
 		return false;
 	}

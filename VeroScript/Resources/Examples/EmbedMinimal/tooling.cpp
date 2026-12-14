@@ -18,8 +18,8 @@ int main()
 	// path.
 	VeroScript::FCompileOptions Options;
 	Options.ScriptCompileExtensions.VmBackendFactory = VeroScript::BytecodeVm::CreateFactory(VeroScript::GetVmHostServices());
-	Options.SourceOverlays = {{"sdk-macros/library.vs", "#define PRIVATE 1\n#define_export VALUE "
-														"21\n#define_export DOUBLE(x) ((x) * 2)\n"},
+	Options.SourceOverlays = {{"sdk-macros/library.vs", "#define PRIVATE 1\n#export define VALUE "
+														"21\n#export define DOUBLE(x) ((x) * 2)\n"},
 							  {"sdk-macros/facade.vs", "export import \"library.vs\";\n"}};
 	auto Result = VeroScript::VeroScriptCompile::CompileSource(
 		"import \"facade.vs\";\n#ifdef PRIVATE\n#error private macro "

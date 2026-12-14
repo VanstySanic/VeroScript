@@ -39,22 +39,50 @@ public:
 };
 ```
 
-A non-static field without a declaration initializer can instead be initialized in the constructor initializer list:
+A non-static field (with or without a declaration default initializer) can be initialized or overridden in the constructor initializer list:
 
 ```VeroScript
-class Settings
+struct Settings
 {
-public:
-	const int version;
+	const int version = 1;
+
+	Settings()
+	{
+	}
 
 	Settings(int initial_version)
 		: version(initial_version)
 	{
 	}
 };
+
+int main()
+{
+	Settings a = Settings();
+	Settings b = Settings(7);
+	assert(a.version == 1 && b.version == 7);
+	return 0;
+}
 ```
 
-The list can name only direct instance fields. Direct base entries in the constructor initializer list run first; field entries in that list then run in field declaration order, before the constructor body. A field with a declaration initializer cannot also appear in the constructor initializer list, and a field cannot appear there twice. Assignment in the constructor body remains ordinary assignment and therefore cannot modify a `const` field. Declaration initializers and fields omitted from the list continue to follow the existing default-construction rules.
+The list can name only direct instance fields. Direct base entries in the constructor initializer list run first; field entries in that list then run in field declaration order, before the constructor body. When a constructor initializer list explicitly initializes a field that also has a declaration default (using `x(expr)`, `x{expr}`, `x()`, or `x{}`), the declaration default is skipped (evaluated 0 times); omitted fields still use their declaration defaults. A field cannot appear in the same initializer list twice. Assignment in the constructor body remains ordinary assignment and therefore cannot modify a `const` field.
+
+## Two-level `const` and wrapper permissions
+
+For value types (scalars and structs), prefix `const T` and postfix `T const` are equivalent. For class handles (`class C`) and shared wrappers (`shared<T>` / `handle<T>`), outer `const` and inner `const` control distinct permissions:
+
+| Declaration | Can rebind slot/wrapper? | Can mutate target object/payload? | Notes |
+| --- | --- | --- | --- |
+| `C` | Yes | Yes | Mutable handle slot and mutable object. |
+| `const C` | Yes | No | Handle slot can be rebound; target object is read-only. |
+| `C const` | No | Yes | Handle slot is fixed; target object remains mutable. |
+| `const C const` | No | No | Both handle slot and target object are read-only. |
+| `const shared<int>` | No | No | Wrapper slot is read-only; the integer payload cannot be mutated through this path. |
+| `const shared<C>` (or `const handle<C>`) | No | Yes | Wrapper slot cannot be rebound to another payload, while the mutable `C` object inside remains writable. |
+| `shared<const C>` (or `handle<const C>`) | Yes | No | Wrapper slot can be rebound, while the referenced `C` object is read-only. |
+| `const shared<const C>` | No | No | Both wrapper slot and referenced `C` object are read-only. |
+
+Wrapper types do not implicitly forward field access; access fields via `.value.field` or `.get().field` (methods forward as documented).
 
 ## `const` member functions
 

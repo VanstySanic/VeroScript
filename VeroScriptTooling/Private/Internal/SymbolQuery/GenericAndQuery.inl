@@ -15,7 +15,8 @@
 					continue;
 				}
 
-				if (Hit.Kind == EDocumentSymbolKind::Macro || Hit.Detail.rfind("#define", 0) == 0)
+				if (Hit.Kind == EDocumentSymbolKind::Macro || Hit.Detail.rfind("#define", 0) == 0 ||
+				    Hit.Detail.rfind("#export define ", 0) == 0)
 				{
 					// Type-expanding macros also carry physical definition sites.
 					Hit.bPhysicalLocation = true;
@@ -1193,6 +1194,98 @@
 			if (FindFieldDeclarationOrInitializer(Program.Structs) || FindFieldDeclarationOrInitializer(Program.Classes) || FindFieldDeclarationOrInitializer(Program.Interfaces))
 			{
 				return Finalize(Result);
+			}
+
+			// I17: Resolve designated initializer field `.field` inside `StructName{.field = ...}`
+			// for hover, go-to-definition, references, and rename.
+			{
+				FQueryLexer Lexer(Source, FileLabel);
+				const std::vector<FToken>& Tokens = Lexer.Tokenize();
+				std::size_t HitIdx = std::string::npos;
+				for (std::size_t I = 0; I < Tokens.size(); ++I)
+				{
+					const auto& T = Tokens[I];
+					if (T.Kind == ETokenKind::Identifier &&
+					    T.Location.Line == Result.TokenLine &&
+					    T.Location.Column == Result.TokenColumn)
+					{
+						HitIdx = I;
+						break;
+					}
+				}
+				if (HitIdx != std::string::npos && HitIdx >= 2 &&
+				    Tokens[HitIdx - 1].Kind == ETokenKind::Symbol && Tokens[HitIdx - 1].Lexeme == "." &&
+				    (Tokens[HitIdx - 2].Lexeme == "{" || Tokens[HitIdx - 2].Lexeme == ","))
+				{
+					int BraceDepth = 0;
+					std::size_t OpenBraceIdx = std::string::npos;
+					for (std::size_t I = HitIdx - 1; I-- > 0;)
+					{
+						if (Tokens[I].Lexeme == "}") ++BraceDepth;
+						else if (Tokens[I].Lexeme == "{")
+						{
+							if (BraceDepth == 0)
+							{
+								OpenBraceIdx = I;
+								break;
+							}
+							--BraceDepth;
+						}
+					}
+					if (OpenBraceIdx != std::string::npos && OpenBraceIdx > 0)
+					{
+						std::size_t TypeIdx = OpenBraceIdx - 1;
+						if (Tokens[TypeIdx].Lexeme == "=" && TypeIdx > 0) --TypeIdx;
+						if (Tokens[TypeIdx].Kind == ETokenKind::Identifier && TypeIdx > 0 &&
+						    (Tokens[TypeIdx - 1].Kind == ETokenKind::Identifier ||
+						     Tokens[TypeIdx - 1].Lexeme == ">" || Tokens[TypeIdx - 1].Lexeme == ">>"))
+						{
+							--TypeIdx;
+						}
+						if (Tokens[TypeIdx].Lexeme == ">" || Tokens[TypeIdx].Lexeme == ">>")
+						{
+							int AngleDepth = Tokens[TypeIdx].Lexeme == ">>" ? 2 : 1;
+							while (TypeIdx > 0 && AngleDepth > 0)
+							{
+								--TypeIdx;
+								if (Tokens[TypeIdx].Lexeme == ">" || Tokens[TypeIdx].Lexeme == ">>")
+									AngleDepth += (Tokens[TypeIdx].Lexeme == ">>" ? 2 : 1);
+								else if (Tokens[TypeIdx].Lexeme == "<") --AngleDepth;
+							}
+							if (TypeIdx > 0) --TypeIdx;
+						}
+						if (Tokens[TypeIdx].Kind == ETokenKind::Identifier)
+						{
+							const std::string TargetStructName(Tokens[TypeIdx].Lexeme);
+							for (const auto& S : Program.Structs)
+							{
+								const std::size_t Sep = S.Name.find_last_of(".:");
+								const std::string Leaf = Sep == std::string::npos ? S.Name : S.Name.substr(Sep + 1);
+								if (S.Name == TargetStructName || Leaf == TargetStructName)
+								{
+									for (const auto& F : S.Fields)
+									{
+										if (!F.bIsStatic && F.Name == Result.TokenText)
+										{
+											FSymbolQueryHit FieldHit;
+											FieldHit.Kind = EDocumentSymbolKind::Field;
+											FieldHit.Name = F.Name;
+											FieldHit.Detail = F.TypeName + " " + F.Name;
+											FieldHit.ContainerName = S.Name;
+											FieldHit.FileLabel.assign(F.Location.FileLabel.data(), F.Location.FileLabel.size());
+											FieldHit.DefLine = F.Location.Line;
+											FieldHit.DefColumn = F.Location.Column;
+											FieldHit.bExported = S.bExported;
+											Result.Definitions.push_back(std::move(FieldHit));
+											return Finalize(Result);
+										}
+									}
+									break;
+								}
+							}
+						}
+					}
+				}
 			}
 
 			// Prefer receiver.member over a same-named local / global hit.

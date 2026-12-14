@@ -25,8 +25,8 @@ int main()
 
 You may write `&expression` at a call site to state explicitly that the argument must bind to a reference parameter:
 
-- `&x` rejects by-value parameters and temporaries without backing storage.
-- When both a by-value overload `f(T)` and a reference overload `f(T&)` exist, `f(&x)` selects the reference overload unambiguously.
+- `&x` rejects by-value parameters and temporaries without backing storage (and applies only to call arguments, not operator expressions).
+- When both a by-value overload `f(T)` and a reference overload `f(T&)` exist for the same exact type, `f(x)` prefers by-value `f(T)` (without modifying `x`), while `f(&x)` selects the reference overload `f(T&)` unambiguously.
 - `f(x)` and `f(&x)` bind to the same underlying slot and select the same template instantiation when they resolve to the same declaration.
 
 Because ordinary calls such as `increment(value)` bind `int&` automatically, callers should be aware that a function taking `T&` can write back to the caller's variable. When an overload set has both `f(int&)` and `f(double)`, passing an `int` variable `f(a)` prefers the exact `int&` match over a numeric conversion to `double`; write `f(cast<double>(a))` to force the by-value overload without modifying `a`.
@@ -200,7 +200,24 @@ int main()
 
 ## Overload ranking with references
 
-When multiple overloads are viable, the compiler compares arguments pairwise using Pareto dominance: a candidate wins if it is no worse on every parameter and strictly better on at least one parameter. For an exact type match on a mutable lvalue, `T&` beats `const T&`, and both beat implicit numeric conversions. By-value `f(T)` and reference `f(T&)` with the same exact type are ambiguous on `f(x)` and can be disambiguated with `f(&x)` (selects `T&`) or an explicit value conversion/temporary.
+When multiple overloads are viable, the compiler compares arguments pairwise using Pareto dominance: a candidate wins if it is no worse on every parameter and strictly better on at least one parameter.
+
+- **Same-type single parameter**: When `f(T)` and `f(T&)` (or `f(const T&)`) have equally exact type matches on a single argument `x`, `f(x)` prefers by-value `f(T)` (and a temporary likewise prefers `f(T)` over `f(const T&)`); pass `f(&x)` to select `f(T&)` and write back to `x`. When only `f(T&)` and `f(const T&)` exist, a mutable lvalue prefers `f(T&)` and a read-only lvalue prefers `f(const T&)`. An exact `T&` match still beats an implicit numeric conversion (for example `f(int&)` beats `f(double)` for an `int` variable).
+- **Multi-parameter true ambiguity**: When different parameters favor different candidates (for example `f(int, int&)` vs `f(int&, int)` called as `f(a, b)`), neither candidate dominates and the call is genuinely ambiguous. Use `f(a, &b)` or `f(&a, b)` to select the intended overload.
+- **Operator expressions**: Explicit `&x` is a call-argument marker only and is never used in operator expressions (`a + b`, `a[i]`).
+
+```VeroScript
+int pick(int value) { return 1; }
+int pick(int& value) { value = 8; return 2; }
+
+int main()
+{
+	int x = 3;
+	assert(pick(x) == 1 && x == 3);
+	assert(pick(&x) == 2 && x == 8);
+	return 0;
+}
+```
 
 ## Restrictions and lifetime
 

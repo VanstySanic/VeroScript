@@ -609,22 +609,18 @@
 	}
 
 	{
-		std::ostringstream Output;
-		std::ostringstream Errors;
-		const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
-			"struct DuplicateSource {\n"
-			"    const int value = 1;\n"
-			"    DuplicateSource() : value(2) {}\n"
-			"}\n"
-			"void main() {}\n",
-			"<const-field-declaration-and-constructor-init>",
-			Output,
-			Errors,
-			VeroScript::ERunMode::Script);
-		if (!Expect(!Result.bSuccess, "field declaration and constructor initializer should conflict")
-			|| !Expect(
-				Errors.str().find("already has a declaration initializer") != std::string::npos,
-				"field initializer conflict should identify the declaration initializer"))
+		if (!ExpectOutput(
+				"struct DuplicateSource {\n"
+				"    const int value = 1;\n"
+				"    DuplicateSource() : value(2) {}\n"
+				"}\n"
+				"void main() {\n"
+				"    DuplicateSource s{};\n"
+				"    print(s.value);\n"
+				"}\n",
+				VeroScript::ERunMode::Script,
+				"2\n",
+				"const field constructor initializer overrides declaration default"))
 		{
 			return EXIT_FAILURE;
 		}

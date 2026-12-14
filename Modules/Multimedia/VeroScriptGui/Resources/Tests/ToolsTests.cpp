@@ -59,7 +59,15 @@ namespace
 		Package.bStripDebugInfo = true;
 		std::vector<std::uint8_t> Bytes;
 		std::string Error;
+		ResetGuiArtifactWorkloadCounters();
+		ResetPackageWorkloadCounters();
 		Require(BakeGuiApplication(Compilation, Package, Bytes, Error), Error);
+		const auto BorrowedStats = GetGuiArtifactWorkloadCounters();
+		const auto BorrowedCoreStats = GetPackageWorkloadCounters();
+		Require(BorrowedStats.ModuleDeepCopies <= 1 && BorrowedStats.IntermediatePackageEncodes == 0 &&
+		        BorrowedStats.IntermediatePackageDecodes == 0 && BorrowedStats.FinalPackageEncodes == 1 &&
+		        BorrowedCoreStats.PackageEncodes == 1 && BorrowedCoreStats.PackageDecodes == 0,
+		    "long-resource borrowed GUI bake did not use single-pass preparation");
 		FPackageData Baked;
 		Require(ReadPackage({Bytes.data(), Bytes.size()}, Baked, Error), Error);
 		const auto& Pool = Baked.Module->StringPool;
@@ -68,11 +76,219 @@ namespace
 		    "GUI resource markers must retain artifact-relative paths");
 		FGuiAssetOptions Assets;
 		Assets.Resources.push_back("D:/" + std::string(245, 'x') + "/outside.png");
+		const auto SavedBytes = Bytes;
 		Require(!BakeGuiApplication(Compilation, Package, Assets, Bytes, Error) &&
-		        Error == "gui.artifact.failure: gui.artifact.nonportable_resource_base",
-		    "GUI artifact accepted a resource on a different Windows volume");
+		        Error == "gui.artifact.failure: gui.artifact.nonportable_resource_base" &&
+		        Bytes == SavedBytes,
+		    "GUI artifact accepted a resource on a different Windows volume or clobbered previous valid output");
 	}
 #endif
+
+	void CheckGuiArtifactSinglePassAndWorkload(const std::filesystem::path& Directory,
+	    const std::function<int(std::size_t, std::vector<std::string>)>& RunCommand)
+	{
+		std::cout << "GUI tools J19/J20 single-pass artifact & workload checks\n"
+		          << std::flush;
+		const auto ProjectDir = Directory / "gui01_j19_j20";
+		const auto SubDir = ProjectDir / "sub";
+		std::filesystem::create_directories(SubDir);
+		const auto MainFile = ProjectDir / "app.vs";
+		const auto NestedPage = SubDir / "panel.vswml";
+		const auto AssetFile = SubDir / "icon.bin";
+		{
+			std::ofstream File(AssetFile, std::ios::binary);
+			const char Data[] = {'G', 'U', 'I', '0', '1'};
+			File.write(Data, sizeof(Data));
+		}
+		{
+			std::ofstream File(NestedPage);
+			File << "<Widget><script>public: double GapVal=4;</script><Widget bind:gap=\"{ GapVal }\"/></Widget>";
+		}
+		{
+			std::ofstream File(MainFile);
+			File << "import \"sub/panel.vswml\";\n"
+			        "int gGlobalCount = 3;\n"
+			        "int gGui01Synth = 7;\n"
+			        "int gui01SynthHelper() { return gGui01Synth; }\n"
+			        "void main(){\n"
+			        "  VS::Gui::Widget w = VS::Gui::LoadFactory<VS::Gui::Widget>(\"sub/panel.vswml\").Create();\n"
+			        "  assert(w.GetChild(0).GetGap() == 4 && gGlobalCount == 3 && gui01SynthHelper() == 7);\n"
+			        "}\n";
+		}
+
+		FCompileOptions CompileOpts;
+		VeroScript::Test::Configure(CompileOpts);
+		CompileOpts.StdlibSearchPaths.push_back(VEROSCRIPT_GUI_STDLIB);
+
+		const auto PrepareFixture = [&](std::size_t& OutSynthFnIdx, std::size_t& OutSynthGlobalIdx) -> FCompileResult
+		{
+			auto Compiled = CompileGuiFile(PathUtil::ToUtf8(MainFile), CompileOpts);
+			Require(Compiled.bSuccess && Compiled.Module, "J19 fixture compile failed: " + Compiled.Error.Message);
+			// Assign a synthetic <vslib:...> module path to a real compiled function and global,
+			// and attach a public macro + template facade entry to verify single-pass projection,
+			// synthetic path preservation, and application stripping.
+			OutSynthFnIdx = Compiled.Module->Functions.size();
+			for (std::size_t I = 0; I < Compiled.Module->Functions.size(); ++I)
+			{
+				if (Compiled.Module->Functions[I].Name.find("gui01SynthHelper") != std::string::npos)
+				{
+					Compiled.Module->Functions[I].ModulePath = "<vslib:dep.synth:module-0123456789abcdef>";
+					OutSynthFnIdx = I;
+					break;
+				}
+			}
+			Require(OutSynthFnIdx < Compiled.Module->Functions.size(), "J19 fixture missing gui01SynthHelper");
+			OutSynthGlobalIdx = Compiled.Module->GlobalMetadata.size();
+			for (std::size_t I = 0; I < Compiled.Module->GlobalNames.size() && I < Compiled.Module->GlobalMetadata.size(); ++I)
+			{
+				if (Compiled.Module->GlobalNames[I].find("gGui01Synth") != std::string::npos)
+				{
+					Compiled.Module->GlobalMetadata[I].ModulePath = "<vslib:dep.synth:module-0123456789abcdef>";
+					OutSynthGlobalIdx = I;
+					break;
+				}
+			}
+			Require(OutSynthGlobalIdx < Compiled.Module->GlobalMetadata.size(), "J19 fixture missing gGui01Synth");
+			FBytecodePackageTemplateModule TemplateMod;
+			TemplateMod.ModulePath = PathUtil::ToUtf8(MainFile);
+			TemplateMod.Source = "export template<typename T> T gui01_id(T v) { return v; }";
+			TemplateMod.bFromPackage = false;
+			TemplateMod.bPackageSurface = true;
+			Compiled.Module->PackageTemplateModules.push_back(std::move(TemplateMod));
+			FPublicMacro Macro;
+			Macro.Name = "GUI01_APP_MACRO";
+			Macro.Body = "1";
+			Macro.OriginModule = PathUtil::ToUtf8(MainFile);
+			Compiled.Module->PublicMacros.push_back(std::move(Macro));
+			return Compiled;
+		};
+
+		FGuiAssetOptions Assets;
+		Assets.Resources.push_back(PathUtil::ToUtf8(AssetFile));
+
+		for (const bool bStripDebug : {true, false})
+		{
+			std::size_t SynthFnIdx = 0, SynthGlobalIdx = 0;
+			std::size_t OwnedSynthFnIdx = 0, OwnedSynthGlobalIdx = 0;
+			auto Borrowed = PrepareFixture(SynthFnIdx, SynthGlobalIdx);
+			auto Owned = PrepareFixture(OwnedSynthFnIdx, OwnedSynthGlobalIdx);
+
+			FPackageBuildOptions Package;
+			Package.PackageName = bStripDebug ? "gui01.j19.stripped" : "gui01.j19.unstripped";
+			Package.PackageVersion = 2;
+			Package.bStripDebugInfo = bStripDebug;
+
+			const std::string SavedEntry = Borrowed.Module->EntryModulePath;
+			const std::vector<std::string> SavedPool = Borrowed.Module->StringPool;
+			const std::size_t SavedMacros = Borrowed.Module->PublicMacros.size();
+			const std::size_t SavedTemplates = Borrowed.Module->PackageTemplateModules.size();
+
+			// Borrowed path: <= 1 whole-module deep copy, 0 intermediate encodes/decodes, 1 final encode.
+			std::vector<std::uint8_t> BorrowedBytes;
+			std::string Error;
+			ResetGuiArtifactWorkloadCounters();
+			ResetPackageWorkloadCounters();
+			const bool bBorrowedOk = BakeGuiApplication(Borrowed, Package, Assets, BorrowedBytes, Error);
+			Require(bBorrowedOk, "J19 borrowed bake failed: " + Error);
+			const auto BorrowedGuiStats = GetGuiArtifactWorkloadCounters();
+			const auto BorrowedCoreStats = GetPackageWorkloadCounters();
+			Require(BorrowedGuiStats.ModuleDeepCopies <= 1 &&
+			        BorrowedGuiStats.IntermediatePackageEncodes == 0 &&
+			        BorrowedGuiStats.IntermediatePackageDecodes == 0 &&
+			        BorrowedGuiStats.FinalPackageEncodes == 1 &&
+			        BorrowedGuiStats.LegacyFallbackBuilds == 0 &&
+			        BorrowedCoreStats.PackageEncodes == 1 &&
+			        BorrowedCoreStats.PackageDecodes == 0,
+			    "J20 borrowed workload counts out of bounds");
+			Require(Borrowed.Module->EntryModulePath == SavedEntry &&
+			        Borrowed.Module->StringPool == SavedPool &&
+			        Borrowed.Module->PublicMacros.size() == SavedMacros &&
+			        Borrowed.Module->PackageTemplateModules.size() == SavedTemplates,
+			    "J19/J20 borrowed input module was mutated");
+
+			// Reuse same borrowed input: deterministic identical bytes.
+			std::vector<std::uint8_t> BorrowedRepeatBytes;
+			const bool bRepeatOk = BakeGuiApplication(Borrowed, Package, Assets, BorrowedRepeatBytes, Error);
+			Require(bRepeatOk && BorrowedRepeatBytes == BorrowedBytes,
+			    "J19 borrowed repeat bake was not deterministic: " + Error);
+
+			// Exclusive / owned path: 0 whole-module deep copies, 0 copy bytes, 0 intermediate encodes/decodes, 1 final encode.
+			std::vector<std::uint8_t> OwnedBytes;
+			ResetGuiArtifactWorkloadCounters();
+			ResetPackageWorkloadCounters();
+			const bool bOwnedOk = BakeGuiApplication(std::move(Owned), Package, Assets, OwnedBytes, Error);
+			Require(bOwnedOk, "J19 owned bake failed: " + Error);
+			const auto OwnedGuiStats = GetGuiArtifactWorkloadCounters();
+			const auto OwnedCoreStats = GetPackageWorkloadCounters();
+			Require(OwnedGuiStats.ModuleDeepCopies == 0 &&
+			        OwnedGuiStats.ModuleDeepCopyBytes == 0 &&
+			        OwnedGuiStats.IntermediatePackageEncodes == 0 &&
+			        OwnedGuiStats.IntermediatePackageDecodes == 0 &&
+			        OwnedGuiStats.FinalPackageEncodes == 1 &&
+			        OwnedGuiStats.LegacyFallbackBuilds == 0 &&
+			        OwnedCoreStats.ModuleDeepCopies == 0 &&
+			        OwnedCoreStats.ModuleDeepCopyBytes == 0 &&
+			        OwnedCoreStats.PackageEncodes == 1 &&
+			        OwnedCoreStats.PackageDecodes == 0,
+			    "J20 owned workload counts must have 0 deep copies and 1 final encode");
+			Require(OwnedBytes == BorrowedBytes, "J19 owned and borrowed bakes must produce identical bytes");
+
+			// Independent ReadPackage + resource base & framework verification
+			FPackageData Decoded;
+			const bool bDecodedOk = ReadPackage({OwnedBytes.data(), OwnedBytes.size()}, Decoded, Error);
+			Require(bDecodedOk && Decoded.Module, "J19 independent ReadPackage failed: " + Error);
+			Require(Decoded.Module->PublicMacros.empty() && Decoded.Module->PackageTemplateModules.empty(),
+			    "J19 baked GUI application retained public macros or template facade");
+			Require(Decoded.Module->Functions[OwnedSynthFnIdx].ModulePath == "<vslib:dep.synth:module-0123456789abcdef>" &&
+			        Decoded.Module->GlobalMetadata[OwnedSynthGlobalIdx].ModulePath == "<vslib:dep.synth:module-0123456789abcdef>",
+			    "J19 synthetic <vslib:...> module path was not preserved");
+
+			FScriptServices Services;
+			const bool bServicesOk = ConfigureGuiArtifactServices(Decoded, Services, Error);
+			Require(bServicesOk, "J19 ConfigureGuiArtifactServices failed: " + Error);
+			std::string AssetId;
+			std::vector<std::uint8_t> EmbeddedAsset;
+			const bool bResolved = Services.ResolveResourceReference(
+			    Decoded.Module->EntryModulePath, "sub/icon.bin", AssetId, Error);
+			const bool bReadAsset = bResolved && Services.ReadResource(AssetId, EmbeddedAsset, Error);
+			Require(bReadAsset && EmbeddedAsset == std::vector<std::uint8_t>({'G', 'U', 'I', '0', '1'}),
+			    "J19 nested resource base failed to resolve: " + Error);
+
+			// J20 error boundaries on borrowed input + previous valid output preservation:
+			const std::vector<std::uint8_t> PreviousValid = OwnedBytes;
+			// (a) Invalid resource (missing asset file)
+			FGuiAssetOptions BadAssets;
+			BadAssets.Resources.push_back(PathUtil::ToUtf8(ProjectDir / "does-not-exist.png"));
+			Require(!BakeGuiApplication(Borrowed, Package, BadAssets, OwnedBytes, Error) &&
+			        OwnedBytes == PreviousValid &&
+			        Borrowed.Module->StringPool == SavedPool,
+			    "J20 invalid resource must fail and preserve borrowed input and previous valid bytes");
+			// (b) Metadata budget exceeded (> 4096 entries)
+			FPackageBuildOptions OverflowMeta = Package;
+			for (std::uint32_t I = 0; I < 4097; ++I)
+			{
+				OverflowMeta.HostMetadata.emplace("m" + std::to_string(I), std::vector<std::uint8_t>{1});
+			}
+			Require(!BakeGuiApplication(Borrowed, OverflowMeta, Assets, OwnedBytes, Error) &&
+			        OwnedBytes == PreviousValid &&
+			        Borrowed.Module->StringPool == SavedPool,
+			    "J20 metadata overflow must fail and preserve borrowed input and previous valid bytes");
+		}
+
+		// (c) Write failure preserves existing valid output file on disk
+#if defined(VEROSCRIPT_WITH_APPLICATION)
+		const auto ExistingOut = Directory / "j20_preserved.vsapp";
+		Require(RunCommand(1, {"main.vs", "--output", PathUtil::ToUtf8(ExistingOut)}) == 0,
+		    "J20 baseline gui-compile output failed");
+		const auto OriginalSize = std::filesystem::file_size(ExistingOut);
+		const auto DirAsOutput = Directory / "j20_dir_target.vsapp";
+		std::filesystem::create_directories(DirAsOutput);
+		Require(RunCommand(1, {"main.vs", "--output", PathUtil::ToUtf8(DirAsOutput)}) != 0,
+		    "J20 write to directory path must fail");
+		Require(std::filesystem::file_size(ExistingOut) == OriginalSize,
+		    "J20 failed write altered previous valid output");
+#endif
+	}
 
 	class FCommands final : public ICommandLineExtensionService
 	{
@@ -461,9 +677,17 @@ int main(int Argc, char** Argv)
 			CheckDemand("// VS::Gui\nstring value=\"Gui @GuiWidget\";", false);
 			CheckDemand("import \"math.vs\";int main(){return 42;}", false);
 			CheckDemand("#include \"math.vs\"\nint main(){return 42;}", false);
-			CheckDemand("#define_export VALUE 21\nint main(){return VALUE;}", false);
+			CheckDemand("#export define VALUE 21\nint main(){return VALUE;}", false);
 			CheckDemand("#define VALUE() (3*7)\nint main(){return VALUE();}", false);
-			CheckDemand("#define_export DOUBLE(x) ((x)*2)\n", true);
+			CheckDemand("#export define VALUE() (3*7)\nint main(){return VALUE();}", false);
+			CheckDemand("#export define VALUE \\\n 21\nint main(){return VALUE;}", false);
+			CheckDemand("#export define DOUBLE(x) ((x)*2)\n", true);
+			CheckDemand("#export define WIDGET VS::Gui::Widget\n", true);
+			CheckDemand("#export define \\\n WIDGET \\\n VS::Gui::Widget\n", true);
+			CheckDemand("#export\n", true);
+			CheckDemand("#export NAME\n", true);
+			CheckDemand("#export define\n", true);
+			CheckDemand("#define_export VALUE 21\n", true);
 			CheckDemand("#if ENABLED\nint main(){return 42;}\n#endif\n", false);
 			CheckDemand("void main(){VS::Gui::Widget value;}", true);
 			CheckDemand("void main(){auto value=VS::Gui::Widget::Create();}", true);
@@ -544,14 +768,14 @@ int main(int Argc, char** Argv)
 				Require(bool(File), "binary macro fixture write failed");
 				CheckDemand(Consumer, Needed);
 			};
-			CheckBinaryMacro("literal", "#define_export VALUE 42\n",
+			CheckBinaryMacro("literal", "#export define VALUE 42\n",
 			    "import \"literal.vslib\";int main(){return VALUE;}", false);
 			CheckDemand("#include \"literal.vslib\"\nint main(){return VALUE;}", false);
-			CheckBinaryMacro("forwarding", "#define_export PREFIX(x) {} x\n",
+			CheckBinaryMacro("forwarding", "#export define PREFIX(x) {} x\n",
 			    "import \"forwarding.vslib\";using namespace VS;void main(){PREFIX(Gui)::Widget::Create();}", true);
-			CheckBinaryMacro("variadic", "#define_export FORWARD(...) __VA_ARGS__\n",
+			CheckBinaryMacro("variadic", "#export define FORWARD(...) __VA_ARGS__\n",
 			    "import \"variadic.vslib\";using namespace VS;void main(){FORWARD(Gui)::Widget::Create();}", true);
-			CheckBinaryMacro("scope", "#define_export SCOPE ::\n",
+			CheckBinaryMacro("scope", "#export define SCOPE ::\n",
 			    "import \"scope.vslib\";void main(){VS SCOPE Gui SCOPE Widget SCOPE Create();}", true);
 			CheckDemand("#include \"scope.vslib\"\nint main(){return 42;}", true);
 			if (Scenario == "SourceDetection")
@@ -613,10 +837,10 @@ int main(int Argc, char** Argv)
 			Library("attributes", "export import \"attribute.vs\";"
 			                      "export attribute<T> copied<T>(T value){return attribute<T>(value);}");
 			Compile("import \"attributes.vslib\";int main(){auto value=copied(42);return value.get();}", false);
-			Library("plain-macro", "#define_export VALUE 42\n");
+			Library("plain-macro", "#export define VALUE 42\n");
 			Compile("import \"plain-macro.vslib\";int main(){return VALUE;}", false);
 			Compile("#include \"plain-macro.vslib\"\nint main(){return VALUE;}", false);
-			Library("ui-macro", "#define_export UI VS::Gui\n");
+			Library("ui-macro", "#export define UI VS::Gui\n");
 			Compile("import \"ui-macro.vslib\";void main(){UI::Widget w=UI::Widget::Create();}", true);
 			const auto Helper = Directory / "helper.vs";
 			{
@@ -631,7 +855,7 @@ int main(int Argc, char** Argv)
 			    true);
 			{
 				std::ofstream File(Directory / "macros.vs");
-				File << "#define_export UI VS::Gui\n";
+				File << "#export define UI VS::Gui\n";
 			}
 			Compile("import \"macros.vs\";void main(){UI::Widget w=UI::Widget::Create();}", true);
 			Compile("#if 0\nVS::Gui::Widget unused;\n#endif\nint main(){return 42;}", true);
@@ -661,6 +885,19 @@ export void register_extension(std::compiler::registration reg){
 			    PathUtil::ToUtf8(Directory / "invalid.vs"), CompileOptions());
 			Require(!Invalid.bSuccess && Invalid.Error.Location.Line == 2,
 			    "ordinary source diagnostic changed after GUI configuration");
+			const auto LegacyMacro = VeroScriptCompile::CompileSource(
+			    "int ok = 1;\n  #define_export VALUE 21\nint main(){return VALUE;}",
+			    PathUtil::ToUtf8(Directory / "legacy_macro.vs"), CompileOptions());
+			Require(!LegacyMacro.bSuccess && LegacyMacro.Error.Location.Line == 2 &&
+			        LegacyMacro.Error.Location.Column == 4 &&
+			        LegacyMacro.Error.Message.find("#export define") != std::string::npos,
+			    "GUI source imports must not swallow #define_export preprocessing error or shift its location");
+			const auto MalformedExport = VeroScriptCompile::CompileSource(
+			    "#export NAME\nint main(){return 0;}",
+			    PathUtil::ToUtf8(Directory / "malformed_export.vs"), CompileOptions());
+			Require(!MalformedExport.bSuccess && MalformedExport.Error.Location.Line == 1 &&
+			        MalformedExport.Error.Location.Column == 9,
+			    "GUI source imports must preserve malformed #export error location");
 			// Explicit host opt-in restores the original full import and removes the CLI source processor.
 			Require(ConfigureGuiScriptEngine(Engine, Error), Error);
 			Require(Engine.ImplicitImportPaths.size() == 1, "explicit GUI configuration lost its framework import");
@@ -746,6 +983,7 @@ export void register_extension(std::compiler::registration reg){
 			Require(Run(1, {"page.vswml", "--output", "output.vsapp"}) == 2,
 			    "GUI compiler wrote an application without container support");
 			#endif
+			CheckGuiArtifactSinglePassAndWorkload(Directory, Run);
 		}
 		if (Selected("Host"))
 		{

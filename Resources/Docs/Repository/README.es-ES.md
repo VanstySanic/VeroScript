@@ -31,7 +31,7 @@ La disponibilidad de paquetes y el estado de validación varían según el produ
 
 ## Documentación
 
-[Visión general](../Overview/es-ES/index.md) · [Guía de usuario](../User/es-ES/index.md) · [Tutoriales](../Tutorials/es-ES/index.md) · [Ejemplos](../../../VeroScript/Resources/Scripts/examples/README.md) · [Guía de desarrollo](../Developer/es-ES/index.md) · [Índice de documentación](../README.md) · [Notas de la versión](../Releases/es-ES/index.md) · [VeroScript 0.7.1](../Releases/es-ES/0.7.1.md)
+[Visión general](../Overview/es-ES/index.md) · [Guía de usuario](../User/es-ES/index.md) · [Tutoriales](../Tutorials/es-ES/index.md) · [Ejemplos](../../../VeroScript/Resources/Scripts/examples/README.md) · [Guía de desarrollo](../Developer/es-ES/index.md) · [Índice de documentación](../README.md) · [Notas de la versión](../Releases/es-ES/index.md) · [VeroScript 0.8.1](../Releases/es-ES/0.8.1.md)
 
 ## Repositorio
 

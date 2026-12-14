@@ -94,7 +94,7 @@ for (int index = 0, end = 3; index < end; index++)
 }
 ```
 
-Every item keeps its own initializer and ordinary declaration checks. In particular, `auto first = 1, second = 2;` is intentionally rejected, and a trailing per-name array suffix is not a way to declare mixed shapes; put a shared array extent in the type prefix instead.
+Every item keeps its own initializer and ordinary declaration checks. Same-type `auto` declaration groups (for example `auto a = 1, b = a + 1;` or `auto x(1), y{2}, z = x + y;`) are supported when every item deduces the same canonical type; heterogeneous `auto` groups (such as `auto a = 1, b = 2.0;`), missing initializers, mixed reference qualifiers, and mixing structured bindings in a group are rejected. A trailing per-name array suffix is not a way to declare mixed shapes; put a shared array extent in the type prefix instead.
 
 UTF-8 raw strings use the fixed `r"..."` form. They preserve backslashes and line breaks without escape processing:
 
@@ -122,7 +122,7 @@ VeroScript intentionally preserves a small set of equivalent source spellings th
 
 ## Deliberate syntax boundaries
 
-VeroScript rejects a standalone empty statement `;`; use `{}` for an intentionally empty body. It does not support general comma expressions, named arguments such as `f(value: 1)`, inferred `auto` return types, structured bindings, or C++ layout operators such as `sizeof` and `alignof`. Use declaration groups only for same-type declarations, explicit return types, and language/container APIs instead.
+VeroScript rejects a standalone empty statement `;`; use `{}` for an intentionally empty body. It does not support general comma expressions, named arguments such as `f(value: 1)`, C++ layout operators such as `sizeof` and `alignof`, nested multi-level structured bindings, `-> auto`, `auto...` parameter packs, `array<auto>`, or abbreviated `auto` parameters on virtual methods, `main`, or constructors. Use explicit types, single-level structured bindings, and language/container APIs in those positions.
 
 ## Parser safety limits
 

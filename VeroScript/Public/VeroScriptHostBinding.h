@@ -428,6 +428,52 @@ namespace VeroScript
 		}
 	};
 
+#if defined(__GNUC__) || defined(__clang__)
+#define VEROSCRIPT_HOST_BINDING_RTTI_VISIBILITY __attribute__((visibility("default")))
+#else
+#define VEROSCRIPT_HOST_BINDING_RTTI_VISIBILITY
+#endif
+
+	inline constexpr std::uint32_t HostBindingCatalogDigestInterfaceVersion = 1;
+
+	/**
+	 * Optional versioned capability for immutable host binding catalog snapshots
+	 * that cache the canonical SHA-256 digest of ExportBindingCatalogJson(*this).
+	 * Kept separate from IHostBindingCatalog to preserve its vtable layout.
+	 */
+	class VEROSCRIPT_HOST_BINDING_RTTI_VISIBILITY IHostBindingCatalogDigest
+	{
+	public:
+		virtual ~IHostBindingCatalogDigest() = default;
+
+		virtual std::uint32_t GetCatalogDigestVersion() const noexcept
+		{
+			return HostBindingCatalogDigestInterfaceVersion;
+		}
+
+		// Returns true and writes the 64-character lowercase hex SHA-256 digest of
+		// ExportBindingCatalogJson(*this) when backed by an immutable snapshot.
+		virtual bool GetCatalogSha256(std::string& OutSha256) const = 0;
+	};
+
+	struct FHostBindingCatalogDigestStatistics
+	{
+		std::uint64_t SnapshotDigestHits = 0;
+		std::uint64_t SnapshotDigestComputes = 0;
+		std::uint64_t FallbackExports = 0;
+	};
+
+	// Compute the canonical SHA-256 digest of ExportBindingCatalogJson(Catalog).
+	// Uses IHostBindingCatalogDigest when Catalog.IsRuntimeSnapshot() is true and
+	// implements HostBindingCatalogDigestInterfaceVersion; otherwise falls back to
+	// exporting the catalog JSON and hashing it directly.
+	bool ComputeBindingCatalogSha256(
+		const IHostBindingCatalog& Catalog,
+		std::string& OutSha256,
+		bool* OutUsedCachedDigest = nullptr);
+
+	FHostBindingCatalogDigestStatistics GetHostBindingCatalogDigestStatistics() noexcept;
+
 	/**
 	 * Resolve transparent host aliases to the type used by the VM.
 	 *
@@ -965,6 +1011,7 @@ namespace VeroScript
 		void Swap(FHostBindingRegistry& Other) noexcept;
 
 	private:
+		friend class FRuntimeHostBindingCatalogSnapshot;
 		static bool IsValidParamType(ENativeType Type);
 		static bool IsValidReturnType(ENativeType Type);
 		bool TryAddNative(

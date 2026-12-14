@@ -258,7 +258,7 @@ int main() {
 	constexpr std::string_view UniformCallSource = R"(
 struct Counter { int value = 1; };
 namespace Extensions {
-	int add(ref Counter self, int amount) {
+	int add(Counter& self, int amount) {
 		self.value += amount;
 		return self.value;
 	}

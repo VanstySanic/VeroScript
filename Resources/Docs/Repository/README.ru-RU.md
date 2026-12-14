@@ -31,7 +31,7 @@ VeroScript находится на ранней стадии разработк�
 
 ## Документация
 
-[Обзор](../Overview/ru-RU/index.md) · [Руководство пользователя](../User/ru-RU/index.md) · [Учебные пособия](../Tutorials/ru-RU/index.md) · [Примеры](../../../VeroScript/Resources/Scripts/examples/README.md) · [Руководство разработчика](../Developer/ru-RU/index.md) · [Указатель документации](../README.md) · [Примечания к выпускам](../Releases/ru-RU/index.md) · [VeroScript 0.7.1](../Releases/ru-RU/0.7.1.md)
+[Обзор](../Overview/ru-RU/index.md) · [Руководство пользователя](../User/ru-RU/index.md) · [Учебные пособия](../Tutorials/ru-RU/index.md) · [Примеры](../../../VeroScript/Resources/Scripts/examples/README.md) · [Руководство разработчика](../Developer/ru-RU/index.md) · [Указатель документации](../README.md) · [Примечания к выпускам](../Releases/ru-RU/index.md) · [VeroScript 0.8.1](../Releases/ru-RU/0.8.1.md)
 
 ## Репозиторий
 

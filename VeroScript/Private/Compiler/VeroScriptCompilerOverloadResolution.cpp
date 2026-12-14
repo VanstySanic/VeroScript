@@ -3,6 +3,7 @@
 
 #include "VeroScriptCompiler.h"
 #include "VeroScriptCompilerDeclarationLookup.h"
+#include "VeroScriptCompilerPackSupport.h"
 #include "VeroScriptCompilerTemplateBinding.h"
 #include "VeroScriptCompilerVariantInternal.h"
 #include "VeroScriptCompilerTemplateOrdering.h"
@@ -25,6 +26,70 @@
 
 namespace VeroScript
 {
+	const FFunctionDecl* VeroScriptCompiler::SpecializeFunctionPackSignature(
+	    const FFunctionDecl& Declaration,
+	    const std::vector<std::string>& ConcreteTypes) const
+	{
+		if (!CompilerDetail::HasParameterPackInParams(Declaration.Parameters))
+		{
+			return &Declaration;
+		}
+		const std::string BaseLinkage =
+		    GetSymbolLinkageName(Declaration.ModulePath, Declaration.bExported, Declaration.Name);
+		std::unordered_map<std::string, std::string> SymbolicParams;
+		const auto& ParamNames = TemplateParameterNames(Declaration);
+		for (std::size_t I = 0; I < ParamNames.size(); ++I)
+		{
+			SymbolicParams.emplace(ParamNames[I], "@type_parameter_" + std::to_string(I));
+		}
+		const std::string Key = MangleGenericInstanceName(BaseLinkage, ConcreteTypes) +
+		                        EncodeMethodParamSuffix(CanonicalParamTypeNames(Declaration.Parameters, Declaration.ModulePath, SymbolicParams));
+		if (const auto Existing = FunctionPackSpecializations.find(Key);
+		    Existing != FunctionPackSpecializations.end())
+		{
+			return Existing->second.Signature.get();
+		}
+		std::unordered_map<std::string, std::string> FunctionSubst;
+		for (std::size_t I = 0; I < ParamNames.size() && I < ConcreteTypes.size(); ++I)
+		{
+			FunctionSubst.emplace(ParamNames[I], ConcreteTypes[I]);
+		}
+		std::vector<FFunctionParam> ExpandedParams;
+		std::string PackErr;
+		if (!CompilerDetail::ExpandFunctionParameterList(
+		        Declaration.Parameters, FunctionSubst,
+		        [this](const std::string& T, const std::unordered_map<std::string, std::string>& S)
+		        {
+			        return SubstituteTypeNameWith(T, S);
+		        },
+		        ExpandedParams, FunctionSubst, PackErr))
+		{
+			return &Declaration;
+		}
+		FFunctionPackSpecialization Spec;
+		Spec.Declaration = &Declaration;
+		Spec.ConcreteTypes = ConcreteTypes;
+		Spec.Signature = std::make_unique<FFunctionDecl>();
+		auto& Closed = *Spec.Signature;
+		Closed.Name = Declaration.Name;
+		Closed.ModulePath = Declaration.ModulePath;
+		Closed.bExported = Declaration.bExported;
+		Closed.bDeleted = Declaration.bDeleted;
+		Closed.bConstexpr = Declaration.bConstexpr;
+		Closed.ReturnType = SubstituteTypeNameWith(Declaration.ReturnType, FunctionSubst);
+		Closed.TypeParams = Declaration.TypeParams;
+		Closed.TypeParamDefaults = Declaration.TypeParamDefaults;
+		Closed.TemplateParameters = Declaration.TemplateParameters;
+		Closed.Bounds = Declaration.Bounds;
+		Closed.DeclMeta = Declaration.DeclMeta;
+		Closed.Location = Declaration.Location;
+		Closed.Parameters = std::move(ExpandedParams);
+		const FFunctionDecl* Result = Spec.Signature.get();
+		FunctionPackSpecializations.emplace(Key, std::move(Spec));
+		FunctionPackSpecializationKeys.emplace(Result, Key);
+		return Result;
+	}
+
 	const FFunctionDecl* VeroScriptCompiler::FindFunctionDeclForReference(
 	    const std::string& Name,
 	    const std::string& ReferenceModulePath) const
@@ -79,7 +144,15 @@ namespace VeroScript
 		for (const auto Index : FindDeclarationCandidates(SourceFunctionNames, LookupNames, MergedIndices))
 		{
 			const auto& Function = ActiveProgram->Functions[Index];
-			if (TypeArgs.size() > TemplateParameterNames(Function).size() || TemplateParameterNames(Function).empty() || !ParamsAcceptArgCount(Function.Parameters, ArgTypeNames.size()) || !CanAccessSymbol(Function.ModulePath, Function.bExported, ReferenceModulePath))
+			const bool bHasTemplatePack = !Function.TemplateParameters.IsEmpty() &&
+			                              Function.TemplateParameters.HasOwnParameterPack();
+			const bool bHasParamPack = CompilerDetail::HasParameterPackInParams(Function.Parameters);
+			const bool bArityOk = bHasParamPack
+			    ? ArgTypeNames.size() >= CompilerDetail::FixedParamCountIncludingPack(Function.Parameters)
+			    : ParamsAcceptArgCount(Function.Parameters, ArgTypeNames.size());
+			if ((!bHasTemplatePack && TypeArgs.size() > TemplateParameterNames(Function).size()) ||
+			    TemplateParameterNames(Function).empty() || !bArityOk ||
+			    !CanAccessSymbol(Function.ModulePath, Function.bExported, ReferenceModulePath))
 			{
 				continue;
 			}
@@ -138,6 +211,22 @@ namespace VeroScript
 				return nullptr;
 			}
 			const bool bBoundsSatisfied = ConstraintCheck.Status == EConstraintCheckStatus::Satisfied;
+			// RET-04 SFINAE (T9): dependent trailing return substitution failure eliminates this candidate.
+			if (bBoundsSatisfied && Function->bHasTrailingReturn &&
+			    Function->ReturnType.find("decltype(") != std::string::npos)
+			{
+				std::unordered_map<std::string, std::string> ProbeSubst;
+				const auto& ParamNames = TemplateParameterNames(*Function);
+				for (std::size_t PIdx = 0; PIdx < ParamNames.size() && PIdx < ConcreteTypes.size(); ++PIdx)
+				{
+					ProbeSubst.emplace(ParamNames[PIdx], ConcreteTypes[PIdx]);
+				}
+				std::string ProbedRet;
+				if (!ResolveFunctionReturnType(*Function, ProbeSubst, ProbedRet, false, &ConcreteTypes))
+				{
+					continue;
+				}
+			}
 			const int Score = ScoreSpecializedGenericCall(
 			    *Function, ArgTypeNames, ConcreteTypes);
 			if (Score >= 0)
@@ -210,6 +299,30 @@ namespace VeroScript
 						return false;
 					}
 				}
+				const bool bOtherParamPack = CompilerDetail::HasParameterPackInParams(Other.Function->Parameters);
+				const bool bCandParamPack = CompilerDetail::HasParameterPackInParams(Candidate.Function->Parameters);
+				if (bOtherParamPack != bCandParamPack)
+				{
+					// Section 4.2: fixed parameters and homogeneous variadic beat open parameter pack.
+					return !bOtherParamPack;
+				}
+				if (bOtherParamPack && bCandParamPack)
+				{
+					const std::size_t OtherFixed = CompilerDetail::FixedParamCountIncludingPack(Other.Function->Parameters);
+					const std::size_t CandFixed = CompilerDetail::FixedParamCountIncludingPack(Candidate.Function->Parameters);
+					if (OtherFixed != CandFixed)
+					{
+						return OtherFixed > CandFixed;
+					}
+					// Both have same fixed prefix count: compare pack element pattern specificity.
+					return CompilerDetail::MoreSpecializedTemplatePattern(TemplateParameterNames(*Other.Function),
+					    CompilerDetail::TemplateFunctionPatterns(*Other.Function), TemplateParameterNames(*Candidate.Function),
+					    CompilerDetail::TemplateFunctionPatterns(*Candidate.Function),
+					    [&](const auto& Pattern, const auto& Argument, const auto& Parameter, auto& Binding)
+					{
+						return TryMatchTypeParam(Pattern, Argument, Parameter, Binding);
+					});
+				}
 				return CompilerDetail::MoreSpecializedTemplatePattern(TemplateParameterNames(*Other.Function),
 				    CompilerDetail::TemplateFunctionPatterns(*Other.Function), TemplateParameterNames(*Candidate.Function),
 				    CompilerDetail::TemplateFunctionPatterns(*Candidate.Function),
@@ -231,6 +344,111 @@ namespace VeroScript
 		return nullptr;
 	}
 
+	namespace
+	{
+		std::string FormatW4ArgType(std::string_view Raw)
+		{
+			bool bExplicitRef = false;
+			bool bConstLvalue = false;
+			if (Raw.rfind("explicit ref ", 0) == 0)
+			{
+				bExplicitRef = true;
+				Raw.remove_prefix(13);
+			}
+			if (Raw.rfind("const lvalue ", 0) == 0)
+			{
+				bConstLvalue = true;
+				Raw.remove_prefix(13);
+			}
+			else if (Raw.rfind("lvalue ", 0) == 0)
+			{
+				Raw.remove_prefix(7);
+			}
+			else if (Raw.rfind("rvalue ", 0) == 0)
+			{
+				Raw.remove_prefix(7);
+			}
+			std::string Out;
+			if (bExplicitRef)
+			{
+				Out += "&";
+			}
+			if (bConstLvalue && Raw.rfind("const ", 0) != 0)
+			{
+				Out += "const ";
+			}
+			Out.append(Raw.data(), Raw.size());
+			return Out;
+		}
+
+		struct FW4TiedCandidate
+		{
+			std::string Signature;
+			std::vector<int> PerArgScores;
+		};
+
+		std::string BuildW4AmbiguitySummary(
+		    std::vector<FW4TiedCandidate> Candidates,
+		    bool& OutIndistinguishable)
+		{
+			std::sort(Candidates.begin(), Candidates.end(),
+			    [](const FW4TiedCandidate& A, const FW4TiedCandidate& B)
+			    {
+				    return A.Signature < B.Signature;
+			    });
+			Candidates.erase(std::unique(Candidates.begin(), Candidates.end(),
+			    [](const FW4TiedCandidate& A, const FW4TiedCandidate& B)
+			    {
+				    return A.Signature == B.Signature;
+			    }),
+			    Candidates.end());
+
+			bool bAnyBetter = false;
+			std::vector<std::vector<std::size_t>> BetterPositions(Candidates.size());
+			for (std::size_t I = 0; I < Candidates.size(); ++I)
+			{
+				const std::size_t ArgCount = Candidates[I].PerArgScores.size();
+				for (std::size_t K = 0; K < ArgCount; ++K)
+				{
+					bool bStrictlyBetterThanSome = false;
+					for (std::size_t J = 0; J < Candidates.size(); ++J)
+					{
+						if (I == J || K >= Candidates[J].PerArgScores.size()) continue;
+						if (Candidates[I].PerArgScores[K] > Candidates[J].PerArgScores[K])
+						{
+							bStrictlyBetterThanSome = true;
+							break;
+						}
+					}
+					if (bStrictlyBetterThanSome)
+					{
+						BetterPositions[I].push_back(K + 1);
+						bAnyBetter = true;
+					}
+				}
+			}
+
+			OutIndistinguishable = !bAnyBetter;
+			std::string Summary;
+			for (std::size_t I = 0; I < Candidates.size(); ++I)
+			{
+				if (I > 0) Summary += "; ";
+				Summary += Candidates[I].Signature;
+				if (!BetterPositions[I].empty())
+				{
+					Summary += " [better at arg ";
+					for (std::size_t P = 0; P < BetterPositions[I].size(); ++P)
+					{
+						if (P > 0) Summary += ", ";
+						Summary += std::to_string(BetterPositions[I][P]);
+					}
+					Summary += "]";
+				}
+			}
+			return Summary;
+		}
+	}
+
 	bool VeroScriptCompiler::ResolveGenericFreeFunctionForCall(
 	    const std::string& Name,
 	    const std::vector<std::string>& TypeArgs,
@@ -239,6 +457,174 @@ namespace VeroScript
 	    const FSourceLocation& Location,
 	    const bool bExplicitTemplateArguments)
 	{
+		const auto ReportW4AmbiguityOrNoMatch = [&](const bool bGenericOnly, const bool bFallbackNoGeneric = false)
+		{
+			const std::vector<std::string> LookupNames =
+			    BuildFreeFunctionLookupNames(Name, CurrentModulePath);
+			std::vector<std::size_t> MergedIndices;
+			const auto& Indices = FindDeclarationCandidates(
+			    SourceFunctionNames, LookupNames, MergedIndices, &SourceOperatorAliases);
+
+			auto FormatSig = [&](const FFunctionDecl& Fn, const std::vector<std::string>& Params) -> std::string
+			{
+				std::string Sig = Fn.Name + "(";
+				for (std::size_t I = 0; I < Params.size(); ++I)
+				{
+					if (I > 0) Sig += ", ";
+					Sig += DisplayTypeName(Params[I]);
+				}
+				Sig += ")";
+				return Sig;
+			};
+
+			auto ScoreOneArg = [&](const std::string& ArgT, const std::string& ParamT) -> int
+			{
+				int Score = -1;
+				if (!TryScoreArgParamTypes(ArgT, ParamT, Score))
+				{
+					return -1;
+				}
+				// Distinguish value vs ref tie-breakers per argument (Z2: f(int, int&) vs f(int&, int)).
+				const bool bParamRef = ParamT.rfind("ref ", 0) == 0 || ParamT.rfind("const ref ", 0) == 0;
+				const bool bArgExplicitRef = ArgT.rfind("explicit ref ", 0) == 0;
+				int Adjusted = Score * 4;
+				if (bArgExplicitRef && bParamRef) Adjusted += 2;
+				else if (!bArgExplicitRef && !bParamRef) Adjusted += 1;
+				return Adjusted;
+			};
+
+			std::vector<FW4TiedCandidate> Viable;
+			std::vector<std::string> RejectionReasons;
+			for (const auto Index : Indices)
+			{
+				const auto& Fn = ActiveProgram->Functions[Index];
+				if (!CanAccessSymbol(Fn.ModulePath, Fn.bExported, CurrentModulePath))
+				{
+					continue;
+				}
+				const bool bIsGeneric = !TemplateParameterNames(Fn).empty();
+				if (bGenericOnly && !bIsGeneric)
+				{
+					continue;
+				}
+
+				std::vector<std::string> ParamTypes;
+				if (bIsGeneric)
+				{
+					std::vector<std::string> ConcreteTypes;
+					if (!TryInferGenericFunctionTypeParams(Fn, ArgTypeNames, TypeArgs, ConcreteTypes))
+					{
+						RejectionReasons.push_back(
+						    Fn.Name + "<...>(...): template argument deduction failed");
+						continue;
+					}
+					const auto ConstraintCheck = CheckDeclarationConstraints(
+					    Fn.TemplateParameters, Fn.TypeParams, Fn.Bounds, Fn.RequiresClause,
+					    ConcreteTypes, Fn.ModulePath,
+					    Fn.Name.rfind('.') == std::string::npos ? std::string{} : Fn.Name.substr(0, Fn.Name.rfind('.')),
+					    Fn.Name, Fn.Location, CurrentEmitLocation);
+					if (ConstraintCheck.Status != EConstraintCheckStatus::Satisfied)
+					{
+						std::string Reason = ConstraintCheck.Reason.empty()
+						    ? "constraint not satisfied"
+						    : ConstraintCheck.Reason;
+						RejectionReasons.push_back(Fn.Name + "<...>(...): " + Reason);
+						continue;
+					}
+					if (Fn.bHasTrailingReturn && Fn.ReturnType.find("decltype(") != std::string::npos)
+					{
+						std::unordered_map<std::string, std::string> ProbeSubst;
+						const auto& ParamNames = TemplateParameterNames(Fn);
+						for (std::size_t PIdx = 0; PIdx < ParamNames.size() && PIdx < ConcreteTypes.size(); ++PIdx)
+						{
+							ProbeSubst.emplace(ParamNames[PIdx], ConcreteTypes[PIdx]);
+						}
+						std::string ProbedRet;
+						if (!ResolveFunctionReturnType(Fn, ProbeSubst, ProbedRet, false, &ConcreteTypes))
+						{
+							RejectionReasons.push_back(
+							    Fn.Name + "<...>(...): trailing return substitution failed");
+							continue;
+						}
+					}
+					ParamTypes = SpecializedFreeFunctionParamTypes(Fn, ConcreteTypes);
+				}
+				else
+				{
+					if (!ParamsAcceptArgCount(Fn.Parameters, ArgTypeNames.size()))
+					{
+						const auto RawParams = CanonicalParamTypeNames(Fn.Parameters, Fn.ModulePath, {});
+						RejectionReasons.push_back(
+						    FormatSig(Fn, RawParams) + ": expected " +
+						    std::to_string(Fn.Parameters.size()) + " argument(s), got " +
+						    std::to_string(ArgTypeNames.size()));
+						continue;
+					}
+					ParamTypes = CanonicalParamTypeNames(Fn.Parameters, Fn.ModulePath, {});
+				}
+
+				const std::size_t CompareCount = (std::min)(ArgTypeNames.size(), ParamTypes.size());
+				std::vector<int> Scores;
+				Scores.reserve(CompareCount);
+				bool bFailed = false;
+				std::size_t FailedPos = 0;
+				for (std::size_t K = 0; K < CompareCount; ++K)
+				{
+					const int S = ScoreOneArg(ArgTypeNames[K], ParamTypes[K]);
+					if (S < 0)
+					{
+						bFailed = true;
+						FailedPos = K;
+						break;
+					}
+					Scores.push_back(S);
+				}
+				if (bFailed)
+				{
+					RejectionReasons.push_back(
+					    FormatSig(Fn, ParamTypes) + ": arg #" + std::to_string(FailedPos + 1) +
+					    " expected '" + DisplayTypeName(ParamTypes[FailedPos]) + "', got '" +
+					    FormatW4ArgType(DisplayTypeName(ArgTypeNames[FailedPos])) + "'");
+				}
+				else
+				{
+					Viable.push_back({FormatSig(Fn, ParamTypes), std::move(Scores)});
+				}
+			}
+
+			if (Viable.size() >= 2)
+			{
+				bool bIndistinguishable = false;
+				const std::string Summary = BuildW4AmbiguitySummary(std::move(Viable), bIndistinguishable);
+				ReportErrorId(
+				    bIndistinguishable ? "diag.ambiguous_call_to_indistinguishable" : "diag.ambiguous_call_to_details",
+				    Location,
+				    {Name, Summary});
+				return;
+			}
+			if (!RejectionReasons.empty())
+			{
+				std::sort(RejectionReasons.begin(), RejectionReasons.end());
+				RejectionReasons.erase(std::unique(RejectionReasons.begin(), RejectionReasons.end()), RejectionReasons.end());
+				std::string Summary;
+				const std::size_t Limit = (std::min)(RejectionReasons.size(), static_cast<std::size_t>(4));
+				for (std::size_t I = 0; I < Limit; ++I)
+				{
+					if (I > 0) Summary += "; ";
+					Summary += RejectionReasons[I];
+				}
+				ReportErrorId("diag.no_matching_overload_details", Location, {Name, Summary});
+				return;
+			}
+			if (bFallbackNoGeneric)
+			{
+				const std::string TypeArgCount = std::to_string(TypeArgs.size());
+				ReportErrorId("diag.no_generic_function", Location, {Name, TypeArgCount});
+				return;
+			}
+			ReportErrorId(bGenericOnly ? "diag.ambiguous_generic_function_call" : "diag.ambiguous_call_to", Location, {Name});
+		};
+
 		OutFunction = nullptr;
 		if (!ActiveProgram)
 		{
@@ -246,10 +632,32 @@ namespace VeroScript
 		}
 		if (TypeArgs.empty() && !bExplicitTemplateArguments)
 		{
-			if (const auto* Concrete = SelectFreeFunctionOverload(Name, ArgTypeNames);
-			    Concrete && !CompilerDetail::NeedsVariantBoxing(ArgTypeNames, CanonicalParamTypeNames(Concrete->Parameters, Concrete->ModulePath, {})))
+			bool bConcreteAmbiguous = false;
+			const auto* Concrete = SelectFreeFunctionOverload(Name, ArgTypeNames, &bConcreteAmbiguous, false);
+			if (bConcreteAmbiguous)
 			{
+				ReportW4AmbiguityOrNoMatch(false);
 				return false;
+			}
+			if (Concrete && !CompilerDetail::NeedsVariantBoxing(ArgTypeNames, CanonicalParamTypeNames(Concrete->Parameters, Concrete->ModulePath, {})))
+			{
+				// H4: Non-generic overload wins over a template ONLY when conversion quality
+				// is equal or better; if a generic overload is a strictly better conversion
+				// (e.g., `f(2.5)` matching `f(auto)` exactly vs `f(int)` narrowing), prefer the generic.
+				std::vector<std::string> ProbeConcreteTypes;
+				bool bProbeAmbiguous = false;
+				const auto* ProbeGeneric = SelectGenericFreeFunctionOverload(
+				    Name, ArgTypeNames, ProbeConcreteTypes, &bProbeAmbiguous, false);
+				if (!ProbeGeneric)
+				{
+					return false;
+				}
+				const auto ConcreteParams = CanonicalParamTypeNames(Concrete->Parameters, Concrete->ModulePath, {});
+				const auto GenericParams = SpecializedFreeFunctionParamTypes(*ProbeGeneric, ProbeConcreteTypes);
+				if (!PreferOperatorReferenceOverload(ArgTypeNames, GenericParams, ConcreteParams))
+				{
+					return false;
+				}
 			}
 		}
 		if (!TypeArgs.empty() || bExplicitTemplateArguments)
@@ -265,12 +673,19 @@ namespace VeroScript
 			{
 				if (bAmbiguous)
 				{
-					ReportErrorId("diag.ambiguous_generic_function_call", Location, {Name});
+					ReportW4AmbiguityOrNoMatch(true, false);
 					return false;
 				}
-				const std::string TypeArgCount = std::to_string(TypeArgs.size());
-				ReportErrorId("diag.no_generic_function", Location, {Name, TypeArgCount});
+				ReportW4AmbiguityOrNoMatch(true, true);
 				return false;
+			}
+			if (CompilerDetail::HasParameterPackInParams(OutFunction->Parameters))
+			{
+				std::vector<std::string> ConcreteTypes;
+				if (TryInferGenericFunctionTypeParams(*OutFunction, ArgTypeNames, TypeArgs, ConcreteTypes))
+				{
+					OutFunction = SpecializeFunctionPackSignature(*OutFunction, ConcreteTypes);
+				}
 			}
 			return true;
 		}
@@ -281,11 +696,15 @@ namespace VeroScript
 		    Name, ArgTypeNames, ConcreteTypes, &bAmbiguous, true);
 		if (OutFunction)
 		{
+			if (CompilerDetail::HasParameterPackInParams(OutFunction->Parameters))
+			{
+				OutFunction = SpecializeFunctionPackSignature(*OutFunction, ConcreteTypes);
+			}
 			return true;
 		}
 		if (bAmbiguous)
 		{
-			ReportErrorId("diag.ambiguous_generic_function_call", Location, {Name});
+			ReportW4AmbiguityOrNoMatch(true);
 		}
 		return false;
 	}
@@ -301,6 +720,96 @@ namespace VeroScript
 		OutFunction = SelectFreeFunctionOverload(Name, ArgTypeNames, &bAmbiguous);
 		if (bAmbiguous)
 		{
+			// Delegate to detailed W4 ambiguity/no-match reporter by forcing the
+			// type-mismatch/ambiguity path in ResolveGenericFreeFunctionForCall.
+			const std::vector<std::string> LookupNames =
+			    BuildFreeFunctionLookupNames(Name, CurrentModulePath);
+			std::vector<std::size_t> MergedIndices;
+			const auto& Indices = FindDeclarationCandidates(
+			    SourceFunctionNames, LookupNames, MergedIndices, &SourceOperatorAliases);
+
+			auto FormatSig = [&](const FFunctionDecl& Fn, const std::vector<std::string>& Params) -> std::string
+			{
+				std::string Sig = Fn.Name + "(";
+				for (std::size_t I = 0; I < Params.size(); ++I)
+				{
+					if (I > 0) Sig += ", ";
+					Sig += DisplayTypeName(Params[I]);
+				}
+				Sig += ")";
+				return Sig;
+			};
+
+			std::vector<FW4TiedCandidate> Viable;
+			std::vector<std::string> RejectionReasons;
+			for (const auto Index : Indices)
+			{
+				const auto& Fn = ActiveProgram->Functions[Index];
+				if (!TemplateParameterNames(Fn).empty() ||
+				    !CanAccessSymbol(Fn.ModulePath, Fn.bExported, CurrentModulePath) ||
+				    !ParamsAcceptArgCount(Fn.Parameters, ArgTypeNames.size()))
+				{
+					continue;
+				}
+				const auto ParamTypes = CanonicalParamTypeNames(Fn.Parameters, Fn.ModulePath, {});
+				const std::size_t CompareCount = (std::min)(ArgTypeNames.size(), ParamTypes.size());
+				std::vector<int> Scores;
+				Scores.reserve(CompareCount);
+				bool bFailed = false;
+				std::size_t FailedPos = 0;
+				for (std::size_t K = 0; K < CompareCount; ++K)
+				{
+					int S = -1;
+					if (!TryScoreArgParamTypes(ArgTypeNames[K], ParamTypes[K], S))
+					{
+						bFailed = true;
+						FailedPos = K;
+						break;
+					}
+					const bool bParamRef = ParamTypes[K].rfind("ref ", 0) == 0 || ParamTypes[K].rfind("const ref ", 0) == 0;
+					const bool bArgExplicitRef = ArgTypeNames[K].rfind("explicit ref ", 0) == 0;
+					int Adjusted = S * 4;
+					if (bArgExplicitRef && bParamRef) Adjusted += 2;
+					else if (!bArgExplicitRef && !bParamRef) Adjusted += 1;
+					Scores.push_back(Adjusted);
+				}
+				if (bFailed)
+				{
+					RejectionReasons.push_back(
+					    FormatSig(Fn, ParamTypes) + ": arg #" + std::to_string(FailedPos + 1) +
+					    " expected '" + DisplayTypeName(ParamTypes[FailedPos]) + "', got '" +
+					    FormatW4ArgType(DisplayTypeName(ArgTypeNames[FailedPos])) + "'");
+				}
+				else
+				{
+					Viable.push_back({FormatSig(Fn, ParamTypes), std::move(Scores)});
+				}
+			}
+
+			if (Viable.size() >= 2)
+			{
+				bool bIndistinguishable = false;
+				const std::string Summary = BuildW4AmbiguitySummary(std::move(Viable), bIndistinguishable);
+				ReportErrorId(
+				    bIndistinguishable ? "diag.ambiguous_call_to_indistinguishable" : "diag.ambiguous_call_to_details",
+				    Location,
+				    {Name, Summary});
+				return false;
+			}
+			if (!RejectionReasons.empty())
+			{
+				std::sort(RejectionReasons.begin(), RejectionReasons.end());
+				RejectionReasons.erase(std::unique(RejectionReasons.begin(), RejectionReasons.end()), RejectionReasons.end());
+				std::string Summary;
+				const std::size_t Limit = (std::min)(RejectionReasons.size(), static_cast<std::size_t>(4));
+				for (std::size_t I = 0; I < Limit; ++I)
+				{
+					if (I > 0) Summary += "; ";
+					Summary += RejectionReasons[I];
+				}
+				ReportErrorId("diag.no_matching_overload_details", Location, {Name, Summary});
+				return false;
+			}
 			ReportErrorId("diag.ambiguous_call_to", Location, {Name});
 			return false;
 		}
@@ -494,6 +1003,22 @@ namespace VeroScript
 			{
 				continue;
 			}
+			// RET-04 SFINAE (T9): dependent trailing return substitution failure eliminates this candidate.
+			if (Function.bHasTrailingReturn &&
+			    Function.ReturnType.find("decltype(") != std::string::npos)
+			{
+				std::unordered_map<std::string, std::string> ProbeSubst;
+				const auto& ParamNames = TemplateParameterNames(Function);
+				for (std::size_t PIdx = 0; PIdx < ParamNames.size() && PIdx < Arguments.size(); ++PIdx)
+				{
+					ProbeSubst.emplace(ParamNames[PIdx], Arguments[PIdx]);
+				}
+				std::string ProbedRet;
+				if (!ResolveFunctionReturnType(Function, ProbeSubst, ProbedRet, false, &Arguments))
+				{
+					continue;
+				}
+			}
 			const int Score = ScoreSpecializedGenericCall(Function, ArgTypeNames, Arguments);
 			if (Score >= 0)
 			{
@@ -540,10 +1065,29 @@ namespace VeroScript
 						}
 					}
 					if (Other.Generic != Candidate.Generic) return !Other.Generic;
-					return Other.Generic && CompilerDetail::MoreSpecializedTemplatePattern(TemplateParameterNames(*Other.Function), CompilerDetail::TemplateFunctionPatterns(*Other.Function), TemplateParameterNames(*Candidate.Function), CompilerDetail::TemplateFunctionPatterns(*Candidate.Function), [&](const auto& Pattern, const auto& Argument, const auto& Parameter, auto& Binding)
+					if (Other.Generic)
 					{
-						return TryMatchTypeParam(Pattern, Argument, Parameter, Binding);
-					});
+						const bool bOtherParamPack = CompilerDetail::HasParameterPackInParams(Other.Function->Parameters);
+						const bool bCandParamPack = CompilerDetail::HasParameterPackInParams(Candidate.Function->Parameters);
+						if (bOtherParamPack != bCandParamPack)
+						{
+							return !bOtherParamPack;
+						}
+						if (bOtherParamPack && bCandParamPack)
+						{
+							const std::size_t OtherFixed = CompilerDetail::FixedParamCountIncludingPack(Other.Function->Parameters);
+							const std::size_t CandFixed = CompilerDetail::FixedParamCountIncludingPack(Candidate.Function->Parameters);
+							if (OtherFixed != CandFixed)
+							{
+								return OtherFixed > CandFixed;
+							}
+						}
+						return CompilerDetail::MoreSpecializedTemplatePattern(TemplateParameterNames(*Other.Function), CompilerDetail::TemplateFunctionPatterns(*Other.Function), TemplateParameterNames(*Candidate.Function), CompilerDetail::TemplateFunctionPatterns(*Candidate.Function), [&](const auto& Pattern, const auto& Argument, const auto& Parameter, auto& Binding)
+						{
+							return TryMatchTypeParam(Pattern, Argument, Parameter, Binding);
+						});
+					}
+					return false;
 				});
 			}),
 			    Unified.end());
@@ -561,36 +1105,6 @@ namespace VeroScript
 		for (const auto& Entry : Scored)
 		{
 			Best = std::max(Best, Entry.first);
-		}
-		if (Best >= 0)
-		{
-			std::vector<const FFunctionDecl*> Ties;
-			for (const auto& Entry : Scored)
-			{
-				if (Entry.first >= 0)
-				{
-					Ties.push_back(Entry.second);
-				}
-			}
-			const auto OriginalTies = Ties;
-			Ties.erase(std::remove_if(Ties.begin(), Ties.end(), [&](const FFunctionDecl* Candidate)
-			{
-				const auto Params = CanonicalParamTypeNames(Candidate->Parameters, Candidate->ModulePath, {});
-				return std::any_of(OriginalTies.begin(), OriginalTies.end(), [&](const FFunctionDecl* Other)
-				{
-					return Other != Candidate && PreferOperatorReferenceOverload(ArgTypeNames, CanonicalParamTypeNames(Other->Parameters, Other->ModulePath, {}), Params);
-				});
-			}),
-			    Ties.end());
-			if (Ties.size() > 1)
-			{
-				if (OutAmbiguous)
-				{
-					*OutAmbiguous = true;
-				}
-				return nullptr;
-			}
-			return Ties[0];
 		}
 		if (bAllowTypeMismatchCandidate && Best == -2)
 		{
@@ -633,14 +1147,47 @@ namespace VeroScript
 	    const std::unordered_map<std::string, std::string>* EnclosingBindings) const
 	{
 		OutConcreteTypes.clear();
-		if (TemplateParameterNames(Function).empty() || ExplicitTypeArgs.size() > TemplateParameterNames(Function).size() || !ParamsAcceptArgCount(Function.Parameters, ArgTypeNames.size()))
+		if (const auto PackSpecIt = FunctionPackSpecializationKeys.find(&Function);
+		    PackSpecIt != FunctionPackSpecializationKeys.end())
+		{
+			OutConcreteTypes = FunctionPackSpecializations.at(PackSpecIt->second).ConcreteTypes;
+			return true;
+		}
+		const auto& ParamNames = TemplateParameterNames(Function);
+		const bool bHasTemplatePack = !Function.TemplateParameters.IsEmpty() &&
+		                              Function.TemplateParameters.HasOwnParameterPack();
+		const bool bHasParamPack = CompilerDetail::HasParameterPackInParams(Function.Parameters);
+		const bool bArityOk = bHasParamPack
+		    ? ArgTypeNames.size() >= CompilerDetail::FixedParamCountIncludingPack(Function.Parameters)
+		    : ParamsAcceptArgCount(Function.Parameters, ArgTypeNames.size());
+		if (ParamNames.empty() || (!bHasTemplatePack && ExplicitTypeArgs.size() > ParamNames.size()) || !bArityOk)
 		{
 			return false;
 		}
-		OutConcreteTypes.resize(TemplateParameterNames(Function).size());
+		OutConcreteTypes.resize(ParamNames.size());
 		std::vector<std::pair<std::size_t, std::string>> AdditionalValues;
+		const std::size_t PackParamIndex = bHasTemplatePack ? ParamNames.size() - 1 : ParamNames.size();
+		std::vector<std::string> ExplicitPackArgs;
 		for (std::size_t Index = 0; Index < ExplicitTypeArgs.size(); ++Index)
 		{
+			if (bHasTemplatePack && Index >= PackParamIndex)
+			{
+				const bool bValuePack = Function.TemplateParameters.GetParameters()[PackParamIndex].Kind == ETemplateParameterKind::Value;
+				if (bValuePack)
+				{
+					ExplicitPackArgs.push_back(ExplicitTypeArgs[Index]);
+				}
+				else
+				{
+					std::string Qualified = QualifyTypeName(SubstituteTypeName(ExplicitTypeArgs[Index]), CurrentModulePath);
+					if (Qualified.empty())
+					{
+						return false;
+					}
+					ExplicitPackArgs.push_back(std::move(Qualified));
+				}
+				continue;
+			}
 			const bool Value = !Function.TemplateParameters.IsEmpty() && Function.TemplateParameters.GetParameters()[Index].Kind == ETemplateParameterKind::Value;
 			OutConcreteTypes[Index] = Value ? ExplicitTypeArgs[Index]
 			                                : QualifyTypeName(SubstituteTypeName(ExplicitTypeArgs[Index]), CurrentModulePath);
@@ -654,7 +1201,9 @@ namespace VeroScript
 			}
 		}
 		const bool bVariadic = IsVariadicParamList(Function.Parameters);
-		const std::size_t FixedCount = FixedParamCount(Function.Parameters);
+		const std::size_t FixedCount = bHasParamPack
+		    ? CompilerDetail::FixedParamCountIncludingPack(Function.Parameters)
+		    : FixedParamCount(Function.Parameters);
 		const auto StripRefPrefix = [](const std::string& TypeName) -> std::string
 		{
 			if (TypeName.rfind("const lvalue ", 0) == 0) return TypeName.substr(13);
@@ -672,7 +1221,63 @@ namespace VeroScript
 			}
 			return TypeName;
 		};
-		for (std::size_t ArgumentIndex = 0; ArgumentIndex < ArgTypeNames.size(); ++ArgumentIndex)
+		std::vector<std::string> DeducedPackArgs;
+		if (bHasTemplatePack)
+		{
+			const auto& PackRecord = Function.TemplateParameters.GetParameters()[PackParamIndex];
+			if (bHasParamPack && PackRecord.Kind == ETemplateParameterKind::Type)
+			{
+				const std::size_t PackArgCount = ArgTypeNames.size() - FixedCount;
+				// Explicit pack prefix binds the first ExplicitPackArgs.size() pack elements;
+				// missing function arguments for explicitly bound pack elements must fail (e.g. `count<int>()`).
+				if (PackArgCount < ExplicitPackArgs.size())
+				{
+					return false;
+				}
+				DeducedPackArgs = ExplicitPackArgs;
+				const std::string RawPackPattern = StripRefPrefix(Function.Parameters.back().TypeName);
+				std::string PackPattern;
+				{
+					std::unordered_map<std::string, std::string> IdentityBindings = ActiveTypeSubst;
+					for (const std::string& ParamName : ParamNames)
+					{
+						IdentityBindings[ParamName] = ParamName;
+					}
+					CompilerDetail::FTemplateBindingScope Scope(
+					    const_cast<VeroScriptCompiler*>(this)->ActiveTypeSubst, IdentityBindings);
+					PackPattern = ExpandUserTypeAlias(
+					    RawPackPattern, Function.ModulePath.empty() ? CurrentModulePath : Function.ModulePath);
+					PackPattern.assign(Runtime::StripTrailingConstQualifier(PackPattern));
+				}
+				for (std::size_t PackElemIdx = ExplicitPackArgs.size(); PackElemIdx < PackArgCount; ++PackElemIdx)
+				{
+					const std::string& ArgTypeName = ArgTypeNames[FixedCount + PackElemIdx];
+					if (ArgTypeName.empty())
+					{
+						return false;
+					}
+					const std::string ArgType = CanonicalTypeNameForCoercion(StripRefPrefix(ArgTypeName));
+					std::string Candidate;
+					if (!TryMatchTypeParam(PackPattern, ArgType, PackRecord.Name, Candidate))
+					{
+						return false;
+					}
+					Candidate = CanonicalTypeNameForCoercion(Candidate);
+					if (Candidate.empty())
+					{
+						return false;
+					}
+					DeducedPackArgs.push_back(std::move(Candidate));
+				}
+				OutConcreteTypes[PackParamIndex] = CompilerDetail::EncodePackBinding(DeducedPackArgs);
+			}
+			else
+			{
+				OutConcreteTypes[PackParamIndex] = CompilerDetail::EncodePackBinding(ExplicitPackArgs);
+			}
+		}
+		const std::size_t FixedArgLimit = bHasParamPack ? FixedCount : ArgTypeNames.size();
+		for (std::size_t ArgumentIndex = 0; ArgumentIndex < FixedArgLimit; ++ArgumentIndex)
 		{
 			const std::string& ArgTypeName = ArgTypeNames[ArgumentIndex];
 			if (ArgTypeName.empty())
@@ -685,13 +1290,14 @@ namespace VeroScript
 				return false;
 			}
 			const std::string RawParamPattern = StripRefPrefix(
-			    bVariadicArgument
-			        ? Function.Parameters.back().TypeName
-			        : Function.Parameters[ArgumentIndex].TypeName);
+			    EffectiveParamTypeName(
+			        bVariadicArgument
+			            ? Function.Parameters.back()
+			            : Function.Parameters[ArgumentIndex]));
 			std::string ParamPattern;
 			{
 				std::unordered_map<std::string, std::string> IdentityBindings = ActiveTypeSubst;
-				for (const std::string& ParamName : TemplateParameterNames(Function))
+				for (const std::string& ParamName : ParamNames)
 				{
 					IdentityBindings[ParamName] = ParamName;
 				}
@@ -703,7 +1309,7 @@ namespace VeroScript
 			}
 			const std::string ArgType = CanonicalTypeNameForCoercion(
 			    StripRefPrefix(ArgTypeName));
-			for (std::size_t TypeIndex = 0; TypeIndex < TemplateParameterNames(Function).size(); ++TypeIndex)
+			for (std::size_t TypeIndex = 0; TypeIndex < PackParamIndex; ++TypeIndex)
 			{
 				if (TypeIndex < ExplicitTypeArgs.size())
 				{
@@ -716,7 +1322,7 @@ namespace VeroScript
 					bMatched = TryMatchTypeParam(
 					    MakeDynamicArrayTypeName(ParamPattern),
 					    ArgType,
-					    TemplateParameterNames(Function)[TypeIndex],
+					    ParamNames[TypeIndex],
 					    Candidate);
 				}
 				if (!bMatched)
@@ -724,7 +1330,7 @@ namespace VeroScript
 					bMatched = TryMatchTypeParam(
 					    ParamPattern,
 					    ArgType,
-					    TemplateParameterNames(Function)[TypeIndex],
+					    ParamNames[TypeIndex],
 					    Candidate);
 				}
 				if (!bMatched)
@@ -803,12 +1409,38 @@ namespace VeroScript
 	    const std::vector<std::string>& ArgTypeNames,
 	    const std::vector<std::string>& ConcreteTypes) const
 	{
-		if (!ParamsAcceptArgCount(Function.Parameters, ArgTypeNames.size()))
+		const bool bHasParamPack = CompilerDetail::HasParameterPackInParams(Function.Parameters);
+		const bool bArityOk = bHasParamPack
+		    ? ArgTypeNames.size() >= CompilerDetail::FixedParamCountIncludingPack(Function.Parameters)
+		    : ParamsAcceptArgCount(Function.Parameters, ArgTypeNames.size());
+		if (!bArityOk)
 		{
 			return -1;
 		}
 		const std::vector<std::string> ParamTypes =
 		    SpecializedFreeFunctionParamTypes(Function, ConcreteTypes);
+		if (bHasParamPack)
+		{
+			if (ParamTypes.size() != ArgTypeNames.size())
+			{
+				return -1;
+			}
+			int Score = 0;
+			for (std::size_t Index = 0; Index < ArgTypeNames.size(); ++Index)
+			{
+				if (ArgTypeNames[Index].empty())
+				{
+					continue;
+				}
+				int Contribution = 0;
+				if (!TryScoreArgParamTypes(ArgTypeNames[Index], ParamTypes[Index], Contribution))
+				{
+					return -1;
+				}
+				Score += Contribution;
+			}
+			return Score;
+		}
 		if (ParamTypes.size() != Function.Parameters.size())
 		{
 			return -1;
@@ -926,33 +1558,60 @@ namespace VeroScript
 				break;
 			}
 			const std::string& Concrete = ConcreteTypes[ParamIndex];
-			const std::string BoundAsWritten = SubstituteTypeNameWith(
-			    Bound.InterfaceTypeName,
-			    LocalSubst);
-			std::string ResolvedIface;
-			// Ensure may instantiate generic interfaces into Module (non-const).
-			// Failures must not leak diagnostics — this helper is silent by contract.
-			if (!const_cast<VeroScriptCompiler*>(this)->EnsureInterfaceTypeResolved(
-			        QualifyTypeName(
-			            NormalizeTypeAlias(BoundAsWritten, ModulePath),
-			            ModulePath),
-			        ResolvedIface,
-			        nullptr,
-			        {}))
+			std::vector<std::string> ElementsToCheck;
+			if (CompilerDetail::IsPackBinding(Concrete))
 			{
-				RestoreSilentState();
-				bSatisfied = false;
-				break;
+				if (!CompilerDetail::DecodePackBinding(Concrete, ElementsToCheck))
+				{
+					RestoreSilentState();
+					bSatisfied = false;
+					break;
+				}
+				if (ElementsToCheck.empty())
+				{
+					continue;
+				}
 			}
-			const std::string ConcreteCanonical = CanonicalTypeNameForCoercion(
-			    QualifyTypeName(
-			        NormalizeTypeAlias(Concrete, PreviousModulePath),
-			        PreviousModulePath));
-			const std::string InterfaceCanonical = CanonicalTypeNameForCoercion(ResolvedIface);
-			if (!IsSubtypeOf(ConcreteCanonical, InterfaceCanonical))
+			else
 			{
-				RestoreSilentState();
-				bSatisfied = false;
+				ElementsToCheck.push_back(Concrete);
+			}
+			for (const std::string& ElementConcrete : ElementsToCheck)
+			{
+				auto ElemSubst = LocalSubst;
+				ElemSubst[Bound.TypeParam] = ElementConcrete;
+				const std::string BoundAsWritten = SubstituteTypeNameWith(
+				    Bound.InterfaceTypeName,
+				    ElemSubst);
+				std::string ResolvedIface;
+				// Ensure may instantiate generic interfaces into Module (non-const).
+				// Failures must not leak diagnostics — this helper is silent by contract.
+				if (!const_cast<VeroScriptCompiler*>(this)->EnsureInterfaceTypeResolved(
+				        QualifyTypeName(
+				            NormalizeTypeAlias(BoundAsWritten, ModulePath),
+				            ModulePath),
+				        ResolvedIface,
+				        nullptr,
+				        {}))
+				{
+					RestoreSilentState();
+					bSatisfied = false;
+					break;
+				}
+				const std::string ConcreteCanonical = CanonicalTypeNameForCoercion(
+				    QualifyTypeName(
+				        NormalizeTypeAlias(ElementConcrete, PreviousModulePath),
+				        PreviousModulePath));
+				const std::string InterfaceCanonical = CanonicalTypeNameForCoercion(ResolvedIface);
+				if (!IsSubtypeOf(ConcreteCanonical, InterfaceCanonical))
+				{
+					RestoreSilentState();
+					bSatisfied = false;
+					break;
+				}
+			}
+			if (!bSatisfied)
+			{
 				break;
 			}
 		}
@@ -1080,6 +1739,22 @@ namespace VeroScript
 		for (std::size_t TypeIndex = 0; TypeIndex < TemplateParameterNames(Function).size(); ++TypeIndex)
 		{
 			FunctionSubst.emplace(TemplateParameterNames(Function)[TypeIndex], GenericConcreteTypes[TypeIndex]);
+		}
+		if (CompilerDetail::HasParameterPackInParams(Function.Parameters))
+		{
+			std::vector<FFunctionParam> ExpandedParams;
+			std::string PackErr;
+			if (!CompilerDetail::ExpandFunctionParameterList(
+			        Function.Parameters, FunctionSubst,
+			        [this](const std::string& T, const std::unordered_map<std::string, std::string>& S)
+			        {
+				        return SubstituteTypeNameWith(T, S);
+			        },
+			        ExpandedParams, FunctionSubst, PackErr))
+			{
+				return {};
+			}
+			return CanonicalParamTypeNames(ExpandedParams, Function.ModulePath, FunctionSubst);
 		}
 		// Keep encoding in sync with CanonicalParamTypeNames (ref / const ref / ...).
 		return CanonicalParamTypeNames(Function.Parameters, Function.ModulePath, FunctionSubst);

@@ -2865,22 +2865,30 @@ namespace VeroScript
 	    const std::vector<FValue>& Arguments,
 	    FObjectHandle& OutObject)
 	{
-		return ConstructObjectInternal(TypeName, Arguments, OutObject, false);
+		return ConstructObjectInternal(TypeName, Arguments, nullptr, OutObject, false);
+	}
+
+	FRunResult VeroScriptSession::ConstructObject(
+	    const std::string_view TypeName,
+	    std::vector<FValue>& Arguments,
+	    FObjectHandle& OutObject)
+	{
+		return ConstructObjectInternal(TypeName, Arguments, &Arguments, OutObject, false);
 	}
 
 	FRunResult VeroScriptSession::CreateObjectStorage(const std::string_view TypeName, FObjectHandle& OutObject)
 	{
-		return ConstructObjectInternal(TypeName, {}, OutObject, true);
+		return ConstructObjectInternal(TypeName, {}, nullptr, OutObject, true);
 	}
 
 	FRunResult VeroScriptSession::CreateObjectPrototype(const std::string_view TypeName, FObjectHandle& OutPrototype)
 	{
-		return ConstructObjectInternal(TypeName, {}, OutPrototype, true, true);
+		return ConstructObjectInternal(TypeName, {}, nullptr, OutPrototype, true, true);
 	}
 
 	FRunResult VeroScriptSession::ConstructObjectInternal(const std::string_view TypeName,
-	    const std::vector<FValue>& Arguments, FObjectHandle& OutObject, const bool bHostStorage,
-	    const bool bDetachedPrototype)
+	    const std::vector<FValue>& Arguments, std::vector<FValue>* const OutArguments,
+	    FObjectHandle& OutObject, const bool bHostStorage, const bool bDetachedPrototype)
 	{
 		if (RequiresReset()) return MakeResetRequiredResult();
 		if (HasPreparedReload()) return MakePreparedReloadResult();
@@ -2979,7 +2987,7 @@ namespace VeroScript
 			    *Module, TypeName, Arguments, Output.Value,
 			    PersistentExecutionState(),
 			    &EffectiveBindings().GetNativeFunctions(), PendingHotReloadRollback.get(), bHostStorage,
-			    bDetachedPrototype);
+			    bDetachedPrototype, OutArguments);
 			DebugScope.Finish();
 			FRunResult Result = FinishVmCall(Vm, Bridge.ErrorStream(), &LastJitStats, &LastJitDiagnostics);
 			if (!bExecuted && Result.bSuccess)
@@ -2990,7 +2998,7 @@ namespace VeroScript
 				Result.Diagnostics = {Result.Error};
 				EngineInternal::WriteError(Bridge.ErrorStream(), Result.Error);
 			}
-			if (!bExecuted)
+			if (!bExecuted || Result.bExitRequested)
 			{
 				Output.Value = {};
 			}
@@ -2998,7 +3006,7 @@ namespace VeroScript
 			return Result;
 		};
 		FRunResult Completed = ValueSafePoint.Ready() ? Dispatch() : FRunResult{};
-		ValueSafePoint.Arguments = nullptr; // constructor inputs are no longer borrowed
+		ValueSafePoint.Arguments = OutArguments;
 		return ValueSafePoint.Finish(std::move(Completed));
 	}
 

@@ -874,9 +874,14 @@ def _mobile_artifact_businesses(path: str, selected) -> tuple[str, ...]:
 	return (artifact_business(path),)
 
 
-def verify_mobile_release(root: Path, manifest: dict, repo: Path | None, *, businesses=None, partial_businesses=None) -> dict:
+def verify_mobile_release(root: Path, manifest: dict, repo: Path | None, *, businesses=None, partial_businesses=None,
+						  jobs: int | None = None, _audit_context: dict | None = None) -> dict:
+	import concurrent.futures
 	from veroscript_business_release import artifact_business
+	from veroscript_release import default_verification_jobs, run_once_in_context
 	target = manifest['target']
+	worker_count = default_verification_jobs(jobs)
+	repo_key = str(repo.resolve()) if repo is not None else None
 	selected = manifest.get('selectedBusinesses')
 	if (not isinstance(selected, list) or not selected or any(not isinstance(b, str) for b in selected) or len(set(selected)) != len(selected)
 			or not set(selected).issubset(target_businesses(target, optional=True))
@@ -915,6 +920,7 @@ def verify_mobile_release(root: Path, manifest: dict, repo: Path | None, *, busi
 			if item['path'] != ('symbols/' if symbol else 'mobile/') + name:
 				raise ValueError('Unexpected mobile release artifact route')
 			groups[business].append(item)
+	tasks = []
 	for business, items in groups.items():
 		v = versions[business]
 		native_version = native_versions[business]
@@ -925,77 +931,121 @@ def verify_mobile_release(root: Path, manifest: dict, repo: Path | None, *, busi
 			raise ValueError(f'Incomplete or unexpected mobile {business} artifacts')
 		if manifest.get('businessBuildIds', {}).get(business) != artifact_build_id(items):
 			raise ValueError('Mobile business artifact/build identity mismatch')
+		total_size = sum(item.get('size', 0) for item in items)
 		if business == 'CSharp':
-			package = root / 'mobile' / next(iter(expected))
-			frameworks = verify_csharp_package(package, v, repo)
-			for item in items:
-				if Path(item['path']).name == f'VeroScript.CSharp.{v}.snupkg':
-					verify_csharp_symbols(root / item['path'], v, frameworks)
-				elif Path(item['path']).name != f'VeroScript.CSharp.{v}.nupkg':
-					from veroscript_business_release import artifact_support, distribution_identity
-					path = root / item['path']
-					if distribution_identity(path) != ('CSharp', v):
-						raise ValueError('C# companion package identity/version mismatch')
-					verify_functional_payload(checked_zip_entries(path, max_entry_bytes=4096))
-					artifact_support(path, item['path'], 'CSharp', 'any')
+			def _verify_csharp(b_items=items, b_ver=v, b_expected=expected):
+				csharp_sig = tuple(sorted((Path(it['path']).name, it['sha256'].lower()) for it in b_items))
+				def _run():
+					package = root / 'mobile' / next(iter(b_expected))
+					frameworks = verify_csharp_package(package, b_ver, repo)
+					for item in b_items:
+						if Path(item['path']).name == f'VeroScript.CSharp.{b_ver}.snupkg':
+							verify_csharp_symbols(root / item['path'], b_ver, frameworks)
+						elif Path(item['path']).name != f'VeroScript.CSharp.{b_ver}.nupkg':
+							from veroscript_business_release import artifact_support, distribution_identity
+							path = root / item['path']
+							if distribution_identity(path) != ('CSharp', b_ver):
+								raise ValueError('C# companion package identity/version mismatch')
+							verify_functional_payload(checked_zip_entries(path, max_entry_bytes=4096))
+							artifact_support(path, item['path'], 'CSharp', 'any')
+					return True
+				run_once_in_context(_audit_context, ('mobile-csharp', b_ver, csharp_sig, repo_key), _run)
+			tasks.append((total_size, business, _verify_csharp))
 			continue
 		if business in {'JavaScript', 'TypeScript'}:
 			for item in items:
-				verify_react_native_mobile_package(root / item['path'], v)
+				def _verify_rn(it=item, b_ver=v):
+					run_once_in_context(
+						_audit_context,
+						('mobile-rn', it['sha256'].lower(), b_ver),
+						lambda: verify_react_native_mobile_package(root / it['path'], b_ver),
+					)
+				tasks.append((item.get('size', 0), f'{business}:{item["path"]}', _verify_rn))
 			continue
 		if business == 'VisualBasic':
-			package = root / 'mobile' / next(iter(expected))
-			verify_visualbasic_mobile_package(package, v, csharp_version=versions.get('CSharp'))
-			for item in items:
-				if Path(item['path']).name == f'VeroScript.VisualBasic.{v}.snupkg':
-					entries = checked_zip_entries(root / item['path'], max_entry_bytes=4096)
-					if not any(name.endswith('.pdb') for name in entries):
-						raise ValueError('Missing Visual Basic mobile NuGet debug symbols')
+			def _verify_vb(b_items=items, b_ver=v, b_expected=expected, cs_ver=versions.get('CSharp')):
+				vb_sig = tuple(sorted((Path(it['path']).name, it['sha256'].lower()) for it in b_items))
+				def _run():
+					package = root / 'mobile' / next(iter(b_expected))
+					verify_visualbasic_mobile_package(package, b_ver, csharp_version=cs_ver)
+					for item in b_items:
+						if Path(item['path']).name == f'VeroScript.VisualBasic.{b_ver}.snupkg':
+							entries = checked_zip_entries(root / item['path'], max_entry_bytes=4096)
+							if not any(name.endswith('.pdb') for name in entries):
+								raise ValueError('Missing Visual Basic mobile NuGet debug symbols')
+					return True
+				run_once_in_context(_audit_context, ('mobile-vb', b_ver, cs_ver, vb_sig), _run)
+			tasks.append((total_size, business, _verify_vb))
 			continue
 		if business == 'Lua':
 			for item in items:
-				verify_lua_mobile_sdk(root / item['path'], target, v)
+				tasks.append((item.get('size', 0), f'{business}:{item["path"]}',
+					lambda it=item, b_ver=v: verify_lua_mobile_sdk(root / it['path'], target, b_ver)))
 			continue
 		if business == 'Rust':
 			from veroscript_language_distributions import verify_language_artifact
 			for item in items:
-				verify_language_artifact(root / item['path'], 'Rust', v, repo=repo)
+				def _verify_rust(it=item, b_ver=v):
+					run_once_in_context(
+						_audit_context,
+						('lang-artifact', it['sha256'].lower(), 'Rust', b_ver, repo_key),
+						lambda: verify_language_artifact(root / it['path'], 'Rust', b_ver, repo=repo),
+					)
+				tasks.append((item.get('size', 0), f'{business}:{item["path"]}', _verify_rust))
 			continue
 		for item in items:
-			path = root / item['path']
-			if business in MODULE_BUSINESSES and path.name in optional_artifact_names(business, target, v):
-				from veroscript_module_symbols import verify_module_symbols
-				verify_module_symbols(path, business, v, target, peer_directory=root)
-				continue
-			if business == 'Jit':
-				verify_functional_payload(checked_zip_entries(path))
-				verify_android_jit_aar(path)
-				if repo:
-					with zipfile.ZipFile(path) as archive:
-						for name, source in {'LICENSE': 'LICENSE', 'LICENSE.md': 'Modules/Execution/VeroScriptAsmJit/ThirdParty/asmjit/LICENSE.md',
-							'VERSION.txt': 'Modules/Execution/VeroScriptAsmJit/ThirdParty/asmjit/VERSION.txt'}.items():
-							if archive.read('assets/veroscript/licenses/asmjit/' + name) != (module_root(repo) / source).read_bytes():
-								raise ValueError('Stale Android backend redistribution notice: ' + name)
-			else:
-				with tempfile.TemporaryDirectory(prefix='vero-mobile-archive-audit-') as temporary:
-					enclosing = path.stem
-					extract_archive(path, Path(temporary), enclosing=enclosing)
-					payload = Path(temporary) / enclosing
-					seal = verify_inventory(payload, 'mobile-release.json')
-					if any(seal.get(key) != value for key, value in {
-						'schemaVersion': 1, 'business': business, 'target': target, 'version': v, 'nativeVersion': native_version}.items()):
-						raise ValueError('Mobile archive identity/version mismatch')
-					# The inner producer's inventory deliberately excludes the outer release seal.
-					(payload / 'mobile-release.json').unlink()
-					if business == 'Python':
-						minor = verify_python_sdk(payload, target, native_version, repo)
-						if path.name != f'VeroScriptPythonMobile-{v}-{target}-cp{minor.replace(".", "")}.zip':
-							raise ValueError('Mobile Python filename/ABI mismatch')
-					elif business in MOBILE_NATIVE_BUSINESSES:
-						from veroscript_mobile_native import verify_native_cmake_sdk
-						verify_native_cmake_sdk(payload, business, target, native_version, repo)
-					else:
-						verify_native_sdk(payload, target, native_version, repo)
+			def _verify_item(it=item, b_name=business, b_ver=v, b_native=native_version):
+				path = root / it['path']
+				if b_name in MODULE_BUSINESSES and path.name in optional_artifact_names(b_name, target, b_ver):
+					from veroscript_module_symbols import verify_module_symbols
+					verify_module_symbols(path, b_name, b_ver, target, peer_directory=root)
+					return
+				if b_name == 'Jit':
+					verify_functional_payload(checked_zip_entries(path))
+					verify_android_jit_aar(path)
+					if repo:
+						with zipfile.ZipFile(path) as archive:
+							for name, source in {'LICENSE': 'LICENSE', 'LICENSE.md': 'Modules/Execution/VeroScriptAsmJit/ThirdParty/asmjit/LICENSE.md',
+								'VERSION.txt': 'Modules/Execution/VeroScriptAsmJit/ThirdParty/asmjit/VERSION.txt'}.items():
+								if archive.read('assets/veroscript/licenses/asmjit/' + name) != (module_root(repo) / source).read_bytes():
+									raise ValueError('Stale Android backend redistribution notice: ' + name)
+				else:
+					with tempfile.TemporaryDirectory(prefix='vero-mobile-archive-audit-') as temporary:
+						enclosing = path.stem
+						extract_archive(path, Path(temporary), enclosing=enclosing)
+						payload = Path(temporary) / enclosing
+						seal = verify_inventory(payload, 'mobile-release.json')
+						if any(seal.get(key) != value for key, value in {
+							'schemaVersion': 1, 'business': b_name, 'target': target, 'version': b_ver, 'nativeVersion': b_native}.items()):
+							raise ValueError('Mobile archive identity/version mismatch')
+						# The inner producer's inventory deliberately excludes the outer release seal.
+						(payload / 'mobile-release.json').unlink()
+						if b_name == 'Python':
+							minor = verify_python_sdk(payload, target, b_native, repo)
+							if path.name != f'VeroScriptPythonMobile-{b_ver}-{target}-cp{minor.replace(".", "")}.zip':
+								raise ValueError('Mobile Python filename/ABI mismatch')
+						elif b_name in MOBILE_NATIVE_BUSINESSES:
+							from veroscript_mobile_native import verify_native_cmake_sdk
+							verify_native_cmake_sdk(payload, b_name, target, b_native, repo)
+						else:
+							verify_native_sdk(payload, target, b_native, repo)
+			tasks.append((item.get('size', 0), f'{business}:{item["path"]}', _verify_item))
+	external_executor = _audit_context.get('executor') if _audit_context is not None else None
+	owned_executor = (concurrent.futures.ThreadPoolExecutor(max_workers=worker_count)
+		if external_executor is None and worker_count > 1 and len(tasks) > 1 else None)
+	executor = external_executor or owned_executor
+	try:
+		if executor is not None and len(tasks) > 1:
+			submit_order = sorted(range(len(tasks)), key=lambda idx: (-tasks[idx][0], idx))
+			futures = {idx: executor.submit(tasks[idx][2]) for idx in submit_order}
+			for idx in range(len(tasks)):
+				futures[idx].result()
+		else:
+			for _, _, fn in tasks:
+				fn()
+	finally:
+		if owned_executor is not None:
+			owned_executor.shutdown(wait=True)
 	return manifest
 
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptCompiler.h"
+#include "VeroScriptCompilerAnalysis.h"
 
 #include "VeroScriptAst.h"
 #include "VeroScriptBuiltins.h"
@@ -201,11 +202,7 @@ namespace VeroScript
 		// choose a different parameter overload for the list.
 		if (SourceExpr.Kind == EExprKind::ArrayInit &&
 		    static_cast<const FArrayInitExpr&>(SourceExpr).TypeName.empty() &&
-		    EffectiveTarget == NormalizeTypeAlias(SubstituteTypeName(ExpressionExpectedType)) &&
-		    (Runtime::IsDynamicArrayTypeName(EffectiveTarget) || Runtime::IsNativeArrayTypeName(EffectiveTarget) ||
-		        Runtime::IsSetTypeName(EffectiveTarget) || Runtime::IsMultiSetTypeName(EffectiveTarget) ||
-		        Runtime::IsOrderedMultiSetTypeName(EffectiveTarget) || Runtime::IsDequeTypeName(EffectiveTarget) ||
-		        Runtime::IsQueueTypeName(EffectiveTarget) || Runtime::IsStackTypeName(EffectiveTarget)))
+		    EffectiveTarget == NormalizeTypeAlias(SubstituteTypeName(ExpressionExpectedType)))
 		{
 			return true;
 		}
@@ -215,8 +212,40 @@ namespace VeroScript
 		std::string SourceTypeName;
 		if (!TryResolveExprTypeName(SourceExpr, SourceTypeName))
 		{
-			ReportErrorId("diag.cannot_convert_expression_of_unknown_type_to", Location, {DisplayTypeName(EffectiveTarget)});
-			return false;
+			if (SourceExpr.Kind == EExprKind::Call)
+			{
+				const auto& SourceCall = static_cast<const FCallExpr&>(SourceExpr);
+				bool bHasBareList = false;
+				std::vector<std::string> ArgTypes;
+				ArgTypes.reserve(SourceCall.GetArguments().size());
+				for (const FExpr* Arg : SourceCall.GetArguments())
+				{
+					if (Arg && Arg->Kind == EExprKind::ArrayInit &&
+					    static_cast<const FArrayInitExpr*>(Arg)->TypeName.empty())
+					{
+						bHasBareList = true;
+					}
+					ArgTypes.push_back(Arg ? EncodeOperatorArgType(*Arg) : std::string{});
+				}
+				if (bHasBareList && SourceCall.TypeArgs.empty() && !SourceCall.bExplicitTemplateArguments)
+				{
+					const FFunctionDecl* ResolvedFunc = nullptr;
+					std::string ResolvedLinkage;
+					if (ResolveFunctionForCallWithBraceLists(SourceCall, ArgTypes, ResolvedFunc, ResolvedLinkage, Location) && ResolvedFunc)
+					{
+						SourceTypeName = ResolvedFunc->ReturnType.empty()
+						    ? "void"
+						    : QualifyTypeName(
+						          NormalizeTypeAlias(ResolvedFunc->ReturnType, ResolvedFunc->ModulePath),
+						          ResolvedFunc->ModulePath);
+					}
+				}
+			}
+			if (SourceTypeName.empty())
+			{
+				ReportErrorId("diag.cannot_convert_expression_of_unknown_type_to", Location, {DisplayTypeName(EffectiveTarget)});
+				return false;
+			}
 		}
 
 		if (SourceTypeName == "nullptr" && bScalarTarget)
@@ -256,10 +285,13 @@ namespace VeroScript
 		const bool bSourceObjConst = Runtime::HasLeadingConstQualifier(SourceTypeName);
 		if (bSourceObjConst && !bTargetObjConst && IsObjectHandleType(TargetTypeName, CurrentModulePath))
 		{
+			auto [SourceDisplay, TargetDisplay] = CompilerDetail::FormatDisambiguatedTypeNamePair(
+			    SourceTypeName, TargetTypeName,
+			    DisplayTypeName(SourceTypeName), DisplayTypeName(TargetTypeName));
 			ReportErrorId(
 			    "diag.cannot_convert_to",
 			    Location,
-			    {DisplayTypeName(SourceTypeName), DisplayTypeName(TargetTypeName)});
+			    {std::move(SourceDisplay), std::move(TargetDisplay)});
 			return false;
 		}
 		if (bTargetObjConst)
@@ -437,10 +469,13 @@ namespace VeroScript
 			{
 				return !HasError();
 			}
+			auto [SourceDisplay, TargetDisplay] = CompilerDetail::FormatDisambiguatedTypeNamePair(
+			    SourceTypeName, TargetTypeName,
+			    DisplayTypeName(SourceTypeName), DisplayTypeName(TargetTypeName));
 			ReportErrorId(
 			    "diag.cannot_convert_to",
 			    Location,
-			    {DisplayTypeName(SourceTypeName), DisplayTypeName(TargetTypeName)});
+			    {std::move(SourceDisplay), std::move(TargetDisplay)});
 			return false;
 		}
 

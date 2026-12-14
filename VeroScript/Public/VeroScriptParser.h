@@ -43,6 +43,8 @@ namespace VeroScript
 	struct FInterfaceDecl;
 	struct FTypeMemberBinding;
 	struct FTypeMemberLookupView;
+	struct FPlaceholderSpec;
+	enum class EInitializerKind : std::uint8_t;
 
 	/**
 	 * Recursive-descent parser: token stream -> FProgram AST.
@@ -224,9 +226,42 @@ namespace VeroScript
 		std::string ParseTemplateArgumentName();
 		std::string ParseTemplateValueSource();
 		std::string ParseExpressionTypeArgumentName(bool bAllowReference = false);
+		std::string ParseTraitTypeArgumentName();
 		// Parses a callable return type. Internally references are canonicalized as
 		// `ref T` / `const ref T`, while source syntax remains C++-style `T&`.
 		std::string ParseReturnTypeName();
+		// 0.8.1 RET-01 / RET-05: parses return type preserving placeholder & qualifier metadata.
+		std::string ParseReturnTypeSpec(
+			FPlaceholderSpec& OutPlaceholder,
+			bool bAllowAutoPlaceholder,
+			bool bAllowDecltypeAuto);
+		// 0.8.1 RET-04: parses optional `-> ReturnType` after function/method/lambda parameters.
+		bool ParseOptionalTrailingReturnType(
+			FPlaceholderSpec& InOutPlaceholder,
+			std::string& InOutReturnType,
+			bool& OutHasTrailingReturn,
+			FSourceLocation& OutArrowLocation,
+			FSourceRange& OutTrailingRange,
+			bool bAllowTrailingDecltypeAuto = false);
+		// 0.8.1 TYPE-01: `decltype(expr)` parsing & disambiguation.
+		bool LooksLikeDecltypeTypeAt(std::size_t Index) const;
+		bool TrySkipDecltypeTypeTokens(std::size_t& Index) const;
+		std::string ParseDecltypeTypeName(bool bAllowDecltypeAuto, FPlaceholderSpec* OutPlaceholder = nullptr);
+		// 0.8.1 PACK-01: pack queries, `sizeof...(pack)`, fold expressions.
+		bool TypeNameMentionsActiveTypePack(std::string_view TypeName) const;
+		std::unique_ptr<FExpr> ParseSizeofPackExpr(const FSourceLocation& Location);
+		std::unique_ptr<FExpr> TryParseFoldExprAfterOpenParen(
+			std::size_t Begin,
+			const FSourceLocation& OpenParenLocation);
+		// 0.8.1 BIND-01: local structured binding (`auto [a, b] = expr;`).
+		bool LooksLikeStructuredBindingDecl() const;
+		std::unique_ptr<FStmt> ParseStructuredBindingStmt(const FSourceLocation& Location);
+		// 0.8.1 FLOW-01: `if (init; cond)` / `switch (init; expr)` / `if constexpr (init; cond)`.
+		bool HasTopLevelSemicolonInConditionParens(
+			std::size_t OpenParenIndex,
+			std::size_t& OutSemicolonIndex,
+			std::size_t& OutCloseParenIndex) const;
+		std::unique_ptr<FStmt> ParseConditionInitStatement(bool bConstexprIf);
 		std::unique_ptr<FStmt> ParseStatement();
 		std::unique_ptr<FStmt> ParseStatementCore();
 		std::unique_ptr<FBlockStmt> ParseBlock();
@@ -408,13 +443,17 @@ namespace VeroScript
 			std::vector<std::string>& Activated);
 		bool ConsumeMethodTemplate(const FCallableTemplateHeader& Header);
 		bool ParseTemplateMember(std::vector<FMethodDecl>& Methods, EMemberAccess Access, FDeclMeta&& Meta,
-			bool bInterface);
+			bool bInterface, std::vector<FConstructorDecl>* Constructors = nullptr,
+			std::string_view OwnerTypeName = {});
 
 		bool ParseConstructorDecl(
 			std::string_view TypeName,
 			std::vector<FConstructorDecl>& OutConstructors,
 			EMemberAccess Access = EMemberAccess::Public,
-			FDeclMeta&& DeclMeta = {});
+			FDeclMeta&& DeclMeta = {},
+			std::vector<std::string> PrefixTypeParams = {},
+			std::vector<std::string> PrefixTypeParamDefaults = {},
+			FTemplateParameterList PrefixTemplateParameters = {});
 		bool ClassifyConstructorFieldInitializers(
 			std::vector<FConstructorDecl>& Constructors,
 			const std::vector<FFieldDecl>& Fields);
@@ -487,7 +526,8 @@ namespace VeroScript
 		enum class EVariableInitializerContext { Other, LocalValue, LocalReference };
 		std::unique_ptr<FExpr> ParseTypedVarInitializer(
 		    const std::string& TypeName, bool bAllowOmitEquals,
-		    EVariableInitializerContext Context = EVariableInitializerContext::Other);
+		    EVariableInitializerContext Context = EVariableInitializerContext::Other,
+		    EInitializerKind* OutInitializerKind = nullptr);
 		std::string ResolveBraceInitializerTypeName(std::string TypeName) const;
 		bool TypeSupportsBraceInitializer(const std::string& TypeName) const;
 		bool TryGetBraceElementType(const std::string& TypeName, std::string& OutElementType) const;
@@ -548,6 +588,10 @@ namespace VeroScript
 		mutable std::shared_ptr<FLookupProof> LookupProof;
 		std::unordered_set<std::string> ActiveTypeParams;
 		std::unordered_map<std::string, FTemplateParameter> ActiveValueParams;
+		// 0.8.1 PACK-01: active template parameter packs and function parameter packs in current lexical scope.
+		std::unordered_set<std::string> ActiveTypePackParams;
+		std::unordered_set<std::string> ActiveValuePackParams;
+		std::unordered_set<std::string> ActiveParamPackNames;
 		std::vector<std::unordered_map<std::string, std::string>> LocalTypeAliasScopes;
 		std::vector<std::unordered_set<std::string>> RuntimeBindingScopes;
 		struct FTypeDeclarationGuard;

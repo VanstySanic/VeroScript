@@ -72,7 +72,7 @@ To provide a package writer, set `FServices::WriteModulePackage`. Write a standa
 }
 ```
 
-- **Incremental archive resource refresh (`BUILD-01`)**: Pure archive resource entries under `files` refresh `.vsapp` archives without recompiling `program/entry.bin` only when the full three-phase compile input proof (`CompileInputProofVersion = 2`) is unchanged and no `Cacheable = false` compile processor was active. Dual-use files, unverified reads, or non-cacheable processors automatically fall back to a full rebuild.
+- **Incremental archive resource refresh (`BUILD-01`)**: Pure archive resource entries under `files` refresh `.vsapp` archives without recompiling `program/entry.bin` only when the full three-phase compile input proof (`CompileInputProofVersion = 3`, Build receipt `cacheRevision = 7`) is unchanged and no `Cacheable = false` compile processor was active. Dual-use files, unverified reads, or non-cacheable processors automatically fall back to a full rebuild.
 
 <!-- docs-navigation -->
 

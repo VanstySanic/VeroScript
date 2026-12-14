@@ -390,7 +390,8 @@
 			// Macros remain available in expression contexts, but rank below
 			// real constants, locals, and functions.
 			const std::uint16_t Macro =
-			    (Item.Kind == EDocumentSymbolKind::Macro || Item.Detail.rfind("#define ", 0) == 0)
+			    (Item.Kind == EDocumentSymbolKind::Macro || Item.Detail.rfind("#define ", 0) == 0 ||
+			        Item.Detail.rfind("#export define ", 0) == 0)
 			    ? 15u
 			    : 0u;
 			const auto TypeLikePriority = [&]() -> std::uint16_t
@@ -2517,9 +2518,9 @@
 
 		std::string FormatMacroCompletionDetail(const VeroScript::FPreprocessMacroDef& Macro)
 		{
-			// Imported definitions originated from #define_export even when the
+			// Imported definitions originated from #export define even when the
 			// current module does not re-export them (bPublic describes that).
-			std::string Detail = ((Macro.bPublic || Macro.bImported) ? "#define_export " : "#define ") + Macro.Name;
+			std::string Detail = ((Macro.bPublic || Macro.bImported) ? "#export define " : "#define ") + Macro.Name;
 			if (Macro.bFunctionLike)
 			{
 				Detail.push_back('(');

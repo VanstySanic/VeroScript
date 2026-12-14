@@ -61,9 +61,35 @@ Point point = Point(3, 4);
 Point literal = Point{7, 8};
 ```
 
-Uma lista de inicializadores de construtor pode inicializar campos de instância diretos antes do corpo do construtor. As entradas de campo na lista são inicializadas na ordem de declaração dos campos. Um campo com inicializador na declaração não pode aparecer também nessa lista; consulte [Constantes](constants.md) para as regras de campos `const`.
+Uma lista de inicializadores de construtor pode inicializar campos de instância diretos antes do corpo do construtor. As entradas de campo na lista são inicializadas na ordem de declaração dos campos. Uma lista de inicializadores de construtor pode sobrescrever o inicializador padrão na declaração de um campo (incluindo campos `const`): a expressão padrão não é avaliada quando sobrescrita, e campos omitidos continuam usando seus padrões na declaração; consulte [Constantes](constants.md) para as regras de campos `const`. Um campo não pode aparecer mais de uma vez na mesma lista de inicializadores.
 
-A forma com chaves é uma inicialização tipada e segue as mesmas regras de correspondência de construtores. Quando nenhum construtor explícito é declarado, os valores padrão dos campos continuam participando da construção padrão.
+### Construção agregada, designada e variádica
+
+Uma `struct` com apenas campos públicos não estáticos, sem classes base, sem campos de referência e sem construtores ou destrutores declarados pelo usuário é um **agregado** e oferece suporte a três formas adicionais de inicialização (todas avaliadas estritamente da esquerda para a direita):
+
+- **Inicialização agregada com chaves**: `Point p{3, 4};`, `Point p = {3, 4};` ou `Point{3}` (campos finais omitidos usam seus padrões na declaração). Listas entre chaves rejeitam conversões de estreitamento (por exemplo, `int{3.25}` é rejeitado).
+- **Inicialização agregada entre parênteses**: `Point p(3, 4);` ou `Point(3)`. A inicialização agregada entre parênteses segue as regras comuns de conversão implícita em vez das regras de estreitamento com chaves.
+- **Inicializadores designados**: `Point p{.x = 3, .y = 4};` ou `Point{.y = 4};` inicializa campos pelo nome na ordem de declaração. Campos omitidos usam seus padrões (padrões sobrescritos não são avaliados). Nomes duplicados, nomes fora de ordem, mistura de entradas posicionais e designadas no mesmo nível e designadores entre parênteses são rejeitados.
+
+Structs e classes genéricas também oferecem suporte à **dedução de argumentos de template de classe (CTAD)** (por exemplo, `Duo p(3, 4)` ou `Duo{3, 4}` para `template<typename T> struct Duo { T x; T y; };`, e o tipo integrado `pair(1, "x")` / `pair{1, "x"}`), e construtores podem declarar um **parâmetro variádico tipado** final como `S(int... xs)` (coletado em um `array<int>`).
+
+```VeroScript
+struct Config
+{
+	int width = 800;
+	int height = 600;
+	bool fullscreen = false;
+};
+
+int main()
+{
+	Config a{.height = 720};
+	Config b(1280, 600, true);
+	assert(a.width == 800 && a.height == 720 && !a.fullscreen);
+	assert(b.width == 1280 && b.height == 600 && b.fullscreen);
+	return 0;
+}
+```
 
 ## Semântica de valor
 

@@ -336,7 +336,7 @@ int main()
 	D.Scopes = {{"project", {"a"}}, {"a", {"b"}}, {"b", {}}};
 	D.SourceRoots = {{Path("project"), "project"}, {Path("a"), "a"}, {Path("b"), "b"}};
 	D.Modules = {{"lib/a.vs", "a.api", Path("a/api.vs"), "a", "a1", std::string("import \"lib/b.vs\"; export int answer(){ return b(); }")},
-		{"lib/b.vs", "b.api", Path("b/api.vs"), "b", "b1", std::string("#define_export ANSWER 42\nexport int b(){return ANSWER;}")}};
+		{"lib/b.vs", "b.api", Path("b/api.vs"), "b", "b1", std::string("#export define ANSWER 42\nexport int b(){return ANSWER;}")}};
 	auto Environment = Make(D);
 	FCompileOptions O = VeroScript::Test::MakeCompileOptions();
 	O.ModuleEnvironment = Environment;

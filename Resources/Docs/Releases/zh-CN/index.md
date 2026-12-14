@@ -2,6 +2,7 @@
 
 在这里查阅跨产品变化、兼容性与升级事项，以及各产品的发行说明。
 
+- [VeroScript 0.8.1](0.8.1.md)
 - [VeroScript 0.7.1](0.7.1.md)
 - [VeroScript 0.6.1](0.6.1.md)
 - [VeroScript 0.5.1](0.5.1.md)

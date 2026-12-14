@@ -102,7 +102,7 @@ int feature_level = 1;
 #endif
 ```
 
-L'ensemble complet des directives source est `#include`, `#define`, `#define_export`, `#undef`, `#if`, `#ifdef`, `#ifndef`, `#elif`, `#else`, `#endif` et `#error`. Dans une condition, `defined(NAME)` et `defined NAME` testent l'existence d'une macro. Les macros sont d'abord développées ; tout identificateur restant indéfini vaut zéro.
+L'ensemble complet des directives source est `#include`, `#define`, `#export define`, `#undef`, `#if`, `#ifdef`, `#ifndef`, `#elif`, `#else`, `#endif` et `#error`. Dans une condition, `defined(NAME)` et `defined NAME` testent l'existence d'une macro. Les macros sont d'abord développées ; tout identificateur restant indéfini vaut zéro.
 
 Une expression `#if` utilise des constantes entières 64 bits (décimales, octales avec zéro initial à la manière de C, ou hexadécimales), les parenthèses, les opérateurs unaires `+ - ! ~`, arithmétiques `* / % + -`, de décalage, de comparaison, d'égalité, binaires `& ^ |`, les courts-circuits `&& ||` et `?:`. Elle n'utilise pas les préfixes binaires ni les séparateurs de chiffres des littéraux du script. Une division par zéro ou un dépassement dans une branche évaluée est une erreur ; une branche court-circuitée n'est pas évaluée.
 
@@ -133,14 +133,13 @@ Utilisez `import` et `export import` pour exprimer les dépendances et les réex
 
 <a id="exported-macro-contract"></a>
 
-Utilisez `#define_export` avec la même syntaxe objet, fonction et variadique que `#define`. Les définitions ordinaires restent privées. Un `import` explicite rend les macros publiques finales disponibles immédiatement après la chaîne du chemin ; `export import` les réexporte aussi. `#include` est un alias de `export import` pour les déclarations et macros publiques. Cela vaut aussi pour les bibliothèques `.vslib`. Les imports implicites de l’hôte rendent aussi les macros publiques finales disponibles dès le début du code consommateur, sans les réexporter. Les fournisseurs et leurs dépendances explicites établissent leurs interfaces en premier ; les dépendances de macros entre fournisseurs utilisent un `import` ordinaire. Les macros privées restent privées et les conflits suivent les règles normales. Par exemple, `veroscript --implicit-import settings.vs main.vs` permet de les utiliser dans `main.vs` sans y écrire d’import.
+Utilisez `#export define` avec la même syntaxe objet, fonction et variadique que `#define`. Les définitions ordinaires restent privées. Un `import` explicite rend les macros publiques finales disponibles immédiatement après la chaîne du chemin ; `export import` les réexporte aussi. `#include` est un alias de `export import` pour les déclarations et macros publiques. Cela vaut aussi pour les bibliothèques `.vslib`. Les imports implicites de l’hôte rendent aussi les macros publiques finales disponibles dès le début du code consommateur, sans les réexporter. Les fournisseurs et leurs dépendances explicites établissent leurs interfaces en premier ; les dépendances de macros entre fournisseurs utilisent un `import` ordinaire. Les macros privées restent privées et les conflits suivent les règles normales. Par exemple, `veroscript --implicit-import settings.vs main.vs` permet de les utiliser dans `main.vs` sans y écrire d’import.
 
 ```VeroScript
 // settings.vs
 #define PRIVATE_VALUE 7
-#define_export VALUE 21
-#define_export DOUBLE(x) ((x) * 2)
-
+#export define VALUE 21
+#export define DOUBLE(x) ((x) * 2)
 ```
 
 ```VeroScript
@@ -155,7 +154,9 @@ int main()
 
 Le remplacement est développé dans l’environnement de l’appelant, sans capturer les macros auxiliaires privées. Exportez explicitement les auxiliaires nécessaires. `__FILE__` et `__LINE__` désignent l’appel. Des définitions originales différentes portant le même nom sont en conflit, même si leurs corps sont identiques. Utilisez `#undef` avant de remplacer une définition importée. Réimporter la même définition est idempotent et la rétablit après `#undef`. Une redéfinition avec `#define` devient privée ; `#undef` la retire de l’interface publique.
 
-Les cycles sans définition de macro publique restent acceptés. Si la fermeture des sources cycliques contient un `#define_export`, même inactif, l’interface ne peut pas être déterminée et le chargement est refusé. Supprimez le cycle d’imports. Les exports conditionnels des bibliothèques sont fixés à la construction ; les paquets applicatifs ne contiennent pas d’interface de macros publique.
+Les cycles sans définition de macro publique restent acceptés. Si la fermeture des sources cycliques contient un `#export define`, même inactif, l’interface ne peut pas être déterminée et le chargement est refusé. Supprimez le cycle d’imports. Les exports conditionnels des bibliothèques sont fixés à la construction ; les paquets applicatifs ne contiennent pas d’interface de macros publique.
+
+> **Note de migration (0.8.1)** : L'ancienne graphie `#define_export` a été supprimée en 0.8.1 et est rejetée à la compilation (y compris dans les branches `#if 0` inactives). Remplacez toutes les occurrences par `#export define`.
 
 <a id="preprocess-resource-limits"></a>
 

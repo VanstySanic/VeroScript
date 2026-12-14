@@ -94,7 +94,7 @@ for (int index = 0, end = 3; index < end; index++)
 }
 ```
 
-Cada item mantém seu próprio inicializador e as verificações normais de declaração. Em particular, `auto first = 1, second = 2;` é intencionalmente rejeitado, e um sufixo de array por nome ao final não é uma forma de declarar formatos mistos; coloque a extensão compartilhada do array no prefixo do tipo.
+Cada item mantém seu próprio inicializador e as verificações normais de declaração. Grupos de declaração `auto` do mesmo tipo (por exemplo, `auto a = 1, b = a + 1;` ou `auto x(1), y{2}, z = x + y;`) são suportados quando cada item deduz o mesmo tipo canônico; grupos `auto` heterogêneos (como `auto a = 1, b = 2.0;`), inicializadores ausentes, qualificadores de referência mistos e mistura de structured bindings em um grupo são rejeitados. Um sufixo de array por nome ao final não é uma forma de declarar formatos mistos; coloque a extensão compartilhada do array no prefixo do tipo.
 
 Raw strings UTF-8 usam a forma fixa `r"..."`. Elas preservam barras invertidas e quebras de linha sem processamento de escapes:
 
@@ -122,7 +122,7 @@ O VeroScript preserva intencionalmente um pequeno conjunto de grafias equivalent
 
 ## Limites sintáticos deliberados
 
-O VeroScript rejeita uma instrução vazia isolada `;`; use `{}` para um corpo intencionalmente vazio. Ele não oferece suporte a expressões vírgula genéricas, argumentos nomeados como `f(value: 1)`, tipos de retorno `auto` inferidos, structured bindings ou operadores de layout do C++ como `sizeof` e `alignof`. Em vez disso, use grupos de declaração apenas para declarações do mesmo tipo, tipos de retorno explícitos e APIs da linguagem e dos contêineres.
+O VeroScript rejeita uma instrução vazia isolada `;`; use `{}` para um corpo intencionalmente vazio. Ele não oferece suporte a expressões vírgula genéricas, argumentos nomeados como `f(value: 1)`, operadores de layout do C++ como `sizeof` e `alignof`, structured bindings aninhados multinível, `-> auto`, pacotes de parâmetros `auto...`, `array<auto>`, nem parâmetros `auto` abreviados em métodos virtuais, `main` ou construtores. Use tipos explícitos, structured bindings de nível único e APIs da linguagem e dos contêineres nessas posições.
 
 ## Limites de segurança do analisador sintático
 

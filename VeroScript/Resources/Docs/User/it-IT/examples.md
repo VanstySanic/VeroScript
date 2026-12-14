@@ -81,6 +81,7 @@ Scegli un argomento, leggi il commento del file e il riferimento collegato, poi 
 | `constexpr.vs` | Valori scalari a tempo di compilazione, funzioni pure e chiamate a runtime. |
 | `template_methods_main.vs` (con `template_methods_decl.vs`, `template_methods_impl.vs`) | Dichiarazioni e definizioni di metodi template tra più file; i file di supporto sono solo per l'importazione. |
 | `generic_constraints.vs` | Vincoli generici e `where`. |
+| `type_traits.vs` | [Type traits a tempo di compilazione](standard-library/traits.md) (`std::traits`), pack variadici ed espressioni fold, inizializzatori designati, `decltype`, lambda generiche, inizializzatori `if` e structured binding. |
 | `lambda.vs` | Lambda, catture per valore/riferimento inizializzate, contatori mutabili condivisi e variabili statiche locali al primo raggiungimento. |
 | `delegates.vs` | `std::delegate` / `std::multicast_delegate`, membri in minuscolo, catture, riassociazione e snapshot di broadcast. |
 | `delegate_functions.vs` | Delegati di funzioni con nome, da zero a tre argomenti; VM e AOT C++/C#/Python. |

@@ -19,13 +19,16 @@ def main():
 	parser.add_argument("--repo-root", type=Path, default=repository_root())
 	parser.add_argument('--require-complete', action='store_true', help='Require every business supported by the selected target, with no partial products')
 	parser.add_argument('--require-business', choices=ALL_BUSINESSES, action='append', default=[], help='Lock an additional required optional business for this target')
-	parser.add_argument('--require-all-optional', action='store_true', help='Require all optional businesses supported by the selected target')
+	parser.add_argument('--require-all-optional', action='store_true', help='Require all standard optional businesses supported by each selected target')
 	parser.add_argument('--require-qualified', action='store_true', help='Require passing target runtime qualification')
 	parser.add_argument('--check-source', action='store_true', help='Compare packaged public assets with the current repository')
 	parser.add_argument('--version', type=version, help='Require this actual version for each selected business')
 	parser.add_argument('--expect-plan', type=Path, action='append', default=[], help='Require explicit-selection release plan snapshot(s) in --all-targets mode')
 	parser.add_argument('--summary-report', type=Path, help='Write a deterministic handoff verification summary JSON strictly outside Release/')
+	parser.add_argument('--jobs', type=int, default=None, help='Maximum parallel verification worker threads (default: bounded by CPU count)')
 	args = parser.parse_args()
+	if args.jobs is not None and args.jobs < 1:
+		parser.error('--jobs must be a positive integer')
 	if args.expect_plan and not args.all_targets:
 		parser.error('--expect-plan requires --all-targets')
 	if args.summary_report and not args.all_targets:
@@ -43,10 +46,13 @@ def main():
 			expected_version=args.version,
 			expect_plans=args.expect_plan or None,
 			summary_report=args.summary_report,
+			jobs=args.jobs,
 		)
+		shared = report['collection']['sharedScopes']
+		shared_label = f" + {len(shared)} shared scopes ({', '.join(shared)})" if shared else ""
 		print(
-			f"All-targets release verified: {len(report['collection']['presentConsumerTargets'])} consumer targets, "
-			f"generation {report['collection']['rootIndexGeneration']}, "
+			f"All-targets release verified: {len(report['collection']['presentConsumerTargets'])} consumer targets"
+			f"{shared_label}, generation {report['collection']['rootIndexGeneration']}, "
 			f"{report['payloadSummary']['uniqueFileCount']} unique files"
 		)
 		return
@@ -56,7 +62,8 @@ def main():
 								  require_complete=args.require_complete,
 								  required_businesses=args.require_business or None,
 								  include_optional=args.require_all_optional,
-								  require_qualified=args.require_qualified)
+								  require_qualified=args.require_qualified,
+								  jobs=args.jobs)
 		assert_collection_version(index, args.version, target)
 		print(f"Business release verified: {len(index['businesses'])} businesses, {target}")
 		return
@@ -118,7 +125,8 @@ def main():
 	if partial and (not selected or not partial.issubset(selected)):
 		raise ValueError('Partial businesses must belong to the release selection')
 	manifest = verify_release(root, args.repo_root.resolve() if args.check_source else None,
-							  businesses=set(selected) if selected else None, partial_businesses=partial)
+							  businesses=set(selected) if selected else None, partial_businesses=partial,
+							  jobs=args.jobs)
 	print(f"Release verified: {len(manifest['artifacts'])} files, {manifest['platform']}-{manifest['architecture']}, build {manifest['buildId']}")
 
 if __name__ == "__main__":

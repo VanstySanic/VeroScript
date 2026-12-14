@@ -9,7 +9,7 @@ O registro não inicializa o SDL. Crie e opere serviços na thread principal/pro
 ## Usar o SDK nativo instalado
 
 ```cmake
-find_package(VeroScriptSdl3 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptSdl3 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Sdl3)
 ```
 
@@ -65,7 +65,7 @@ Consulte [VeroScriptPlatform — Fundação — Controles e feedback](../../../.
 
 ## Áudio
 
-Quando o áudio está incluído, o provedor SDL fornece `audio/sdl3` (`veroscript.audio`, 0.7.1). `CreateAudio` inicializa apenas o áudio, compartilhando o runtime SDL existente. `VS::Audio` fornece fluxos de reprodução/gravação, snapshots de dispositivos e alterações de topologia coalescidas, filas PCM limitadas e controle de ganho/pausa. A conversão nativa de fluxo trata taxas de amostragem e canais; o módulo público Audio decodifica RIFF/WAVE PCM/float não comprimido sem dispositivo.
+Quando o áudio está incluído, o provedor SDL fornece `audio/sdl3` (`veroscript.audio`, 0.8.1). `CreateAudio` inicializa apenas o áudio, compartilhando o runtime SDL existente. `VS::Audio` fornece fluxos de reprodução/gravação, snapshots de dispositivos e alterações de topologia coalescidas, filas PCM limitadas e controle de ganho/pausa. A conversão nativa de fluxo trata taxas de amostragem e canais; o módulo público Audio decodifica RIFF/WAVE PCM/float não comprimido sem dispositivo.
 
 Fluxos iniciam pausados e são independentes. Estouro de gravação limpa dados não lidos e retém seu sinalizador; a thread de áudio não executa callbacks de script. Feche fluxos e drene o descarte na thread proprietária. Um SDK Linux implantado precisa de um driver real como ALSA/PulseAudio. Permissões de microfone e gestos de usuário no navegador pertencem ao host; a disponibilidade de dispositivos deve ser verificada no alvo real.
 

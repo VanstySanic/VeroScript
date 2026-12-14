@@ -258,7 +258,7 @@ SDK 输入提供器抛错或 Promise 被拒绝时，会终止本次执行并以�
 
 <a id="compiler-and-application-services"></a>
 
-两种引擎均支持小写 `pair<T, U>` / `std::pair`、`std::attribute<T>`、`std::bind_method`，以及内嵌的 `attribute.vs`、`callable.vs`、`i18n.vs` 和 `compiler.vs` 模块。应用级 `std::i18n::context` 支持字面文本、保留参数类型的命名格式化和独立快照；其语言设置不改变 SDK 的诊断语言。SDK 未提供应用资源或格式化器提供器。
+两种引擎均支持小写 `pair<T, U>` / `std::pair`、`std::attribute<T>`、`std::bind_method`，以及内嵌的 `attribute.vs`、`callable.vs`、`i18n.vs`、`compiler.vs` 和 `traits.vs` 模块。应用级 `std::i18n::context` 支持字面文本、保留参数类型的命名格式化和独立快照；其语言设置不改变 SDK 的诊断语言。SDK 未提供应用资源或格式化器提供器。
 
 `import compiler "builder.vs";` 可在 `checkSource`、`compileSource` 或 `runSource` 期间，从 `files` 加载脚本编译扩展。因此，检查虽不调用应用的 `main`，仍可能执行扩展代码。核心采用默认的扩展限额与能力策略。前端需要能够中断编译时，应放入 Web Worker。扩展失败会返回诊断，运行时仍可复用。
 

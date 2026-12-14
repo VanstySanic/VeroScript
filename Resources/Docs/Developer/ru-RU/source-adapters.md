@@ -14,7 +14,7 @@
 
 ## TypeScript
 
-[Манифест пакета](../../../../Extensions/Language/TypeScript/package.json) отвечает за раздельные экспорты хоста, фронтенда, транспиляции, генерации привязок и AOT. Объявленная в нём зависимость TypeScript обеспечивает инструментарий исходников. Импорт нативного хоста проверяет версию и возможности JavaScript SDK. Соберите [генератор AOT](../../../../Extensions/Language/TypeScript/VeroScriptTypeScriptAot/CMakeLists.txt) на хосте с CMake 3.25 или новее, C++17 и Core SDK 0.7.1 или новее. Исходники AOT находятся в каталоге `Private` генератора.
+[Манифест пакета](../../../../Extensions/Language/TypeScript/package.json) отвечает за раздельные экспорты хоста, фронтенда, транспиляции, генерации привязок и AOT. Объявленная в нём зависимость TypeScript обеспечивает инструментарий исходников. Импорт нативного хоста проверяет версию и возможности JavaScript SDK. Соберите [генератор AOT](../../../../Extensions/Language/TypeScript/VeroScriptTypeScriptAot/CMakeLists.txt) на хосте с CMake 3.25 или новее, C++17 и Core SDK 0.8.1 или новее. Исходники AOT находятся в каталоге `Private` генератора.
 
 <a id="lua"></a>
 

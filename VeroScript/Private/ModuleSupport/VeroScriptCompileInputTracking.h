@@ -90,6 +90,36 @@ namespace VeroScript::CompileInputs
 		using std::runtime_error::runtime_error;
 	};
 
+	struct FSessionSuppliedInput
+	{
+		std::string LogicalPath;
+		std::string Sha256;
+		std::uint64_t Size = 0;
+	};
+
+	// Tracks in-process supplied sources (CompileSource, embedded module sources,
+	// and user overlays) separately from physical file proof. Never grants disk
+	// cache eligibility or fakes physical Snapshot.bComplete.
+	struct FSessionInputProof
+	{
+		std::vector<FSessionSuppliedInput> Supplied;
+		std::vector<std::string> IncompleteReasons;
+		std::uint64_t ModuleResolutionFingerprint = 0;
+		std::uint32_t ProofVersion = CompileInputProofVersion;
+		bool bSessionComplete = true;
+		bool bIncludesGenerationPhases = true;
+
+		bool HasSessionGenerationProof(const FCompileInputSnapshot& Physical) const noexcept
+		{
+			return ProofVersion == CompileInputProofVersion &&
+			    bIncludesGenerationPhases && bSessionComplete &&
+			    IncompleteReasons.empty() &&
+			    (!Physical.Files.empty() || !Supplied.empty());
+		}
+	};
+
+	bool ArePhysicalInputsCurrent(const FCompileInputSnapshot& Physical);
+
 	// A compile request includes its synchronous compiler-extension bootstrap.
 	// This scope never retains an input buffer or an application's compiler options.
 	class FTrackingScope
@@ -102,6 +132,7 @@ namespace VeroScript::CompileInputs
 
 		static FTrackingScope* Current();
 		FCompileInputSnapshot SnapshotView(bool Success, std::uint64_t ResolutionFingerprint, bool bIncludesGenerationPhases) const;
+		FSessionInputProof SessionProofView(bool Success, std::uint64_t ResolutionFingerprint, bool bIncludesGenerationPhases) const;
 		std::optional<FCompileInputSnapshot> Finish(bool Success, std::uint64_t ResolutionFingerprint, bool bIncludesGenerationPhases = true);
 
 		void Incomplete(std::string Reason);
@@ -110,12 +141,16 @@ namespace VeroScript::CompileInputs
 		    ECompileInputPurpose Purpose = ECompileInputPurpose::Unknown);
 		void Supplied(std::string_view Path, std::string_view Bytes);
 		void Merge(const FCompileInputSnapshot& Other);
+		void MergeSession(const FCompileInputSnapshot& PhysicalOther, const FSessionInputProof& SessionOther);
 
 	private:
+		void PhysicalIncomplete(std::string Reason);
 		bool OwnsRequest;
 		FCompileInputSnapshot Snapshot;
+		FSessionInputProof SessionProof;
 		std::unordered_map<std::string, std::size_t> Files;
 		std::unordered_map<std::string, std::size_t> Resolutions;
+		std::unordered_map<std::string, std::size_t> SuppliedIndex;
 	};
 
 	// Temporarily suspends active input tracking (e.g. while validating cached entries).

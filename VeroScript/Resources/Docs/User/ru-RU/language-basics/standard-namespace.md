@@ -97,6 +97,7 @@ int main()
 | `algorithm.vs` | `std::algorithm::{sort, reverse, find_index, count, lower_bound, binary_search, fill, copy, contains, equal, is_sorted, min_index, max_index, rotate, shuffle}` |
 | `numeric.vs` | `std::numeric::{accumulate, sum, average}` |
 | `random.vs` | `std::random::{make_engine, seed, next_uint, next_bounded_uint, next_int, next_double, next_double_range, next_bool}` |
+| `traits.vs` | Запросы и преобразования типов времени компиляции в `std::traits::*` (см. [Характеристики типов времени компиляции](../standard-library/traits.md)); независим от `std::i18n` |
 
 Например, в приведённом выше примере функция `std::sqrt` доступна потому, что импортирован модуль `math.vs`. Одно лишь написание `std::sqrt` не загружает модуль стандартной библиотеки; функции `std::format` и `std::formatf` являются точками входа форматирования, предоставляемыми компилятором, и не требуют `string.vs` для разрешения.
 

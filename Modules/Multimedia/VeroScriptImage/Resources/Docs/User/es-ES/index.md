@@ -9,7 +9,7 @@ Un proveedor como `stb` proporciona el decodificador. Con los enlaces de Image r
 ## SDK e integración
 
 ```cmake
-find_package(VeroScriptImage 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptImage 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Image)
 ```
 

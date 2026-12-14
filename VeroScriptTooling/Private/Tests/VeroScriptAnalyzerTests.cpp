@@ -645,7 +645,7 @@ void main() { BAD }
 		FAnalyzeOptions Options;
 		Options.ScriptCompileExtensions.VmBackendFactory = VeroScript::Test::VmFactory();
 		Options.ImportPaths = {"macro-analyze/search"};
-		Options.SourceOverlays = {{"macro-analyze/search/library.vs", "#define_export VALUE 42\n"}};
+		Options.SourceOverlays = {{"macro-analyze/search/library.vs", "#export define VALUE 42\n"}};
 		const auto Result = VeroScriptAnalyzer::AnalyzeSource(
 			"import \\\n\"library.vs\";\nvoid main(){\nint result = NO_SUCH_NAME;\n}\n",
 			"macro-analyze/main.vs", Options);
@@ -691,7 +691,7 @@ void main() { BAD }
 	{
 		FAnalyzeOptions Options;
 		Options.ScriptCompileExtensions.VmBackendFactory = VeroScript::Test::VmFactory();
-		Options.SourceOverlays = {{"macro-analyze/library.vs", "#define_export VALUE 42\n"}};
+		Options.SourceOverlays = {{"macro-analyze/library.vs", "#export define VALUE 42\n"}};
 		const auto Result = VeroScriptAnalyzer::AnalyzeSource(
 			"#define VALUE 1\n#define PREFIX ;;;;;;;;;;;;;;;;;\n"
 			"PREFIX import \"library.vs\";\n", "macro-analyze/main.vs", Options);

@@ -272,8 +272,8 @@ Assert-VeroScriptComponentOutputPath $StageRoot $RepoRoot
 $ReleaseRoot = Join-Path $StageRoot 'release'
 $WorkRoot = Join-Path $StageRoot 'work'
 $RequiredStdlibModules = @(
-	'algorithm.vs', 'attribute.vs', 'callable.vs', 'compiler.vs', 'concurrent.vs', 'core.vs', 'delegate.vs', 'i18n.vs', 'io.vs',
-	'math.vs', 'memory.vs', 'numeric.vs', 'path.vs', 'random.vs', 'string.vs')
+	'algorithm.vs', 'attribute.vs', 'bigint.vs', 'callable.vs', 'compiler.vs', 'concurrent.vs', 'core.vs', 'delegate.vs', 'i18n.vs', 'io.vs',
+	'math.vs', 'memory.vs', 'numeric.vs', 'path.vs', 'random.vs', 'rational.vs', 'string.vs', 'traits.vs')
 
 function Invoke-Checked([string]$FilePath, [string[]]$Arguments)
 {

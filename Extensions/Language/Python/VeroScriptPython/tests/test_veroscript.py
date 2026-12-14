@@ -3788,7 +3788,7 @@ d.subscriptions=array<std::compiler::subscription>{s};reg.register_processor(d,c
 			with self.subTest(backend=backend), make_session(
 				backend=backend, implicit_import_paths=["macro-sdk/global.vs"],
 				source_overlays={
-					"macro-sdk/global.vs": "#define PRIVATE_VALUE 999\n#define_export SDK_VALUE 42\n",
+					"macro-sdk/global.vs": "#define PRIVATE_VALUE 999\n#export define SDK_VALUE 42\n",
 					"macro-sdk/dep.vs": "export int answer(){return SDK_VALUE;}\n",
 				},
 			) as session:

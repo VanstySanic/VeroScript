@@ -198,8 +198,19 @@ namespace VeroScript
 			    Check(ETokenKind::Keyword) && ParserDetail::IsContainerTypeKeyword(Peek().Lexeme);
 			const bool bSoftFnType =
 			    Check(ETokenKind::Keyword) && (Peek().Lexeme == "fn" || Peek().Lexeme == "function");
+			bool bDecltypeCallExpression = false;
+			if (LooksLikeDecltypeTypeAt(Current))
+			{
+				std::size_t AfterDecltype = Current;
+				if (!TrySkipDecltypeTypeTokens(AfterDecltype) ||
+				    AfterDecltype >= Tokens.size() ||
+				    (Tokens[AfterDecltype].Lexeme != "(" && Tokens[AfterDecltype].Lexeme != "{" && Tokens[AfterDecltype].Lexeme != "::"))
+				{
+					bDecltypeCallExpression = true;
+				}
+			}
 			// Function-type spellings may also introduce lambdas; never treat them as constructors.
-			if (!(bSoftContainerType && !LooksLikeContainerTypeApplication()) && !bSoftFnType)
+			if (!(bSoftContainerType && !LooksLikeContainerTypeApplication()) && !bSoftFnType && !bDecltypeCallExpression)
 			{
 				const std::size_t Checkpoint = Current;
 				const int PendingCheckpoint = PendingGenericCloseCount;
@@ -329,7 +340,7 @@ namespace VeroScript
 						QualifiedCallTypeArgs.push_back(
 						    ParseExpressionTypeArgumentName(bReflectionReturnType));
 					}
-					while (!bHasError && MatchSymbol(","));
+					while (!bHasError && PendingGenericCloseCount == 0 && MatchSymbol(","));
 					if (!bHasError && MatchCloseGeneric() && (CheckSymbol("(") || CheckSymbol(";") || CheckSymbol(",") || CheckSymbol(")") || CheckSymbol("]") || CheckSymbol("::") || CheckSymbol("&&") || CheckSymbol("||") || CheckSymbol("==") || CheckSymbol("!=") || CheckSymbol("?") || CheckSymbol(":") || CheckSymbol("{")))
 					{
 						HasExplicitArguments = true;
@@ -442,6 +453,9 @@ namespace VeroScript
 				return CheckTypeNameAt(Index);
 			}))
 			{
+				const FIdentifierExpr& TraitIdent = static_cast<const FIdentifierExpr&>(*Expression);
+				const bool bIsTypeTraitCall = TraitIdent.bStandardLibraryQualified &&
+				    StandardLibrary::IsTypeTraitFunction(TraitIdent.Name);
 				const std::size_t Checkpoint = Current;
 				const int PendingCheckpoint = PendingGenericCloseCount;
 				Advance();
@@ -452,9 +466,11 @@ namespace VeroScript
 					{
 						break;
 					}
-					TypeArgs.push_back(ParseExpressionTypeArgumentName());
+					TypeArgs.push_back(bIsTypeTraitCall
+					    ? ParseTraitTypeArgumentName()
+					    : ParseExpressionTypeArgumentName());
 				}
-				while (!bHasError && MatchSymbol(","));
+				while (!bHasError && PendingGenericCloseCount == 0 && MatchSymbol(","));
 
 				// Empty <> ≡ arity-0 type application for constructors.
 				if (!bHasError && MatchCloseGeneric())
@@ -667,7 +683,7 @@ namespace VeroScript
 						}
 						TypeArgs.push_back(ParseExpressionTypeArgumentName());
 					}
-					while (!bHasError && MatchSymbol(","));
+					while (!bHasError && PendingGenericCloseCount == 0 && MatchSymbol(","));
 					// Empty <> ≡ arity-0 constructor (same as bare Name()).
 					if (!bHasError && MatchCloseGeneric())
 					{

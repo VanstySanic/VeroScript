@@ -4,7 +4,9 @@
 """Independent business versions and recoverable module Release publication."""
 from __future__ import annotations
 import argparse
+import concurrent.futures
 import functools
+import inspect
 import threading
 import hashlib
 from email.parser import BytesParser
@@ -24,7 +26,8 @@ from veroscript_paths import module_root, repository_root
 if __name__ == '__main__':
 	sys.modules.setdefault('veroscript_business_release', sys.modules[__name__])
 
-from veroscript_release import TARGETS, RELEASE_TARGETS, MOBILE_TARGETS, digest, host_target, linked_path, safe_member, safe_output, scratch_directory, version
+from veroscript_release import (TARGETS, RELEASE_TARGETS, MOBILE_TARGETS, _inode_key, default_verification_jobs,
+	digest, host_target, linked_path, safe_member, safe_output, scratch_directory, version)
 
 from veroscript_products import (ALL_FOUNDATION_BUSINESSES, ALL_SDK_MODULE_BUSINESSES, FEATURE_MODULE_BUSINESSES,
 								 ASMJIT_PACKAGE_NAME, BYTECODE_VM_PACKAGE_NAME, MODULE_PACKAGE_NAMES, FOUNDATION_PACKAGE_NAMES,
@@ -255,12 +258,76 @@ def collection_root(repo: Path, root: Path) -> Path:
 
 
 
+class _ThreadSafeCache:
+	"""Thread-safe per-operation verification cache shared across worker threads."""
+
+	def __init__(self):
+		self.lock = threading.Lock()
+		self._records = {}
+		self.inode_digests = {}
+		self.once = {}
+
+	def __contains__(self, key):
+		with self.lock:
+			return key in self._records
+
+	def __getitem__(self, key):
+		with self.lock:
+			return self._records[key]
+
+	def __setitem__(self, key, value):
+		with self.lock:
+			self._records[key] = value
+
+	def get(self, key, default=None):
+		with self.lock:
+			return self._records.get(key, default)
+
+	def audit_context(self, executor=None) -> dict:
+		return {
+			'lock': self.lock,
+			'inode_digests': self.inode_digests,
+			'once': self.once,
+			'executor': executor,
+		}
+
+
+def _digest_in_operation(path: Path, stat_info: os.stat_result | None = None) -> str:
+	cache = getattr(_verification_cache, 'records', None)
+	if isinstance(cache, _ThreadSafeCache):
+		ikey = _inode_key(path, stat_info)
+		if ikey is not None:
+			with cache.lock:
+				existing = cache.inode_digests.get(ikey)
+			if existing is not None:
+				return existing
+			computed = digest(path)
+			with cache.lock:
+				cache.inode_digests[ikey] = computed
+			return computed
+	return digest(path)
+
+
+def _run_with_cache(cache, owners, fn, *args, **kwargs):
+	prev_cache = getattr(_verification_cache, 'records', None)
+	prev_owners = getattr(_publication_owners, 'paths', None)
+	_verification_cache.records = cache
+	if owners is not None:
+		_publication_owners.paths = owners
+	try:
+		return fn(*args, **kwargs)
+	finally:
+		_verification_cache.records = prev_cache
+		if owners is not None:
+			_publication_owners.paths = prev_owners
+
+
 def verification_operation(function):
 	@functools.wraps(function)
 	def invoke(*args, **kwargs):
 		outer = getattr(_verification_cache, 'records', None)
 		if outer is None:
-			_verification_cache.records = {}
+			_verification_cache.records = _ThreadSafeCache()
 		try:
 			return function(*args, **kwargs)
 		finally:
@@ -526,9 +593,12 @@ def read_business(root: Path, target: str) -> dict:
 		sources.add(source)
 		aliases.add(name.casefold())
 		path = root / name
-		if type(item.get('size')) is not int or item['size'] < 0 or not re.fullmatch('[0-9a-f]{64}', item.get('sha256', '')) or not path.is_file() or path.stat().st_size != item['size'] or digest(path) != item['sha256']:
+		if type(item.get('size')) is not int or item['size'] < 0 or not re.fullmatch('[0-9a-f]{64}', item.get('sha256', '')) or not path.is_file():
 			raise ValueError('Missing/stale business artifact: ' + str(path))
-		if item.get('mode') not in (0o644, 0o755) or (os.name != 'nt' and item['mode'] != (path.stat().st_mode & 0o777)):
+		stat_info = path.stat()
+		if stat_info.st_size != item['size'] or _digest_in_operation(path, stat_info) != item['sha256']:
+			raise ValueError('Missing/stale business artifact: ' + str(path))
+		if item.get('mode') not in (0o644, 0o755) or (os.name != 'nt' and item['mode'] != (stat_info.st_mode & 0o777)):
 			raise ValueError('Business artifact permissions mismatch: ' + name)
 		if business in LANGUAGE_DISTRIBUTIONS:
 			verify_language_artifact(path, business, manifest['version'])
@@ -723,7 +793,71 @@ def composed_businesses(root: Path, index: dict) -> dict:
 	return result
 
 
-def _dependency_closure(root: Path, records: dict, overlay: dict | None = None) -> dict:
+def _dependency_closure(root: Path, records: dict, overlay: dict | None = None, *, executor=None) -> dict:
+	if executor is not None:
+		cache = getattr(_verification_cache, 'records', None)
+		owners = getattr(_publication_owners, 'paths', None)
+		prewarm_core = {}
+		prewarm_interop = {}
+		for leaf, manifest in records.values():
+			dependencies = manifest.get('dependencies', {})
+			binding_version = manifest.get('bindingCoreVersion')
+			if binding_version is not None and 'CoreSDK' not in dependencies:
+				dependencies = {**dependencies, 'CoreSDK': {'version': binding_version}}
+			for business, pin in dependencies.items():
+				scope = 'any' if business in IDE_PRODUCTS else manifest['target']
+				if business == 'CoreSDK' and scope not in MOBILE_TARGETS and (manifest['business'] == 'Cpp' or binding_version is not None):
+					dependency = business_root(root, business, scope) / pin['version']
+					dependency = (overlay or {}).get(dependency, dependency)
+					if (dependency / manifest_name(scope)).is_file():
+						key = (str(dependency), scope, pin.get('version'), pin.get('buildId'), manifest.get('bindingCoreBuild'))
+						if key not in prewarm_core:
+							prewarm_core[key] = (dependency, scope, pin, manifest.get('bindingCoreBuild'))
+			if manifest['business'] in ('JavaScript', 'Lua', 'Java'):
+				business, release_version = manifest['business'], manifest['version']
+				for item in manifest['artifacts']:
+					package = leaf / item['path']
+					if interop_member(package.name, business, release_version) is None:
+						continue
+					try:
+						scope, = language_support(package.name, business, release_version)
+					except Exception:
+						continue
+					dependency = business_root(root, 'Interop', scope) / release_version
+					dependency = (overlay or {}).get(dependency, dependency)
+					mpath = dependency / manifest_name(scope)
+					if mpath.is_file():
+						key = (item['sha256'], str(dependency))
+						if key not in prewarm_interop:
+							prewarm_interop[key] = (package, business, release_version, dependency, item['sha256'], mpath)
+
+		def _warm_core(dep, sc, pin_info, impl):
+			try:
+				actual = read_business(dep, sc)
+				expected = pin_info if 'buildId' in pin_info else {**pin_info, 'buildId': actual['buildId']}
+				verify_core_dependency(dep, sc, expected, implementation=impl)
+			except Exception:
+				pass
+
+		def _warm_interop(pkg, b_name, rel_ver, dep, pkg_sha, mpath):
+			try:
+				proof = ('language-interop', pkg_sha, digest(mpath))
+				if cache is not None and proof in cache:
+					return
+				verify_bound_interop(pkg, b_name, rel_ver, root, interop_root=dep)
+				if cache is not None:
+					cache[proof] = True
+			except Exception:
+				pass
+
+		warm_futures = []
+		for dep, sc, pin_info, impl in prewarm_core.values():
+			warm_futures.append(executor.submit(_run_with_cache, cache, owners, _warm_core, dep, sc, pin_info, impl))
+		for pkg, b_name, rel_ver, dep, pkg_sha, mpath in prewarm_interop.values():
+			warm_futures.append(executor.submit(_run_with_cache, cache, owners, _warm_interop, pkg, b_name, rel_ver, dep, pkg_sha, mpath))
+		for fut in warm_futures:
+			fut.result()
+
 	retained, visiting = {}, set()
 	def visit(leaf, manifest):
 		key = (manifest['business'], manifest['target'], manifest['version'])
@@ -832,12 +966,12 @@ def _installable_dependency_records(retained, target):
 	return resolved
 
 
-def _collection_inventory(root: Path) -> dict:
+def _collection_inventory(root: Path, *, executor=None) -> dict:
 	allowed_files = {'release-index.json', '.publication-lock'}
 	allowed_dirs = {'indexes'}
 	for route in BUSINESS_ROUTES.values():
 		allowed_dirs.update(parent.as_posix() for parent in (Path(route), *Path(route).parents) if parent != Path('.'))
-	leaves = {}
+	leaf_entries = []
 	for business in ALL_BUSINESSES:
 		base = root / business_route(business)
 		if not base.is_dir():
@@ -850,15 +984,69 @@ def _collection_inventory(root: Path) -> dict:
 				if not leaf.is_dir():
 					raise ValueError('Unowned business version entry')
 				version(leaf.name)
-				manifest = read_business(leaf, platform.name)
-				verify_business_inventory(leaf)
-				leaves[(business, platform.name, leaf.name)] = (leaf, manifest)
-				prefix = leaf.relative_to(root)
-				allowed_dirs.add(prefix.as_posix())
-				for item in manifest['artifacts']:
-					allowed_files.add((prefix / item['path']).as_posix())
-				allowed_files.update((prefix / name).as_posix() for name in ('release-manifest.json', 'checksums.txt'))
-				allowed_dirs.update(path.relative_to(root).as_posix() for path in leaf.rglob('*') if path.is_dir())
+				leaf_entries.append((business, platform.name, leaf.name, leaf))
+	leaves = {}
+	if executor is not None and len(leaf_entries) > 1:
+		cache = getattr(_verification_cache, 'records', None)
+		owners = getattr(_publication_owners, 'paths', None)
+		# Pre-hash all unique on-disk artifacts across all leaves in flat LPT order
+		# so even multi-GiB files inside the same business leaf hash concurrently.
+		if isinstance(cache, _ThreadSafeCache):
+			to_hash = {}
+			for _, scope, _, leaf in leaf_entries:
+				mpath = leaf / manifest_name(scope)
+				try:
+					mdata = json.loads(mpath.read_text(encoding='utf-8'))
+					items = mdata.get('artifacts') or []
+				except Exception:
+					continue
+				for item in items:
+					rel = item.get('path')
+					if not isinstance(rel, str):
+						continue
+					fpath = leaf / rel
+					try:
+						if not fpath.is_file() or linked_path(fpath):
+							continue
+						st = fpath.stat()
+					except OSError:
+						continue
+					ikey = _inode_key(fpath, st)
+					if ikey is None:
+						continue
+					with cache.lock:
+						known = ikey in cache.inode_digests
+					if not known and ikey not in to_hash:
+						to_hash[ikey] = (st.st_size, str(fpath), fpath)
+			if to_hash:
+				ordered_hash = sorted(to_hash.items(), key=lambda kv: (-kv[1][0], kv[1][1]))
+				hash_futures = [(ikey, executor.submit(digest, fpath)) for ikey, (_, _, fpath) in ordered_hash]
+				for ikey, fut in hash_futures:
+					try:
+						sha = fut.result()
+					except OSError:
+						continue
+					with cache.lock:
+						cache.inode_digests[ikey] = sha
+		leaf_futures = [
+			executor.submit(_run_with_cache, cache, owners, verify_business_inventory, leaf)
+			for _, _, _, leaf in leaf_entries
+		]
+		for (business, scope, ver_name, leaf), fut in zip(leaf_entries, leaf_futures):
+			manifest = fut.result()
+			leaves[(business, scope, ver_name)] = (leaf, manifest)
+	else:
+		for business, scope, ver_name, leaf in leaf_entries:
+			manifest = read_business(leaf, scope)
+			verify_business_inventory(leaf)
+			leaves[(business, scope, ver_name)] = (leaf, manifest)
+	for (business, scope, ver_name), (leaf, manifest) in leaves.items():
+		prefix = leaf.relative_to(root)
+		allowed_dirs.add(prefix.as_posix())
+		for item in manifest['artifacts']:
+			allowed_files.add((prefix / item['path']).as_posix())
+		allowed_files.update((prefix / name).as_posix() for name in ('release-manifest.json', 'checksums.txt'))
+		allowed_dirs.update(path.relative_to(root).as_posix() for path in leaf.rglob('*') if path.is_dir())
 	allowed_files.update(file.relative_to(root).as_posix() for file in (root / 'indexes').glob('*.json'))
 	actual_files = {file.relative_to(root).as_posix() for file in root.rglob('*') if file.is_file()}
 	actual_dirs = {file.relative_to(root).as_posix() for file in root.rglob('*') if file.is_dir()}
@@ -876,7 +1064,8 @@ def _collection_inventory(root: Path) -> dict:
 	return leaves
 
 
-def materialize_businesses(root: Path, index: dict, stage: Path, *, businesses=None, runtime_only=False) -> dict:
+def materialize_businesses(root: Path, index: dict, stage: Path, *, businesses=None, runtime_only=False,
+						   read_only_audit: bool = False) -> dict:
 	from veroscript_release import verify_release, write_manifest
 	manifests = composed_businesses(root, index)
 	if runtime_only:
@@ -889,24 +1078,58 @@ def materialize_businesses(root: Path, index: dict, stage: Path, *, businesses=N
 			raise ValueError('Runtime-only materialization requires a published Runtime and selected installable module packages')
 	if businesses is not None:
 		manifests = {business: manifest for business, manifest in manifests.items() if business in businesses}
+	staged_artifacts = {}
 	for business, manifest in manifests.items():
 		for item in manifest['artifacts']:
 			source = audit_source(item, business, index['target'])
 			if runtime_only and not (source.startswith('runtime/') if business == 'Runtime' else source.endswith('.vspkg')):
 				continue
-			output = stage / portable_path(source)
+			rel_source = portable_path(source)
+			output = stage / rel_source
+			src_path = Path(item['_leaf']) / item['path']
 			if output.exists():
-				if _is_shared_react_native_artifact(source) and digest(output) == item['sha256'].lower():
+				if _is_shared_react_native_artifact(source) and _digest_in_operation(output) == item['sha256'].lower():
 					continue
 				raise ValueError('Duplicate composed candidate path')
 			output.parent.mkdir(parents=True, exist_ok=True)
-			shutil.copy2(Path(item['_leaf']) / item['path'], output)
+			if read_only_audit:
+				linked = False
+				try:
+					os.link(src_path, output)
+					linked = True
+				except OSError:
+					shutil.copy2(src_path, output)
+				st = output.stat()
+				if linked and os.path.samefile(src_path, output) and st.st_size == item['size']:
+					sha = item['sha256']
+				else:
+					sha = _digest_in_operation(output, st)
+				staged_artifacts[rel_source] = {'path': rel_source, 'size': st.st_size, 'sha256': sha}
+			else:
+				shutil.copy2(src_path, output)
 	identity = manifests.get('CoreSDK') or manifests.get('Runtime') or next(iter(manifests.values()))
 	native_version = identity.get('nativeVersion', identity['version'])
-	write_manifest(stage, identity['version'], index['target'], identity['buildId'],
-		business_versions={business: manifest['version'] for business, manifest in manifests.items()}, native_version=native_version)
+	business_versions = {business: manifest['version'] for business, manifest in manifests.items()}
+	if read_only_audit:
+		artifacts = [staged_artifacts[key] for key in sorted(staged_artifacts)]
+		audit = {
+			'schemaVersion': 2,
+			'product': 'VeroScript Release Candidate',
+			'version': identity['version'],
+			'platform': RELEASE_TARGETS[index['target']][0],
+			'architecture': RELEASE_TARGETS[index['target']][1],
+			'target': index['target'],
+			'buildId': identity['buildId'],
+			'artifacts': artifacts,
+			'businessVersions': business_versions,
+			'nativeVersion': version(native_version or identity['version']),
+		}
+		(stage / 'checksums.txt').write_text(''.join(f"{a['sha256']}  {a['path']}\n" for a in artifacts), encoding='utf-8')
+	else:
+		write_manifest(stage, identity['version'], index['target'], identity['buildId'],
+			business_versions=business_versions, native_version=native_version)
+		audit = json.loads((stage / 'release-manifest.json').read_text(encoding='utf-8'))
 	file = stage / 'release-manifest.json'
-	audit = json.loads(file.read_text(encoding='utf-8'))
 	audit.update(selectedBusinesses=list(manifests),
 		partialBusinesses=[b for b, m in manifests.items() if m.get('partial') and not runtime_only],
 		businessBuildIds={b: m['buildId'] for b, m in manifests.items()},
@@ -922,72 +1145,104 @@ def materialize_businesses(root: Path, index: dict, stage: Path, *, businesses=N
 	return audit
 
 
+def _call_verify_release(verify_fn, stage, repo, *, businesses, partial_businesses, resolved_module_dependencies,
+						 jobs: int, audit_context: dict | None):
+	kwargs = {
+		'businesses': businesses,
+		'partial_businesses': partial_businesses,
+		'allow_historical_module_dependencies': True,
+		'allow_historical_ide_dependencies': True,
+		'resolved_module_dependencies': resolved_module_dependencies,
+	}
+	try:
+		params = inspect.signature(verify_fn).parameters
+		if '_audit_context' in params:
+			kwargs['jobs'] = jobs
+			kwargs['_audit_context'] = audit_context
+	except (TypeError, ValueError):
+		pass
+	return verify_fn(stage, repo, **kwargs)
+
+
 @verification_operation
 def verify_collection(root: Path, target: str, repo: Path | None = None, *, require_complete: bool = False,
-					  required_businesses=None, include_optional: bool = False, require_qualified: bool = False) -> dict:
+					  required_businesses=None, include_optional: bool = False, require_qualified: bool = False,
+					  jobs: int | None = None) -> dict:
+	worker_count = default_verification_jobs(jobs)
 	metadata, indexes = _read_indexes(root)
 	if target not in indexes:
 		raise ValueError('Target has no published index: ' + target)
 	index = indexes[target]
-	_collection_inventory(root)
-	records = {}
-	for scope, value in indexes.items():
-		records.update(manifest_references(root, value))
-		expected_state = _index_state(root, scope, value['businesses'])
-		for field in ('requiredBusinesses', 'missingBusinesses', 'partialBusinesses', 'complete'):
-			if value.get(field) != expected_state[field] or type(value.get(field)) is not type(expected_state[field]):
-				raise ValueError('Target completeness differs from its actual business inventory: ' + scope)
-	retained = _dependency_closure(root, records)
-	manifests = composed_businesses(root, index)
-	if require_complete or include_optional or required_businesses:
-		if target not in RELEASE_TARGETS:
-			raise ValueError('Incomplete publication: missing businesses for the selected target')
-		if include_optional or required_businesses:
-			from veroscript_products import locked_target_businesses
-			expected_businesses = locked_target_businesses(target, include_optional=include_optional,
-				extra_businesses=required_businesses or ())
-		else:
-			expected_businesses = target_businesses(target)
-		missing_locked = sorted(set(expected_businesses) - set(manifests))
-		if missing_locked:
-			raise ValueError(f'Incomplete publication: missing businesses for {target}: {", ".join(missing_locked)}')
-		if any(m.get('partial') for m in manifests.values()):
-			raise ValueError('Incomplete publication: partial businesses')
-	if require_qualified:
-		if not index.get('qualified'):
-			raise ValueError(f'Unqualified publication for {target}: {index.get("qualificationStatus")}')
-	if target in RELEASE_TARGETS and manifests:
-		from veroscript_release import verify_release
-		# The lock protects artifact references throughout a multi-target publication.
-		# Inventory and dependency checks above still apply to each generation.
-		cache = _verification_cache.records
-		locked = str(root) in getattr(_publication_owners, 'paths', set())
-		proof = ('composition', str(root), target, metadata['indexes'][target]['sha256']) if locked and repo is None else None
-		if proof is None or proof not in cache:
-			businesses = set(manifests)
-			# Resources and IDE payloads are independent of the native composition.
-			# Recheck them when their references change, while retaining a proof
-			# of the unchanged native packages under the same publication lock.
-			native_references = {business: index['businesses'][business]
-				for business in businesses - PORTABLE_BUSINESSES}
-			native_proof = ('native-composition', str(root), target,
-				json.dumps(native_references, sort_keys=True)) if proof is not None else None
-			if native_proof is not None and native_proof in cache:
-				businesses &= PORTABLE_BUSINESSES
-			if businesses:
-				with tempfile.TemporaryDirectory(prefix='veroscript-business-audit-', dir=scratch_directory(repo) if repo else None) as temporary:
-					stage = Path(temporary).resolve()
-					materialize_businesses(root, index, stage, businesses=businesses)
-					module_dependencies = _installable_dependency_records(retained, target) if target in NATIVE_TARGETS else None
-					verify_release(stage, repo, businesses=businesses, partial_businesses={b for b in businesses if manifests[b].get('partial')},
-						allow_historical_module_dependencies=True, allow_historical_ide_dependencies=True,
-						resolved_module_dependencies=module_dependencies)
-			if proof is not None:
-				cache[proof] = True
-				cache[native_proof] = True
-	if json.loads((root / 'release-index.json').read_text(encoding='utf-8')) != metadata:
-		raise ValueError('Publication generation changed; retry verification')
-	return index
+	executor = concurrent.futures.ThreadPoolExecutor(max_workers=worker_count) if worker_count > 1 else None
+	try:
+		_collection_inventory(root, executor=executor)
+		records = {}
+		for scope, value in indexes.items():
+			records.update(manifest_references(root, value))
+			expected_state = _index_state(root, scope, value['businesses'])
+			for field in ('requiredBusinesses', 'missingBusinesses', 'partialBusinesses', 'complete'):
+				if value.get(field) != expected_state[field] or type(value.get(field)) is not type(expected_state[field]):
+					raise ValueError('Target completeness differs from its actual business inventory: ' + scope)
+		retained = _dependency_closure(root, records, executor=executor)
+		manifests = composed_businesses(root, index)
+		if require_complete or include_optional or required_businesses:
+			if target not in RELEASE_TARGETS:
+				raise ValueError('Incomplete publication: missing businesses for the selected target')
+			if include_optional or required_businesses:
+				from veroscript_products import locked_target_businesses
+				expected_businesses = locked_target_businesses(target, include_optional=include_optional,
+					extra_businesses=required_businesses or ())
+			else:
+				expected_businesses = target_businesses(target)
+			missing_locked = sorted(set(expected_businesses) - set(manifests))
+			if missing_locked:
+				raise ValueError(f'Incomplete publication: missing businesses for {target}: {", ".join(missing_locked)}')
+			if any(m.get('partial') for m in manifests.values()):
+				raise ValueError('Incomplete publication: partial businesses')
+		if require_qualified:
+			if not index.get('qualified'):
+				raise ValueError(f'Unqualified publication for {target}: {index.get("qualificationStatus")}')
+		if target in RELEASE_TARGETS and manifests:
+			from veroscript_release import verify_release
+			# The lock protects artifact references throughout a multi-target publication.
+			# Inventory and dependency checks above still apply to each generation.
+			cache = _verification_cache.records
+			locked = str(root) in getattr(_publication_owners, 'paths', set())
+			proof = ('composition', str(root), target, metadata['indexes'][target]['sha256']) if locked and repo is None else None
+			if proof is None or proof not in cache:
+				businesses = set(manifests)
+				# Resources and IDE payloads are independent of the native composition.
+				# Recheck them when their references change, while retaining a proof
+				# of the unchanged native packages under the same publication lock.
+				native_references = {business: index['businesses'][business]
+					for business in businesses - PORTABLE_BUSINESSES}
+				native_proof = ('native-composition', str(root), target,
+					json.dumps(native_references, sort_keys=True)) if proof is not None else None
+				if native_proof is not None and native_proof in cache:
+					businesses &= PORTABLE_BUSINESSES
+				if businesses:
+					audit_ctx = cache.audit_context(executor) if isinstance(cache, _ThreadSafeCache) else None
+					with tempfile.TemporaryDirectory(prefix='veroscript-business-audit-', dir=scratch_directory(repo) if repo else None) as temporary:
+						stage = Path(temporary).resolve()
+						materialize_businesses(root, index, stage, businesses=businesses, read_only_audit=True)
+						module_dependencies = _installable_dependency_records(retained, target) if target in NATIVE_TARGETS else None
+						_call_verify_release(
+							verify_release, stage, repo,
+							businesses=businesses,
+							partial_businesses={b for b in businesses if manifests[b].get('partial')},
+							resolved_module_dependencies=module_dependencies,
+							jobs=worker_count,
+							audit_context=audit_ctx,
+						)
+				if proof is not None:
+					cache[proof] = True
+					cache[native_proof] = True
+		if json.loads((root / 'release-index.json').read_text(encoding='utf-8')) != metadata:
+			raise ValueError('Publication generation changed; retry verification')
+		return index
+	finally:
+		if executor is not None:
+			executor.shutdown(wait=True)
 
 
 def obsolete_business_versions(root: Path, target: str, index: dict) -> list[Path]:
@@ -1562,12 +1817,14 @@ def verify_all_targets(
 	expected_version: str | None = None,
 	expect_plans: list[Path] | None = None,
 	summary_report: Path | None = None,
+	jobs: int | None = None,
 ) -> dict:
 	"""Verify an indexed release collection across all expected consumer targets in one pinned read-only run."""
 	from veroscript_products import locked_target_businesses
 	from veroscript_release import verify_release
 	from veroscript_release_plan import load_expected_plans
 
+	worker_count = default_verification_jobs(jobs)
 	resolved_report = validate_summary_report_path(summary_report, root, repo) if summary_report is not None else None
 	root = Path(os.path.abspath(root)).resolve()
 	source_repo = repo.resolve() if (check_source and repo is not None) else None
@@ -1646,183 +1903,255 @@ def verify_all_targets(
 		report['collection']['rootIndexSha256'] = start_root_sha256
 		report['collection']['sharedScopes'] = sorted(scope for scope in indexes if scope not in RELEASE_TARGETS)
 
-		_collection_inventory(root)
-		records = {}
-		for scope, value in indexes.items():
-			records.update(manifest_references(root, value))
-			expected_state = _index_state(root, scope, value['businesses'])
-			for field in ('requiredBusinesses', 'missingBusinesses', 'partialBusinesses', 'complete'):
-				if value.get(field) != expected_state[field] or type(value.get(field)) is not type(expected_state[field]):
-					raise ValueError('Target completeness differs from its actual business inventory: ' + scope)
-		retained = _dependency_closure(root, records)
+		artifact_executor = (concurrent.futures.ThreadPoolExecutor(max_workers=worker_count)
+			if worker_count > 1 else None)
+		try:
+			_collection_inventory(root, executor=artifact_executor)
+			records = {}
+			for scope, value in indexes.items():
+				records.update(manifest_references(root, value))
+				expected_state = _index_state(root, scope, value['businesses'])
+				for field in ('requiredBusinesses', 'missingBusinesses', 'partialBusinesses', 'complete'):
+					if value.get(field) != expected_state[field] or type(value.get(field)) is not type(expected_state[field]):
+						raise ValueError('Target completeness differs from its actual business inventory: ' + scope)
+			retained = _dependency_closure(root, records, executor=artifact_executor)
 
-		present_targets = []
-		missing_targets = []
-		all_errors = []
-
-		for target in expected_targets:
-			plan_extra = plan_data['perTargetBusinesses'].get(target, [])
-			default_required = list(target_businesses(target))
-			expected_selected = list(locked_target_businesses(
-				target,
-				include_optional=include_optional,
-				extra_businesses=(*extra_global, *plan_extra),
-			))
-			if target not in indexes:
-				missing_targets.append(target)
-				error_msg = f'Missing consumer target index: {target}'
-				all_errors.append(error_msg)
-				report['targets'][target] = {
-					'present': False,
-					'complete': False,
-					'selectedScopeComplete': False,
-					'qualificationStatus': 'not-recorded',
-					'qualified': False,
-					'selectedBusinesses': [],
-					'businessVersions': {},
-					'differences': {
-						'missingDefaultBusinesses': sorted(default_required),
-						'missingSelectedBusinesses': sorted(expected_selected),
-						'extraBusinesses': [],
-						'partialBusinesses': [],
-						'mismatches': [],
-					},
-					'qualificationEvidence': {},
-					'reachablePayload': {'fileCount': 0, 'totalBytes': 0},
-					'errors': [error_msg],
-				}
-				continue
-
-			present_targets.append(target)
-			index = indexes[target]
-			manifests = composed_businesses(root, index)
-			manifests_by_target[target] = manifests
-			actual_businesses = sorted(manifests)
-			missing_default = sorted(set(default_required) - set(manifests))
-			missing_selected = sorted(set(expected_selected) - set(manifests))
-			extra_present = sorted(set(manifests) - set(expected_selected))
-			partial_businesses = sorted(b for b, m in manifests.items() if m.get('partial'))
-			mismatches = []
+			present_targets = []
+			missing_targets = []
+			all_errors = []
+			prepared_targets = {}
 
 			if expected_version is not None:
-				if not index.get('businesses'):
-					mismatches.append(f'empty business index does not match --version {expected_version}')
-				else:
-					for business, entry in sorted(index['businesses'].items()):
+				for shared_scope in report['collection']['sharedScopes']:
+					shared_index = indexes[shared_scope]
+					shared_mismatches = []
+					for business, entry in sorted(shared_index.get('businesses', {}).items()):
 						for ref in entry.get('manifests') or []:
 							if ref.get('version') != expected_version:
-								mismatches.append(f'{business}@{ref.get("target", target)}={ref.get("version")} (expected {expected_version})')
+								shared_mismatches.append(f'{business}@{ref.get("target", shared_scope)}={ref.get("version")} (expected {expected_version})')
+					if shared_mismatches:
+						all_errors.append(f'Version/plan mismatch for {shared_scope}: {"; ".join(shared_mismatches)}')
 
-			for business in plan_extra:
-				if business not in index['businesses']:
-					continue
-				expected_ver = plan_data['expectedVersions'][(target, business)]
-				expected_refs = plan_data['expectedRefs'][(target, business)]
-				entry = index['businesses'][business]
-				if entry.get('version') != expected_ver:
-					mismatches.append(f'{business} version {entry.get("version")} != expected plan version {expected_ver}')
-				actual_refs = {(ref.get('target'), ref.get('version'), ref.get('manifest')) for ref in entry.get('manifests', [])}
-				for exp_ref in expected_refs:
-					if exp_ref not in actual_refs:
-						mismatches.append(f'{business} missing expected plan manifest {exp_ref[2]} ({exp_ref[0]}@{exp_ref[1]})')
-				for ref in entry.get('manifests', []):
-					if ref.get('version') != expected_ver:
-						mismatches.append(f'{business}@{ref.get("target")}={ref.get("version")} != expected plan version {expected_ver}')
-
-			target_payloads: dict[str, int] = {}
-			for business, manifest in sorted(manifests.items()):
-				for item in manifest['artifacts']:
-					rel_path = (Path(item['_leaf']) / item['path']).relative_to(root).as_posix()
-					size = item['size']
-					target_payloads[rel_path] = size
-					collection_payloads[rel_path] = size
-
-			qualification_evidence = {}
-			for business, entry in sorted(index['businesses'].items()):
-				qual = entry.get('qualification')
-				if qual is None:
-					qualification_evidence[business] = {
-						'status': 'not-recorded',
-						'target': target,
-						'indexPath': f'indexes/{target}.json',
-						'checks': {},
-					}
-				else:
-					qualification_evidence[business] = {
-						'status': qual['status'],
-						'target': qual.get('target', 'unknown'),
-						'indexPath': f'indexes/{target}.json',
-						'checks': {
-							name: {
-								'status': check['status'],
-								'evidenceSha256': check.get('evidenceSha256', 'unknown'),
-							}
-							for name, check in sorted(qual.get('checks', {}).items())
+			for target in expected_targets:
+				plan_extra = plan_data['perTargetBusinesses'].get(target, [])
+				default_required = list(target_businesses(target))
+				expected_selected = list(locked_target_businesses(
+					target,
+					include_optional=include_optional,
+					extra_businesses=(*extra_global, *plan_extra),
+				))
+				if target not in indexes:
+					missing_targets.append(target)
+					error_msg = f'Missing consumer target index: {target}'
+					report['targets'][target] = {
+						'present': False,
+						'complete': False,
+						'selectedScopeComplete': False,
+						'qualificationStatus': 'not-recorded',
+						'qualified': False,
+						'selectedBusinesses': [],
+						'businessVersions': {},
+						'differences': {
+							'missingDefaultBusinesses': sorted(default_required),
+							'missingSelectedBusinesses': sorted(expected_selected),
+							'extraBusinesses': [],
+							'partialBusinesses': [],
+							'mismatches': [],
 						},
+						'qualificationEvidence': {},
+						'reachablePayload': {'fileCount': 0, 'totalBytes': 0},
+						'errors': [error_msg],
 					}
+					continue
 
-			target_errors = []
-			if require_complete and missing_default:
-				target_errors.append(f'Incomplete publication: missing default businesses for {target}: {", ".join(missing_default)}')
-			extra_missing = sorted(set(missing_selected) - set(missing_default)) if require_complete else missing_selected
-			if extra_missing:
-				target_errors.append(f'Incomplete publication: missing selected businesses for {target}: {", ".join(extra_missing)}')
-			if partial_businesses:
-				target_errors.append(f'Incomplete publication: partial businesses for {target}: {", ".join(partial_businesses)}')
-			if mismatches:
-				target_errors.append(f'Version/plan mismatch for {target}: {"; ".join(mismatches)}')
+				present_targets.append(target)
+				index = indexes[target]
+				manifests = composed_businesses(root, index)
+				manifests_by_target[target] = manifests
+				actual_businesses = sorted(manifests)
+				missing_default = sorted(set(default_required) - set(manifests))
+				missing_selected = sorted(set(expected_selected) - set(manifests))
+				extra_present = sorted(set(manifests) - set(expected_selected))
+				partial_businesses = sorted(b for b, m in manifests.items() if m.get('partial'))
+				mismatches = []
 
-			if manifests:
+				if expected_version is not None:
+					if not index.get('businesses'):
+						mismatches.append(f'empty business index does not match --version {expected_version}')
+					else:
+						for business, entry in sorted(index['businesses'].items()):
+							for ref in entry.get('manifests') or []:
+								if ref.get('version') != expected_version:
+									mismatches.append(f'{business}@{ref.get("target", target)}={ref.get("version")} (expected {expected_version})')
+
+				for business in plan_extra:
+					if business not in index['businesses']:
+						continue
+					expected_ver = plan_data['expectedVersions'][(target, business)]
+					expected_refs = plan_data['expectedRefs'][(target, business)]
+					entry = index['businesses'][business]
+					if entry.get('version') != expected_ver:
+						mismatches.append(f'{business} version {entry.get("version")} != expected plan version {expected_ver}')
+					actual_refs = {(ref.get('target'), ref.get('version'), ref.get('manifest')) for ref in entry.get('manifests', [])}
+					for exp_ref in expected_refs:
+						if exp_ref not in actual_refs:
+							mismatches.append(f'{business} missing expected plan manifest {exp_ref[2]} ({exp_ref[0]}@{exp_ref[1]})')
+					for ref in entry.get('manifests', []):
+						if ref.get('version') != expected_ver:
+							mismatches.append(f'{business}@{ref.get("target")}={ref.get("version")} != expected plan version {expected_ver}')
+
+				target_payloads: dict[str, int] = {}
+				for business, manifest in sorted(manifests.items()):
+					for item in manifest['artifacts']:
+						rel_path = (Path(item['_leaf']) / item['path']).relative_to(root).as_posix()
+						size = item['size']
+						target_payloads[rel_path] = size
+						collection_payloads[rel_path] = size
+
+				qualification_evidence = {}
+				for business, entry in sorted(index['businesses'].items()):
+					qual = entry.get('qualification')
+					if qual is None:
+						qualification_evidence[business] = {
+							'status': 'not-recorded',
+							'target': target,
+							'indexPath': f'indexes/{target}.json',
+							'checks': {},
+						}
+					else:
+						qualification_evidence[business] = {
+							'status': qual['status'],
+							'target': qual.get('target', 'unknown'),
+							'indexPath': f'indexes/{target}.json',
+							'checks': {
+								name: {
+									'status': check['status'],
+									'evidenceSha256': check.get('evidenceSha256', 'unknown'),
+								}
+								for name, check in sorted(qual.get('checks', {}).items())
+							},
+						}
+
+				target_errors = []
+				if require_complete and missing_default:
+					target_errors.append(f'Incomplete publication: missing default businesses for {target}: {", ".join(missing_default)}')
+				extra_missing = sorted(set(missing_selected) - set(missing_default)) if require_complete else missing_selected
+				if extra_missing:
+					target_errors.append(f'Incomplete publication: missing selected businesses for {target}: {", ".join(extra_missing)}')
+				if partial_businesses:
+					target_errors.append(f'Incomplete publication: partial businesses for {target}: {", ".join(partial_businesses)}')
+				if mismatches:
+					target_errors.append(f'Version/plan mismatch for {target}: {"; ".join(mismatches)}')
+
+				prepared_targets[target] = {
+					'index': index,
+					'manifests': manifests,
+					'actual_businesses': actual_businesses,
+					'missing_default': missing_default,
+					'missing_selected': missing_selected,
+					'extra_present': extra_present,
+					'partial_businesses': partial_businesses,
+					'mismatches': mismatches,
+					'target_payloads': target_payloads,
+					'qualification_evidence': qualification_evidence,
+					'target_errors': target_errors,
+				}
+
+			cache = getattr(_verification_cache, 'records', None)
+			owners = getattr(_publication_owners, 'paths', None)
+			audit_ctx = cache.audit_context(artifact_executor) if isinstance(cache, _ThreadSafeCache) else None
+			comp_targets = [target for target in present_targets if prepared_targets[target]['manifests']]
+
+			def _verify_target_composition(target: str) -> str | None:
+				entry = prepared_targets[target]
+				manifests = entry['manifests']
+				businesses = set(manifests)
 				try:
-					businesses = set(manifests)
 					with tempfile.TemporaryDirectory(
 						prefix='veroscript-business-audit-',
 						dir=scratch_directory(source_repo) if source_repo else None,
 					) as temporary:
 						stage = Path(temporary).resolve()
-						materialize_businesses(root, index, stage, businesses=businesses)
+						materialize_businesses(root, entry['index'], stage, businesses=businesses, read_only_audit=True)
 						module_dependencies = _installable_dependency_records(retained, target) if target in NATIVE_TARGETS else None
-						verify_release(
+						_call_verify_release(
+							verify_release,
 							stage,
 							source_repo,
 							businesses=businesses,
 							partial_businesses={b for b in businesses if manifests[b].get('partial')},
-							allow_historical_module_dependencies=True,
-							allow_historical_ide_dependencies=True,
 							resolved_module_dependencies=module_dependencies,
+							jobs=worker_count,
+							audit_context=audit_ctx,
 						)
 				except Exception as comp_error:
-					target_errors.append(f'Composition verification failed for {target}: {comp_error}')
+					return f'Composition verification failed for {target}: {comp_error}'
+				return None
 
-			complete = bool(index.get('complete', False))
-			selected_scope_complete = (not missing_selected and not partial_businesses and not mismatches)
-			qualification_status = index.get('qualificationStatus', 'not-recorded')
-			qualified = bool(index.get('qualified', False))
-			if require_qualified and not qualified:
-				target_errors.append(f'Unqualified publication for {target}: {qualification_status}')
+			comp_errors: dict[str, str | None] = {}
+			if worker_count > 1 and len(comp_targets) > 1:
+				lpt_targets = sorted(
+					comp_targets,
+					key=lambda t: (-sum(prepared_targets[t]['target_payloads'].values()), t),
+				)
+				with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(comp_targets), worker_count)) as target_pool:
+					target_futures = {
+						target: target_pool.submit(_run_with_cache, cache, owners, _verify_target_composition, target)
+						for target in lpt_targets
+					}
+					for target in comp_targets:
+						comp_errors[target] = target_futures[target].result()
+			else:
+				for target in comp_targets:
+					comp_errors[target] = _verify_target_composition(target)
 
-			reachable = {'fileCount': len(target_payloads), 'totalBytes': sum(target_payloads.values())}
-			report['payloadSummary']['perTargetReachable'][target] = reachable
-			report['targets'][target] = {
-				'present': True,
-				'complete': complete,
-				'selectedScopeComplete': selected_scope_complete,
-				'qualificationStatus': qualification_status,
-				'qualified': qualified,
-				'selectedBusinesses': actual_businesses,
-				'businessVersions': {business: manifests[business]['version'] for business in actual_businesses},
-				'differences': {
-					'missingDefaultBusinesses': missing_default,
-					'missingSelectedBusinesses': missing_selected,
-					'extraBusinesses': extra_present,
-					'partialBusinesses': partial_businesses,
-					'mismatches': mismatches,
-				},
-				'qualificationEvidence': qualification_evidence,
-				'reachablePayload': reachable,
-				'errors': target_errors,
-			}
-			all_errors.extend(target_errors)
+			for target in present_targets:
+				entry = prepared_targets[target]
+				index = entry['index']
+				manifests = entry['manifests']
+				target_errors = entry['target_errors']
+				comp_err = comp_errors.get(target)
+				if comp_err is not None:
+					target_errors.append(comp_err)
+
+				complete = bool(index.get('complete', False))
+				selected_scope_complete = (
+					not entry['missing_selected']
+					and not entry['partial_businesses']
+					and not entry['mismatches']
+				)
+				qualification_status = index.get('qualificationStatus', 'not-recorded')
+				qualified = bool(index.get('qualified', False))
+				if require_qualified and not qualified:
+					target_errors.append(f'Unqualified publication for {target}: {qualification_status}')
+
+				target_payloads = entry['target_payloads']
+				reachable = {'fileCount': len(target_payloads), 'totalBytes': sum(target_payloads.values())}
+				report['payloadSummary']['perTargetReachable'][target] = reachable
+				report['targets'][target] = {
+					'present': True,
+					'complete': complete,
+					'selectedScopeComplete': selected_scope_complete,
+					'qualificationStatus': qualification_status,
+					'qualified': qualified,
+					'selectedBusinesses': entry['actual_businesses'],
+					'businessVersions': {business: manifests[business]['version'] for business in entry['actual_businesses']},
+					'differences': {
+						'missingDefaultBusinesses': entry['missing_default'],
+						'missingSelectedBusinesses': entry['missing_selected'],
+						'extraBusinesses': entry['extra_present'],
+						'partialBusinesses': entry['partial_businesses'],
+						'mismatches': entry['mismatches'],
+					},
+					'qualificationEvidence': entry['qualification_evidence'],
+					'reachablePayload': reachable,
+					'errors': target_errors,
+				}
+			for target in expected_targets:
+				all_errors.extend(report['targets'][target]['errors'])
+		finally:
+			if artifact_executor is not None:
+				artifact_executor.shutdown(wait=True)
 
 		report['collection']['presentConsumerTargets'] = present_targets
 		report['collection']['missingConsumerTargets'] = missing_targets
@@ -1888,11 +2217,15 @@ def main():
 	parser.add_argument('--require-business', choices=ALL_BUSINESSES, action='append', default=[],
 		help='Lock an additional required optional business for this target')
 	parser.add_argument('--require-all-optional', action='store_true',
-		help='Require all optional businesses supported by the selected target')
+		help='Require all standard optional businesses supported by the selected target')
 	parser.add_argument('--require-qualified', action='store_true',
 		help='Require passing target runtime qualification')
 	parser.add_argument('--check-source', action='store_true')
+	parser.add_argument('--jobs', type=int, default=None,
+		help='Maximum parallel verification worker threads (default: bounded by CPU count)')
 	args = parser.parse_args()
+	if args.jobs is not None and args.jobs < 1:
+		parser.error('--jobs must be a positive integer')
 	if args.shared_consumer and args.command != 'publish':
 		parser.error('--shared-consumer is only supported by publish')
 	if args.rebuild_local_resources and args.command != 'publish':
@@ -1969,7 +2302,8 @@ def main():
 			require_complete=args.require_complete,
 			required_businesses=args.require_business or None,
 			include_optional=args.require_all_optional,
-			require_qualified=args.require_qualified)
+			require_qualified=args.require_qualified,
+			jobs=args.jobs)
 		if args.command == 'verify':
 			assert_collection_version(index, expected_version, args.target)
 		if args.command == 'materialize':

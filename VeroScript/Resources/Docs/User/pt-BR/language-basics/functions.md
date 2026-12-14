@@ -121,9 +121,71 @@ int main()
 
 O VeroScript não possui um tipo de ponteiro de uso geral em scripts, e referências não oferecem suporte a aritmética de ponteiros. Consulte [Referências](references.md) para `const` em dois níveis, desambiguação explícita com `&x` e classificação de sobrecargas.
 
-## Parâmetros variádicos
+## Dedução de tipo de retorno e tipos de retorno finais
 
-Uma função pode usar `T... name` para declarar uma sequência de argumentos variádicos com um único tipo de elemento:
+Funções livres, métodos estáticos, métodos não virtuais e funções genéricas podem deduzir seu tipo de retorno com `auto`, `auto&`, `const auto&` ou `decltype(auto)`, ou declarar um tipo de retorno final explícito com `auto name(...) -> ReturnType`:
+
+```VeroScript
+auto scale(int x) -> double
+{
+	return x * 1.5;
+}
+
+auto double_it(int x)
+{
+	return x * 2;
+}
+
+int GlobalCounter = 1;
+decltype(auto) counter_ref()
+{
+	return (GlobalCounter);
+}
+
+int main()
+{
+	assert(double_it(3) == 6);
+	assert(scale(2) == 3.0);
+	counter_ref() = 9;
+	assert(GlobalCounter == 9);
+	return 0;
+}
+```
+
+- `auto` comum remove referências e `const` de nível superior; `decltype(auto)` preserva o tipo exato (incluindo o caráter de referência) da expressão de retorno, mantendo as verificações de tempo de vida para retornos por referência.
+- Todas as instruções `return` alcançáveis devem concordar exatamente com o mesmo tipo; corpos vazios ou apenas com `return;` deduzem `void`.
+- Listas entre chaves isoladas (`return {3, 4};`), `null`/`nullptr` isolados, `-> auto`, `auto main(...)`, métodos virtuais/de interface e declarações nativas não podem usar dedução de tipo de retorno.
+
+## Parâmetros genéricos abreviados
+
+Funções livres comuns e métodos não virtuais podem usar parâmetros `auto`, `auto&` ou `const auto&` como abreviação para parâmetros de template:
+
+```VeroScript
+auto add_any(auto a, auto b)
+{
+	return a + b;
+}
+
+void bump_any(auto& value)
+{
+	value += 1;
+}
+
+int main()
+{
+	int n = 2;
+	bump_any(n);
+	assert(add_any(n, 4) == 7);
+	assert(add_any(1, 2.5) == 3.5);
+	return 0;
+}
+```
+
+Cada parâmetro `auto` introduz um parâmetro de template independente. `auto...`, marcadores aninhados como `array<auto>` e parâmetros `auto` abreviados em métodos virtuais, `main` ou construtores não são suportados.
+
+## Parâmetros variádicos tipados vs. pacotes de parâmetros
+
+Uma função pode usar `T... name` para declarar uma sequência homogênea de argumentos com um único tipo de elemento:
 
 ```VeroScript
 void print_all(string... values)
@@ -135,7 +197,7 @@ void print_all(string... values)
 }
 ```
 
-Dentro da função, o parâmetro variádico comporta-se como um array de seu tipo de elemento. Um parâmetro variádico deve ser o último.
+Dentro da função, um parâmetro variádico tipado homogêneo (`T... name`) comporta-se como um `array<T>` (portanto `values...` e `sizeof...(values)` são rejeitados nele). Ele deve ser o último parâmetro, não pode ter valor padrão e não pode ser uma referência (`T&...` existe apenas para pacotes de parâmetros de template). Para pacotes de parâmetros heterogêneos elemento por elemento (`template<typename... Ts> void f(Ts... args)`) e expressões fold, consulte [Genéricos](generics.md).
 
 ## Valores de função e lambdas
 

@@ -67,16 +67,62 @@ void increment()
 
 L'accès à un module global à travers les modules est soumis à des règles d'importation et d'exportation. La portée décrit où un nom est valide ; la visibilité est également affectée par les limites des modules et les spécificateurs d'accès.
 
-## Variable `auto`
+## `auto`, `decltype` et liaisons structurées
 
-`auto` déduit le type à partir de l'initialiseur :
+`auto` déduit le type à partir de l'initialiseur et prend en charge l'initialisation par copie (`=`), directe entre parenthèses (`auto a(1)`) et directe entre accolades à un seul élément (`auto b{1}`), ainsi que les groupes de déclarations de même type (`auto x(1), y{2}, z = x + y;`) :
 
 ```VeroScript
-auto answer = 42;
-auto text = "hello";
+int main()
+{
+	auto a(1);
+	auto b{2};
+	auto c = a + b;
+	auto first = 1, second = first + 1;
+	assert(c == 3 && second == 2);
+	return 0;
+}
 ```
 
-Une variable `auto` doit être initialisée. Une fois déduite, elle reste une variable typée statiquement et ne peut pas se voir attribuer un type différent ultérieurement.
+Une variable `auto` doit être initialisée. Les listes entre accolades vides ou à plusieurs éléments (`auto x{}`, `auto x{1, 2}`), les formes de liste de copie (`auto x = {1}`), `null`/`nullptr` nus sans type cible et les groupes `auto` hétérogènes (`auto a = 1, b = 2.0;`) sont rejetés. Une fois déduite, la variable reste typée statiquement.
+
+### `decltype(expr)` et `decltype(auto)`
+
+- **`decltype(expr)`** renvoie le type statique de `expr` **sans évaluer `expr`** (les effets de bord tels que `++x` ou les appels de fonction ne s'exécutent pas). Pour un identificateur simple ou un nom de champ `x`, `decltype(x)` renvoie son type déclaré ; pour une expression lvalue entre parenthèses `(x)`, `decltype((x))` renvoie un type référence (`T&` ou `const T&`).
+- **`decltype(auto)`** déduit le type exact de son initialiseur selon les règles de `decltype` (en préservant les références et les qualificatifs), contrairement à `auto` ordinaire qui retire les références et le `const` de premier niveau. Les parenthèses d'initialisation directe (`decltype(auto) v(a);`) sont des délimiteurs de déclaration et non des parenthèses d'expression, de sorte que `v` déduit une copie par valeur tandis que `decltype(auto) r = (a);` déduit `int&` :
+
+```VeroScript
+int main()
+{
+	int a = 1;
+	auto copy = a;
+	decltype(auto) exact_val(a);
+	decltype(auto) exact_ref = (a);
+	exact_ref = 4;
+	assert(copy == 1 && exact_val == 1 && a == 4);
+	return 0;
+}
+```
+
+### Liaisons structurées locales
+
+Les liaisons structurées à un seul niveau décomposent `pair<A, B>`, les tableaux de taille fixe et les structures agrégats admissibles en variables locales (`auto [a, b] = ...;` pour des copies par valeur, `auto& [c, d] = ...;` ou `const auto& [c, d] = ...;` pour des références) :
+
+```VeroScript
+int main()
+{
+	auto p = pair(1, 2);
+	auto [x, y] = p;
+	x = 10;
+	assert(p.first == 1 && x == 10 && y == 2);
+
+	auto& [rx, ry] = p;
+	rx = 7;
+	assert(p.first == 7 && ry == 2);
+	return 0;
+}
+```
+
+L'expression source est évaluée une seule fois. La déstructuration imbriquée sur plusieurs niveaux (telle que `auto [a, [b, c]] = ...;`) et les conteneurs de longueur dynamique (`array<T>`) ne sont pas pris en charge.
 
 ## Affectation avant lecture, `const` à deux niveaux et `null`
 

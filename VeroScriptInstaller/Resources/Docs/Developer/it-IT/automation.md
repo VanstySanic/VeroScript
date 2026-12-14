@@ -13,9 +13,9 @@ $tool = '.\VeroScriptInstaller\Tool\VeroScriptInstaller.Tool.csproj'
 $bundle = 'D:\Bundles\runtime-installer-bundle'
 dotnet run --project $tool -c Release -- verify --bundle $bundle
 dotnet run --project $tool -c Release -- install --bundle $bundle --root 'D:\Apps\VeroScript' --components runtime
-dotnet run --project $tool -c Release -- install --bundle $bundle --root 'D:\Apps\VeroScriptMoved' --existing-record 'D:\Apps\VeroScript\Runtime\0.7.1\.veroscript-install.json' --components runtime
-dotnet run --project $tool -c Release -- repair --bundle $bundle --record 'D:\Apps\VeroScriptMoved\Runtime\0.7.1\.veroscript-install.json'
-dotnet run --project $tool -c Release -- uninstall --record 'D:\Apps\VeroScriptMoved\Runtime\0.7.1\.veroscript-install.json'
+dotnet run --project $tool -c Release -- install --bundle $bundle --root 'D:\Apps\VeroScriptMoved' --existing-record 'D:\Apps\VeroScript\Runtime\0.8.1\.veroscript-install.json' --components runtime
+dotnet run --project $tool -c Release -- repair --bundle $bundle --record 'D:\Apps\VeroScriptMoved\Runtime\0.8.1\.veroscript-install.json'
+dotnet run --project $tool -c Release -- uninstall --record 'D:\Apps\VeroScriptMoved\Runtime\0.8.1\.veroscript-install.json'
 ```
 
 `--add-to-path` è un'opzione booleana del Tool senza valore e deve essere specificata esplicitamente quando desiderata. Ometterla durante un aggiornamento o una rilocazione rimuove la voce `PATH` di proprietà dell'installazione precedente. I downgrade vengono rifiutati per impostazione predefinita; aggiungere `--allow-downgrade` solo quando realmente necessario.

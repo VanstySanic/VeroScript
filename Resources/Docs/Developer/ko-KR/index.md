@@ -60,7 +60,7 @@ python Resources/Tools/Packaging/veroscript_docs.py verify-publication --audienc
 
 [이 프로젝트의 개발 및 기여 규약](../../Standards/ko-KR/README.md)은 VeroScript 저장소의 개발과 기여에만 적용되며 SDK 사용 요건이나 MIT 라이선스의 추가 조건이 아닙니다. `documentation.json`의 `standardsAudience`는 `Developer`여야 합니다. Standards는 개발자 자료로 `All`에만 포함하며 `User`, Resources의 사용자 문서, Runtime/SDK/확장 배포 파일 또는 설치 관리자에는 포함하지 않습니다. 소스의 저작권 및 라이선스 문구는 보존합니다.
 
-이 프로젝트의 개발 및 기여 규약은 `Resources/Docs/Standards/<locale>`에서 관리합니다. `zh-CN`이 규칙을 정의하고 나머지 다섯 언어는 동등하게 유지합니다. 출판은 원본을 직접 읽습니다. 이 독립 저장소에는 IDE 규칙 복사본이 없습니다. `sync-standards`는 문서 카탈로그로 ValenceStudio 소비자가 발견된 경우에만 관리 참조를 갱신하며, 그 외에는 복사본을 만들지 않습니다.
+이 프로젝트의 개발 및 기여 규약은 `Resources/Docs/Standards/<locale>`에서 관리합니다. `zh-CN`이 규칙을 정의하고 나머지 등록 언어는 동등하게 유지합니다. 출판은 원본을 직접 읽습니다. 이 독립 저장소에는 IDE 규칙 복사본이 없습니다. `sync-standards`는 문서 카탈로그로 ValenceStudio 소비자가 발견된 경우에만 관리 참조를 갱신하며, 그 외에는 복사본을 만들지 않습니다.
 
 Python 3.11+가 필요합니다. `check`는 소스와 발견된 규약 사용처를, `check-collection`은 임시 전체 집합을 검증합니다. `build/verify`는 User 추출 미리 보기이고 `publish/verify-publication`은 현재 원본에서 All 또는 User를 출판하고 확인합니다. `-SourceRoot`는 명시한 트리를 내보내며 `-Audience`와 함께 쓸 수 없습니다. 누락되거나 범위를 벗어난 링크, 없는 앵커, 빈 트리, 파일 시스템 링크와 특수 항목을 거부하며 소스와 출력은 겹칠 수 없습니다. ZIP에는 숨김 리소스와 빈 디렉터리가 포함되고 교체 실패 시 이전 아티팩트를 복원합니다. 복원도 실패하면 복구 백업을 보존합니다. 온라인 소스 참조에는 네트워크가 필요하며 HTML 렌더러는 `.md` 링크를 변환하고 제목 ID를 유지해야 합니다. 제품 빌드, 페이로드 검사 및 런타임 인수 결과 기록은 [배포 검증 절차](../../../../VeroScriptInstaller/Resources/Docs/Developer/ko-KR/release-validation.md)를 따르세요.
 

@@ -23,6 +23,49 @@ else
 
 La condition doit être une expression pouvant être évaluée par les règles booléennes du langage. Les accolades sont recommandées même pour une seule instruction car elles rendent explicite la limite de la branche.
 
+### Initialisation de condition (`if` / `switch` / `if constexpr`)
+
+`if`, `switch` et `if constexpr` acceptent une instruction d'initialisation facultative avant la condition, séparée par `;` :
+
+```VeroScript
+int compute(int x)
+{
+	if (int doubled = x * 2; doubled > 5)
+	{
+		return doubled;
+	}
+	else
+	{
+		return doubled + 1;
+	}
+}
+
+int main()
+{
+	assert(compute(3) == 6);
+	switch (int code = 2; code)
+	{
+	case 2:
+		{
+			assert(code == 2);
+			break;
+		}
+	default:
+		{
+			assert(false);
+			break;
+		}
+	}
+	if constexpr (constexpr int n = 3; n > 0)
+	{
+		assert(n == 3);
+	}
+	return 0;
+}
+```
+
+La portée de l'initialiseur couvre la condition et toutes les branches (`else if`/`else` ou le corps du `switch`) et se termine immédiatement après l'instruction. Les déclarations (y compris `auto`, les références, les groupes de même type et les liaisons structurées) et les affectations sont autorisées ; `if constexpr (init; cond)` exige un initialiseur `constexpr` évalué à la compilation et une condition constante. Les initialiseurs vides, les conditions vides et les points-virgules supplémentaires sont rejetés.
+
 ## `while`
 
 `while` vérifie son état avant chaque itération :

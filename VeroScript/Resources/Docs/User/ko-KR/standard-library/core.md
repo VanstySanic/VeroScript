@@ -5,10 +5,13 @@
 `core.vs`은 집계 표준 라이브러리 진입점입니다. `export import`을 사용하여 다음 모듈을 다시 내보냅니다.
 
 - `i18n.vs`
+- `traits.vs`
 - `memory.vs`
 - `math.vs`
 - `algorithm.vs`
 - `numeric.vs`
+- `bigint.vs`
+- `rational.vs`
 - `random.vs`
 - `io.vs`
 - `string.vs`
@@ -29,6 +32,7 @@ import "core.vs";
 서식 지정, 파일, 동시성 및 이벤트 작업의 서명은 해당 모듈 페이지를 참조하세요.
 
 - [응용 프로그램 국제화 — std::i18n](i18n.md): `std::i18n`
+- [컴파일 타임 타입 특성 — std::traits](traits.md): `std::traits`
 
 컴파일 확장에서는 `compiler.vs`를 명시적으로 import하세요. `core.vs`는 이를 재내보내지 않으며 일반 실행 코드에서 import해도 컴파일 권한이 생기지 않습니다.
 

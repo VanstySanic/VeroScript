@@ -271,6 +271,10 @@ namespace VeroScript
 				case EStmtKind::If:
 					{
 						const auto& IfStmt = static_cast<const FIfStmt&>(Statement);
+						if (IfStmt.Init)
+						{
+							CollectTrackedLocalsInStatement(*IfStmt.Init);
+						}
 						if (IfStmt.ThenBranch)
 						{
 							CollectTrackedLocalsInBlock(*IfStmt.ThenBranch);
@@ -324,6 +328,10 @@ namespace VeroScript
 				case EStmtKind::Switch:
 					{
 						const auto& SwitchStmt = static_cast<const FSwitchStmt&>(Statement);
+						if (SwitchStmt.Init)
+						{
+							CollectTrackedLocalsInStatement(*SwitchStmt.Init);
+						}
 						for (const FSwitchCase& Case : SwitchStmt.Cases)
 						{
 							if (Case.Body)
@@ -691,6 +699,22 @@ namespace VeroScript
 						}
 						break;
 					}
+				case EStmtKind::StructuredBinding:
+					{
+						const auto& Binding = static_cast<const FStructuredBindingStmt&>(Statement);
+						if (Binding.Initializer)
+						{
+							CollectLambdaFreeIdentifiersInExpr(*Binding.Initializer, ShadowStack, OutFree);
+						}
+						if (!ShadowStack.empty())
+						{
+							for (const FStructuredBindingName& Entry : Binding.Names)
+							{
+								ShadowStack.back().insert(Entry.Name);
+							}
+						}
+						break;
+					}
 				case EStmtKind::Return:
 					{
 						const auto& ReturnStmt = static_cast<const FReturnStmt&>(Statement);
@@ -712,6 +736,11 @@ namespace VeroScript
 				case EStmtKind::If:
 					{
 						const auto& IfStmt = static_cast<const FIfStmt&>(Statement);
+						if (IfStmt.Init)
+						{
+							ShadowStack.emplace_back();
+							CollectLambdaFreeIdentifiersInStmt(*IfStmt.Init, ShadowStack, OutFree);
+						}
 						if (IfStmt.Condition)
 						{
 							CollectLambdaFreeIdentifiersInExpr(*IfStmt.Condition, ShadowStack, OutFree);
@@ -723,6 +752,10 @@ namespace VeroScript
 						if (IfStmt.ElseBranch)
 						{
 							CollectLambdaFreeIdentifiersInBlock(*IfStmt.ElseBranch, ShadowStack, OutFree);
+						}
+						if (IfStmt.Init)
+						{
+							ShadowStack.pop_back();
 						}
 						break;
 					}
@@ -797,10 +830,20 @@ namespace VeroScript
 							CollectLambdaFreeIdentifiersInExpr(*ForEachStmt.Collection, ShadowStack, OutFree);
 						}
 						ShadowStack.emplace_back();
-						ShadowStack.back().insert(ForEachStmt.ElementName);
-						if (ForEachStmt.bHasKeyBinding)
+						if (!ForEachStmt.StructuredBindings.empty())
 						{
-							ShadowStack.back().insert(ForEachStmt.KeyName);
+							for (const FStructuredBindingName& Entry : ForEachStmt.StructuredBindings)
+							{
+								ShadowStack.back().insert(Entry.Name);
+							}
+						}
+						else
+						{
+							ShadowStack.back().insert(ForEachStmt.ElementName);
+							if (ForEachStmt.bHasKeyBinding)
+							{
+								ShadowStack.back().insert(ForEachStmt.KeyName);
+							}
 						}
 						if (ForEachStmt.Body)
 						{
@@ -812,6 +855,11 @@ namespace VeroScript
 				case EStmtKind::Switch:
 					{
 						const auto& SwitchStmt = static_cast<const FSwitchStmt&>(Statement);
+						if (SwitchStmt.Init)
+						{
+							ShadowStack.emplace_back();
+							CollectLambdaFreeIdentifiersInStmt(*SwitchStmt.Init, ShadowStack, OutFree);
+						}
 						if (SwitchStmt.Discriminant)
 						{
 							CollectLambdaFreeIdentifiersInExpr(*SwitchStmt.Discriminant, ShadowStack, OutFree);
@@ -829,6 +877,10 @@ namespace VeroScript
 							{
 								CollectLambdaFreeIdentifiersInBlock(*Case.Body, ShadowStack, OutFree);
 							}
+						}
+						if (SwitchStmt.Init)
+						{
+							ShadowStack.pop_back();
 						}
 						break;
 					}
@@ -1549,6 +1601,19 @@ namespace VeroScript
 					{
 						return State;
 					}
+				case EStmtKind::StructuredBinding:
+					{
+						const auto& Binding = static_cast<const FStructuredBindingStmt&>(Statement);
+						if (Binding.Initializer)
+						{
+							State = VisitExpr(*Binding.Initializer, State);
+						}
+						for (const FStructuredBindingName& Entry : Binding.Names)
+						{
+							BindShadowName(Entry.Name);
+						}
+						return State;
+					}
 				case EStmtKind::Return:
 					{
 						const auto& ReturnStmt = static_cast<const FReturnStmt&>(Statement);
@@ -1586,16 +1651,30 @@ namespace VeroScript
 				case EStmtKind::If:
 					{
 						const auto& IfStmt = static_cast<const FIfStmt&>(Statement);
+						if (IfStmt.Init)
+						{
+							PushScope();
+							State = VisitStatement(*IfStmt.Init, State);
+						}
 						if (IfStmt.bConstexpr && IfStmt.Condition && Callbacks.TryEvaluateConstantBool)
 						{
 							if (const std::optional<bool> Selected = Callbacks.TryEvaluateConstantBool(*IfStmt.Condition))
 							{
 								const FBlockStmt* Branch = *Selected ? IfStmt.ThenBranch.get() : IfStmt.ElseBranch.get();
-								return Branch ? VisitBlock(*Branch, State, true) : State;
+								const FFlowState Out = Branch ? VisitBlock(*Branch, State, true) : State;
+								if (IfStmt.Init)
+								{
+									PopScope();
+								}
+								return Out;
 							}
 						}
 						if (!IfStmt.Condition)
 						{
+							if (IfStmt.Init)
+							{
+								PopScope();
+							}
 							return State;
 						}
 						const FBoolFlowState Cond = VisitBoolExpr(*IfStmt.Condition, State);
@@ -1605,6 +1684,10 @@ namespace VeroScript
 						const FFlowState ElseOut = IfStmt.ElseBranch
 							? VisitBlock(*IfStmt.ElseBranch, Cond.WhenFalse, true)
 							: Cond.WhenFalse;
+						if (IfStmt.Init)
+						{
+							PopScope();
+						}
 						return JoinStates(ThenOut, ElseOut);
 					}
 				case EStmtKind::While:
@@ -1785,10 +1868,20 @@ namespace VeroScript
 							State = VisitExpr(*ForEachStmt.Collection, State);
 						}
 						PushScope();
-						BindShadowName(ForEachStmt.ElementName);
-						if (ForEachStmt.bHasKeyBinding)
+						if (!ForEachStmt.StructuredBindings.empty())
 						{
-							BindShadowName(ForEachStmt.KeyName);
+							for (const FStructuredBindingName& Entry : ForEachStmt.StructuredBindings)
+							{
+								BindShadowName(Entry.Name);
+							}
+						}
+						else
+						{
+							BindShadowName(ForEachStmt.ElementName);
+							if (ForEachStmt.bHasKeyBinding)
+							{
+								BindShadowName(ForEachStmt.KeyName);
+							}
 						}
 						FFlowState HeaderState = State;
 						FFlowState ExitState = State;
@@ -1829,6 +1922,11 @@ namespace VeroScript
 				case EStmtKind::Switch:
 					{
 						const auto& SwitchStmt = static_cast<const FSwitchStmt&>(Statement);
+						if (SwitchStmt.Init)
+						{
+							PushScope();
+							State = VisitStatement(*SwitchStmt.Init, State);
+						}
 						if (SwitchStmt.Discriminant)
 						{
 							State = VisitExpr(*SwitchStmt.Discriminant, State);
@@ -1879,6 +1977,10 @@ namespace VeroScript
 						LoopFrames.pop_back();
 						MergeInto(ExitState, FallthroughState);
 						MergeInto(ExitState, SwitchFrame.BreakState);
+						if (SwitchStmt.Init)
+						{
+							PopScope();
+						}
 						return ExitState;
 					}
 				case EStmtKind::Break:

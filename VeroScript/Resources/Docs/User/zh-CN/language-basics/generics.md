@@ -24,7 +24,7 @@ Duo<string> text_pair = Duo<string>("score", 10);
 Duo<int, string> number_pair = Duo<int, string>(10, "points");
 ```
 
-尾部类型参数可以有默认类型，并且默认类型可以引用前面已经声明的类型参数。显式类型参数必须是前缀，后续参数可以由上下文或实参推导。
+尾部类型参数可以有默认类型，并且默认类型可以引用前面已经声明的类型参数。显式类型参数必须是前缀，后续参数可以由上下文或实参推导。泛型类、泛型结构体与内建 `pair` 还支持**构造时推导泛型类型实参（CTAD）**（例如 `Duo("score", 10)` 推导为 `Duo<string, int>`，`pair(1, "x")` / `pair{1, "x"}` 推导为 `pair<int, string>`）。
 
 ## 泛型函数
 
@@ -131,7 +131,7 @@ int main()
 - 条件必须求值为编译期 `bool`（整数不会隐式转换）。支持标准短路求值（`&&`、`||`、`!`），因此当 `N == 0` 时，`requires (N != 0 && 64 / N > 0)` 会安全求值为 `false`。
 - 当整个条件仅为单个 concept 引用时，可省略外层括号（`requires Readable<T>`）。
 - 约束按顺序检查：先检查 `where`，再从左到右检查参数列表中的 concept 简写，最后检查尾置 `requires`。约束为 `false` 会直接淘汰该候选而不实例化函数体，从而允许选中其他可行重载。
-- **v1 范围边界**：0.7.1 暂不支持独立前置 `requires` 子句、别名模板约束、非模板声明上的约束，以及仅通过不同 `requires` 子句区分两个签名完全相同的重载。
+- **v1 范围边界**：当前暂不支持独立前置 `requires` 子句、别名模板约束、非模板声明上的约束，以及仅通过不同 `requires` 子句区分两个签名完全相同的重载。
 
 ### `concept` 声明与 `requires(T x) { ... }` 探测
 
@@ -170,7 +170,49 @@ int main()
 - `template<T> concept Name = ...;` 与 `concept Name<T> = ...;` 两种写法均受支持。
 - `concept` 与 `requires` 为上下文关键字：在约束位置之外，名为 `concept` 或 `requires` 的普通函数、变量或类型依然有效。
 - concept 探测仅检查表达式合法性与访问权限，不会执行构造函数、方法或宿主回调。
-- 内置容器键 concept（`std::Equatable<T>` 与 `std::Hashable<K>`）请参阅[容器](containers.md)。
+- 内置容器键 concept（`std::Equatable<T>` 与 `std::Hashable<K>`）请参阅[容器](containers.md)。编译期类型查询与变换（`std::traits`）请参阅[编译期类型萃取](../standard-library/traits.md)。
+
+## 可变参数包与折叠表达式
+
+模板声明支持尾部**参数包**：类型包（`typename... Ts`、`class... Ts`、`Concept... Ts` 或名称后置 `<Ts...>`）、编译期值包（`int... Ns`）以及函数形参包（`Ts... args`、`Ts&... refs`）：
+
+- **包计数与展开**：`sizeof...(Ts)` 与 `sizeof...(args)` 求值为编译期元素数量；在模式后加 `...` 按元素逐项展开（例如 `forward(args...)`、`array<int>{args...}` 或 `Point{xs, ys}...`）。
+- **四种折叠表达式**（必须带外层括号）：
+  - 一元左折叠：`(... op pack)` —— 如对 `10, 3, 2` 计算 `(... - xs)` 得 `((10 - 3) - 2) == 5`。
+  - 一元右折叠：`(pack op ...)` —— 如对 `10, 3, 2` 计算 `(xs - ...)` 得 `(10 - (3 - 2)) == 9`。
+  - 二元左折叠：`(init op ... op pack)` —— 如 `(20 - ... - xs)` 得 `(((20 - 10) - 3) - 2) == 5`。
+  - 二元右折叠：`(pack op ... op init)` —— 如 `(xs - ... - 20)` 得 `(10 - (3 - (2 - 20))) == -11`。
+- **空包规则**：空包无初值 `&&` 为 `true`、`||` 为 `false`；有初值的二元折叠对初值求值一次；空包无初值算术折叠被拒绝。
+- **与同型可变参数的区分**：同型可变参数 `int... xs` 将实参收集为 `array<int>`（不支持 `xs...` 或 `sizeof...(xs)`），而模板参数包 `Ts... xs` 保留各自类型并支持逐项展开。
+
+```VeroScript
+template<typename... Ts>
+auto left_sub(Ts... xs)
+{
+	return (... - xs);
+}
+
+template<typename... Ts>
+auto right_sub(Ts... xs)
+{
+	return (xs - ...);
+}
+
+template<typename... Ts>
+int count_args(Ts... xs)
+{
+	return sizeof...(xs);
+}
+
+int main()
+{
+	assert(left_sub(10, 3, 2) == 5);
+	assert(right_sub(10, 3, 2) == 9);
+	assert(count_args(1, "a", true) == 3);
+	assert(count_args() == 0);
+	return 0;
+}
+```
 
 ## 泛型成员和接口
 

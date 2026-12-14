@@ -39,7 +39,7 @@ Core 바이트코드 형식에는 별도의 버전이 있으며 `veroscript --ve
 - **외부 `.vsapp` ZIP 컨테이너**: `veroscript-app.json`과 `veroscript-app.files.json`으로 검증되며 `requirements.coreVersion`의 대상 Core 정확 일치 및 의존성 락 식별자를 확인합니다. `source` 항목은 해당 Core로 컴파일되며, `compiled-image`(`program/entry.bin`)는 내장 `VSPK` 이미지도 함께 검증합니다.
 - **내장 `VSPK` 바이너리 패키지 이미지**: `.vslib`와 컴파일된 `.vsapp` 항목이 사용하는 영구 고정 매직 `VSPK`(`1.1`). 비호환 구버전 아티팩트는 로드 전 거부되므로 소스에서 재빌드해야 합니다.
 - **관리형 `.vsbc` 시작 캐시**: 영구 고정 매직 `VSBC`와 독립 바이트코드 버전(`0.7.1`). 오래된 `.vsbc` 시작 캐시는 자동으로 무효화되어 재생성됩니다.
-- **로컬 `VSIC v2` 디스크 증분 캐시**: 선택적 모듈 단위 컴파일러 캐시(`mod_<sha256_24>.vsic`, `VEROSCRIPT_CORE_IMPLEMENTATION_ID` 및 SHA-256 다이제스트 검증). 불일치·손상·경고·쓰기 불가 시 조용히 메모리 내 컴파일로 폴백하며 `VSBC`, `VSPK`, C Interop ABI `0x102`를 변경하지 않습니다.
+- **로컬 `VSIC v3` 디스크 증분 캐시**: 선택적 모듈 단위 컴파일러 캐시(`mod_<sha256_24>.vsic`, `FormatVersion = 3`, `VEROSCRIPT_CORE_IMPLEMENTATION_ID` 및 SHA-256 다이제스트 검증; 컴파일 입력 증명 버전 `CompileInputProofVersion = 3`과 구분). 기존 `VSIC v1`/`v2` 샤드 및 불일치·손상·경고·쓰기 불가 시 조용히 메모리 내 컴파일로 폴백하며 `VSBC`, `VSPK`, C Interop ABI `0x102`를 변경하지 않습니다.
 
 <!-- docs-navigation -->
 

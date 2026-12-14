@@ -5,5 +5,8 @@
   "tooling.builtin_type.documentation": "Встроенный тип VeroScript.",
   "tooling.hover.builtin": "Встроенный символ.",
   "tooling.source_documentation.parameter": "Параметр `{0}`:",
-  "tooling.source_documentation.returns": "Возвращает:"
+  "tooling.source_documentation.returns": "Возвращает:",
+  "tooling.hint.temporary_field_write": "присваивание полю '{0}' временного значения '{1}' изменяет отбрасываемую копию; сохраните значение в переменную, измените его и при необходимости запишите обратно",
+  "tooling.hint.mixed_equality_relational_grouping": "смешивание '{0}' и '{1}' без скобок связывает '{2}' сильнее, чем '{3}'; добавьте скобки, чтобы явно указать группировку",
+  "tooling.hint.wrapper_field_access": "'{0}' является полем типа полезной нагрузки '{1}', а не '{2}'; используйте '.value.{0}' или '.get().{0}' для доступа"
 }

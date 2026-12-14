@@ -223,8 +223,8 @@ veroscript --cli-module ./my-cli-module.dll my-command --help
 
 以下选项适用于对非包源文件执行 `--check` 检查：
 
-- `--compile-threads <n>`：控制多核并行编译线程上限（默认 `<= min(75% cores, 8)`，`<= 1` 或 WebAssembly 零开销直走单线程路径）。单线程与多线程生成的字节码和诊断顺序保持 100% 确定性等价。
-- `--incremental-cache <dir>`：启用本地 `VSIC v1` 磁盘增量缓存（`mod_<sha256_24>.vsic`，默认 64 MiB 按 mtime 淘汰，临时文件原子重命名写入），用于跨进程增量校验或编译（如 `veroscript --check --incremental-cache <dir> main.vs`）。遇契约/版本不匹配、分片损坏、`Cacheable = false` 处理器、编译警告或不可写目录时自动失效或静默降级为内存编译，不改变 `VSBC`、`.vsapp`/`.vslib` 或 C Interop ABI `0x102`。
+- `--compile-threads <n>`：控制多核并行编译线程上限（`0` 自动选择受控上限 `<= min(75% cores, 8)`，`1` 为显式单线程，WebAssembly 固定单线程）。单线程与多线程生成的字节码和诊断顺序保持 100% 确定性等价。
+- `--incremental-cache <dir>`：启用本地 `VSIC v3` 磁盘增量缓存（`mod_<sha256_24>.vsic`，默认 64 MiB 按 mtime 淘汰，临时文件原子重命名写入），用于跨进程增量校验或编译（如 `veroscript --check --incremental-cache <dir> main.vs`）。旧版 `VSIC v1`/`v2` 分片以及契约/版本不匹配、分片损坏、`Cacheable = false` 处理器、编译警告或不可写目录均自动失效或静默降级为内存编译，不改变 `VSBC`、`.vsapp`/`.vslib` 或 C Interop ABI `0x102`。
 
 ```sh
 veroscript --check --compile-threads 4 --incremental-cache /absolute/vsic-cache main.vs

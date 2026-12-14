@@ -75,4 +75,21 @@ namespace VeroScript
 		    const FNativeServiceCreateContext&, std::string&, FBackendSelectionResult*) = nullptr;
 		decltype(&VeroScript::ParseTypePath) ParseTypePath = nullptr;
 	};
+
+	inline constexpr const char* NativePackagePreparationServicesId = "veroscript.native.package.preparation";
+	inline constexpr const char* NativePackagePreparationServicesVersion = "0.1.0";
+
+	// Optional independently versioned package preparation service for single-pass
+	// portable projection and final encoding. Prepared handles are destroyed by the creator.
+	struct FNativePackagePreparationServices final : INativeExtensionService
+	{
+		decltype(&VeroScript::PreparePackageForEncoding) PreparePackageForEncoding = nullptr;
+		decltype(&VeroScript::PrepareOwnedPackageForEncoding) PrepareOwnedPackageForEncoding = nullptr;
+		decltype(&VeroScript::EncodePreparedPackage) EncodePreparedPackage = nullptr;
+		decltype(&VeroScript::GetPreparedPackageModule) GetPreparedPackageModule = nullptr;
+		decltype(&VeroScript::GetPreparedPackagePathProjection) GetPreparedPackagePathProjection = nullptr;
+		decltype(&VeroScript::GetPackageWorkloadCounters) GetPackageWorkloadCounters = nullptr;
+		decltype(&VeroScript::ResetPackageWorkloadCounters) ResetPackageWorkloadCounters = nullptr;
+		decltype(&VeroScript::EstimateBytecodeModuleBytes) EstimateBytecodeModuleBytes = nullptr;
+	};
 }

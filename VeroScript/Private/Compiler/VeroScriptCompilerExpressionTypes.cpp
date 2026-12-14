@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptCompiler.h"
+#include "VeroScriptCompilerAnalysis.h"
+#include "VeroScriptCompilerVariantInternal.h"
+#include "VeroScriptCompilerPackSupport.h"
 #include "VeroScriptCoroutineSyntax.h"
 
 #include "VeroScriptAst.h"
@@ -187,42 +190,68 @@ namespace VeroScript
 		case EExprKind::Lambda:
 			{
 				const FLambdaExpr& Lambda = static_cast<const FLambdaExpr&>(Expression);
+				if (IsGenericLambdaExpr(Lambda))
+				{
+					if (!ExpressionExpectedType.empty() &&
+					    Runtime::IsFunctionTypeName(ExpressionExpectedType) &&
+					    CanGenericLambdaConvertToFunctionType(Lambda, nullptr, ExpressionExpectedType))
+					{
+						OutTypeName = ExpressionExpectedType;
+						return true;
+					}
+					return false;
+				}
 				std::vector<std::string> ExpectedParamTypes;
 				std::string ExpectedReturnType;
 				const bool bHaveExpectedFn = !ExpressionExpectedType.empty() && Runtime::ParseFunctionType(ExpressionExpectedType, ExpectedParamTypes, ExpectedReturnType);
-				bool bNeedsContext = Lambda.ReturnType.empty();
+				bool bHasUntypedParam = false;
 				for (const FFunctionParam& Parameter : Lambda.Parameters)
 				{
 					if (Parameter.TypeName.empty())
 					{
-						bNeedsContext = true;
+						bHasUntypedParam = true;
 						break;
 					}
 				}
-				if (bNeedsContext)
+				if (bHasUntypedParam && (!bHaveExpectedFn || Lambda.Parameters.size() != ExpectedParamTypes.size()))
 				{
-					if (!bHaveExpectedFn || Lambda.Parameters.size() != ExpectedParamTypes.size())
-					{
-						return false;
-					}
+					return false;
 				}
+				std::vector<FFunctionParam> ResolvedParams = Lambda.Parameters;
 				std::vector<std::string> ParamTypes;
-				ParamTypes.reserve(Lambda.Parameters.size());
-				for (std::size_t Index = 0; Index < Lambda.Parameters.size(); ++Index)
+				ParamTypes.reserve(ResolvedParams.size());
+				for (std::size_t Index = 0; Index < ResolvedParams.size(); ++Index)
 				{
-					std::string ParamType = Lambda.Parameters[Index].TypeName;
+					std::string ParamType = ResolvedParams[Index].TypeName;
 					const bool bContextTyped = ParamType.empty();
 					if (ParamType.empty())
 					{
+						std::string ExpectedP = ExpectedParamTypes[Index];
+						const bool bExpConstRef = ExpectedP.rfind("const ref ", 0) == 0;
+						const bool bExpRef = bExpConstRef || ExpectedP.rfind("ref ", 0) == 0;
+						if (bExpConstRef) ExpectedP.erase(0, 10);
+						else if (bExpRef) ExpectedP.erase(0, 4);
+						ResolvedParams[Index].TypeName = ExpectedP;
+						ResolvedParams[Index].bIsRef = bExpRef;
+						ResolvedParams[Index].bIsConst = bExpConstRef;
 						ParamType = ExpectedParamTypes[Index];
 					}
 					if (ParamType.empty())
 					{
 						return false;
 					}
-					if (!bContextTyped && Lambda.Parameters[Index].bIsRef)
+					if (ResolvedParams[Index].bIsVariadic)
 					{
-						ParamType = Lambda.Parameters[Index].bIsConst
+						const std::string ElemQualified = QualifyTypeName(
+						    NormalizeTypeAlias(SubstituteTypeName(ParamType)),
+						    CurrentModulePath);
+						const auto Norm = NormalizeTypeQualifiers(ElemQualified, ResolvedParams[Index].bIsConst, CurrentModulePath);
+						ParamTypes.push_back(MakeDynamicArrayTypeName(Norm.CanonicalElementType()));
+						continue;
+					}
+					if (!bContextTyped && ResolvedParams[Index].bIsRef)
+					{
+						ParamType = ResolvedParams[Index].bIsConst
 						    ? "const ref " + ParamType
 						    : "ref " + ParamType;
 					}
@@ -231,13 +260,42 @@ namespace VeroScript
 					    CurrentModulePath));
 				}
 				std::string ReturnType = Lambda.ReturnType;
-				if (ReturnType.empty())
+				const bool bDecltypeAutoReturn =
+				    Lambda.ReturnPlaceholder.Kind == EPlaceholderKind::DecltypeAuto ||
+				    ReturnType == "decltype(auto)";
+				if (bDecltypeAutoReturn || (ReturnType.empty() && !bHaveExpectedFn))
 				{
-					if (!bHaveExpectedFn)
+					std::vector<FBytecodeCapture> Captures;
+					std::unordered_map<std::string, const FLambdaCapture*> CaptureSources;
+					bool bNeedsThis = false;
+					auto& MutableSelf = *const_cast<VeroScriptCompiler*>(this);
+					if (!MutableSelf.ResolveLambdaCaptures(Lambda, ResolvedParams, Captures, CaptureSources, bNeedsThis, false, false))
 					{
 						return false;
 					}
+					if (!DeduceLambdaReturnType(Lambda, ResolvedParams, Captures, bNeedsThis, ActiveTypeSubst, ReturnType, false))
+					{
+						return false;
+					}
+				}
+				else if (ReturnType.empty())
+				{
 					ReturnType = ExpectedReturnType;
+				}
+				else if (ReturnType.find("decltype(") != std::string::npos)
+				{
+					std::vector<FBytecodeCapture> Captures;
+					std::unordered_map<std::string, const FLambdaCapture*> CaptureSources;
+					bool bNeedsThis = false;
+					auto& MutableSelf = *const_cast<VeroScriptCompiler*>(this);
+					if (!MutableSelf.ResolveLambdaCaptures(Lambda, ResolvedParams, Captures, CaptureSources, bNeedsThis, false, false))
+					{
+						return false;
+					}
+					if (!ResolveLambdaExplicitReturnType(Lambda, ResolvedParams, Captures, bNeedsThis, ActiveTypeSubst, ReturnType, false))
+					{
+						return false;
+					}
 				}
 				if (ReturnType.empty())
 				{
@@ -276,6 +334,18 @@ namespace VeroScript
 				std::uint16_t LocalSlot = 0;
 				if ((ResolveLocal(Name, LocalSlot) || !ResolveLocalStaticLinkageName(Name).empty()) && TryResolveVariableTypeName(Name, OutTypeName))
 				{
+					if (const auto* GenericBinding = FindLocalGenericLambda(Name))
+					{
+						if (!ExpressionExpectedType.empty() &&
+						    Runtime::IsFunctionTypeName(ExpressionExpectedType) &&
+						    CanGenericLambdaConvertToFunctionType(*GenericBinding->Lambda, GenericBinding, ExpressionExpectedType))
+						{
+							OutTypeName = ExpressionExpectedType;
+							return true;
+						}
+						OutTypeName.clear();
+						return false;
+					}
 					OutTypeName = NormalizeTypeAlias(OutTypeName);
 					return true;
 				}
@@ -564,7 +634,9 @@ namespace VeroScript
 				{
 					const FIndexAccessExpr& IndexAccess = **Index;
 					std::string ContainerTypeName;
-					if (TryResolveExprTypeName(*IndexAccess.Object, ContainerTypeName) && TypeSupportsOperatorOverload(ContainerTypeName))
+					const bool bContainerKnown = IndexAccess.Object
+					    && TryResolveExprTypeName(*IndexAccess.Object, ContainerTypeName);
+					if (bContainerKnown && TypeSupportsOperatorOverload(ContainerTypeName))
 					{
 						FResolvedScriptOperator Resolved;
 						bool bAmbiguous = false;
@@ -574,6 +646,144 @@ namespace VeroScript
 							return false;
 						}
 						OutTypeName = Resolved.ReturnType;
+						{
+							FPlaceholderSpec OpPlaceholder;
+							if (ParsePlaceholderSpecFromTypeName(OutTypeName, OpPlaceholder) ||
+							    OutTypeName.find("decltype(") != std::string::npos)
+							{
+								if (Resolved.Method)
+								{
+									std::unordered_map<std::string, std::string> OpSubst;
+									TryBuildGenericOwnerSubst(Resolved.OwnerLinkage, OpSubst, Expression.Location);
+									std::string OpMod = ResolveOwnerModulePath(Resolved.OwnerLinkage);
+									if (OpMod.empty()) OpMod = CurrentModulePath;
+									if (!ResolveMethodReturnType(*Resolved.Method, Resolved.OwnerLinkage, OpMod, OpSubst, OutTypeName, !bInRequiresProbe && !bInPureSignatureQuery))
+									{
+										return false;
+									}
+								}
+								else if (Resolved.Function)
+								{
+									std::unordered_map<std::string, std::string> OpSubst;
+									const auto& PNames = TemplateParameterNames(*Resolved.Function);
+									for (std::size_t I = 0; I < PNames.size() && I < Resolved.GenericTypes.size(); ++I)
+									{
+										OpSubst.emplace(PNames[I], Resolved.GenericTypes[I]);
+									}
+									if (!ResolveFunctionReturnType(*Resolved.Function, OpSubst, OutTypeName, !bInRequiresProbe && !bInPureSignatureQuery, &Resolved.GenericTypes))
+									{
+										return false;
+									}
+								}
+							}
+						}
+					}
+					else if (bContainerKnown)
+					{
+						const std::string NormContainer = NormalizeTypeAlias(
+						    std::string(Runtime::StripAllConstQualifiers(ContainerTypeName)));
+						bool bIsLinear = false;
+						bool bIsMap = false;
+						std::string MapKeyType;
+						std::string ElementType;
+						if (Runtime::IsDynamicArrayTypeName(NormContainer)
+						    && Runtime::ParseDynamicArrayElementType(NormContainer, ElementType))
+						{
+							bIsLinear = true;
+						}
+						else if (Runtime::IsDequeTypeName(NormContainer)
+						    && Runtime::ParseDequeElementType(NormContainer, ElementType))
+						{
+							bIsLinear = true;
+						}
+						else if (Runtime::IsScriptArgsArrayTypeName(NormContainer))
+						{
+							bIsLinear = true;
+							ElementType = "string";
+						}
+						else if (Runtime::IsNativeArrayTypeName(NormContainer))
+						{
+							std::uint32_t Length = 0;
+							if (Runtime::ParseNativeArrayType(NormContainer, ElementType, Length))
+							{
+								bIsLinear = true;
+							}
+						}
+						else if (Runtime::IsMapTypeName(NormContainer)
+						    && ParseMapTypeForCompile(NormContainer, MapKeyType, ElementType))
+						{
+							bIsMap = true;
+						}
+						else if (Runtime::IsOrderedMapTypeName(NormContainer)
+						    && ParseOrderedMapTypeForCompile(NormContainer, MapKeyType, ElementType))
+						{
+							bIsMap = true;
+						}
+
+						std::string IndexTypeName;
+						const bool bIndexKnown = IndexAccess.Index
+						    && TryResolveExprTypeName(*IndexAccess.Index, IndexTypeName);
+						std::string NormIndex;
+						std::string CanonicalKey;
+						std::string CanonicalIndex;
+						bool bIndexSignedInt = false;
+						if (bIndexKnown)
+						{
+							NormIndex = NormalizeTypeAlias(
+							    std::string(Runtime::StripAllConstQualifiers(IndexTypeName)));
+							bIndexSignedInt = IsSignedIntegerTypeName(NormIndex);
+							if (bIsMap)
+							{
+								const std::string NormKey = NormalizeTypeAlias(
+								    std::string(Runtime::StripAllConstQualifiers(MapKeyType)));
+								CanonicalKey = CanonicalTypeNameForCoercion(NormKey);
+								CanonicalIndex = CanonicalTypeNameForCoercion(NormIndex);
+							}
+						}
+						std::string DiagId;
+						std::vector<std::string> DiagArgs;
+						bool bErrorOnObject = false;
+						auto FormatDisplay = [this](const std::string& TypeName) -> std::string
+						{
+							return const_cast<VeroScriptCompiler*>(this)->DisplayTypeName(TypeName);
+						};
+						if (!VeroScriptValidateBuiltinSubscript(
+						        FormatDisplay(ContainerTypeName),
+						        bIsLinear,
+						        bIsMap,
+						        bIsMap ? FormatDisplay(MapKeyType) : std::string{},
+						        CanonicalKey,
+						        bIndexKnown,
+						        bIndexKnown ? NormIndex : std::string{},
+						        bIndexKnown ? FormatDisplay(IndexTypeName) : std::string{},
+						        CanonicalIndex,
+						        bIndexSignedInt,
+						        DiagId,
+						        DiagArgs,
+						        bErrorOnObject))
+						{
+							const FSourceLocation& ErrorLoc = bErrorOnObject
+							    ? IndexAccess.Object->Location
+							    : (IndexAccess.Index ? IndexAccess.Index->Location : IndexAccess.Location);
+							if (DiagArgs.size() == 1)
+							{
+								ReportErrorId(DiagId, ErrorLoc, {DiagArgs[0]});
+							}
+							else if (DiagArgs.size() == 2)
+							{
+								ReportErrorId(DiagId, ErrorLoc, {DiagArgs[0], DiagArgs[1]});
+							}
+							else if (DiagArgs.size() == 3)
+							{
+								ReportErrorId(DiagId, ErrorLoc, {DiagArgs[0], DiagArgs[1], DiagArgs[2]});
+							}
+							else
+							{
+								ReportErrorId(DiagId, ErrorLoc);
+							}
+							return false;
+						}
+						OutTypeName = std::move(ElementType);
 					}
 					else if (!TryResolveIndexElementTypeName(*IndexAccess.Object, OutTypeName))
 					{
@@ -621,10 +831,51 @@ namespace VeroScript
 					bool bAmbiguous = false;
 					if (!ResolveScriptOperator("operator()", Receiver, Args, Resolved, bAmbiguous)) return false;
 					OutTypeName = Resolved.ReturnType;
+					{
+						FPlaceholderSpec OpPlaceholder;
+						if (ParsePlaceholderSpecFromTypeName(OutTypeName, OpPlaceholder) ||
+						    OutTypeName.find("decltype(") != std::string::npos)
+						{
+							if (Resolved.Method)
+							{
+								std::unordered_map<std::string, std::string> OpSubst;
+								TryBuildGenericOwnerSubst(Resolved.OwnerLinkage, OpSubst, Expression.Location);
+								std::string OpMod = ResolveOwnerModulePath(Resolved.OwnerLinkage);
+								if (OpMod.empty()) OpMod = CurrentModulePath;
+								if (!ResolveMethodReturnType(*Resolved.Method, Resolved.OwnerLinkage, OpMod, OpSubst, OutTypeName, !bInRequiresProbe && !bInPureSignatureQuery))
+								{
+									return false;
+								}
+							}
+							else if (Resolved.Function)
+							{
+								std::unordered_map<std::string, std::string> OpSubst;
+								const auto& PNames = TemplateParameterNames(*Resolved.Function);
+								for (std::size_t I = 0; I < PNames.size() && I < Resolved.GenericTypes.size(); ++I)
+								{
+									OpSubst.emplace(PNames[I], Resolved.GenericTypes[I]);
+								}
+								if (!ResolveFunctionReturnType(*Resolved.Function, OpSubst, OutTypeName, !bInRequiresProbe && !bInPureSignatureQuery, &Resolved.GenericTypes))
+								{
+									return false;
+								}
+							}
+						}
+					}
 					return true;
 				};
 				if (Call.CalleeExpr)
 				{
+					if (Call.CalleeExpr->Kind == EExprKind::Lambda)
+					{
+						const auto& Lam = static_cast<const FLambdaExpr&>(*Call.CalleeExpr);
+						if (IsGenericLambdaExpr(Lam))
+						{
+							std::vector<const FExpr*> ArgVec;
+							for (const FExpr* A : Call.GetArguments()) ArgVec.push_back(A);
+							return TryResolveGenericLambdaCallReturnType(Lam, nullptr, ArgVec, OutTypeName);
+						}
+					}
 					std::string CalleeType;
 					if (!TryResolveExprTypeName(*Call.CalleeExpr, CalleeType))
 					{
@@ -646,6 +897,16 @@ namespace VeroScript
 					}
 					OutTypeName = ReturnType;
 					return true;
+				}
+				if (Call.bStandardLibraryQualified && StandardLibrary::IsTypeTraitFunction(Call.Callee))
+				{
+					return ResolveTypeTraitCallType(Call, OutTypeName);
+				}
+				if (const auto* GenericBinding = FindLocalGenericLambda(Call.Callee))
+				{
+					std::vector<const FExpr*> ArgVec;
+					for (const FExpr* A : Call.GetArguments()) ArgVec.push_back(A);
+					return TryResolveGenericLambdaCallReturnType(*GenericBinding->Lambda, GenericBinding, ArgVec, OutTypeName);
 				}
 				if (!Call.TypeArgs.empty())
 				{
@@ -1318,14 +1579,28 @@ namespace VeroScript
 						if (const FFunctionDecl* const Resolved =
 						        SelectFreeFunctionOverload(Call.Callee, ArgTypeNames))
 						{
-							OutTypeName = Resolved->ReturnType.empty()
-							    ? "void"
-							    : QualifyTypeName(
-							          NormalizeTypeAlias(
-							              Resolved->ReturnType,
-							              Resolved->ModulePath),
-							          Resolved->ModulePath);
-							return true;
+							// H4: Check if a generic overload is a strictly better conversion.
+							bool bPreferGeneric = false;
+							if (!CompilerDetail::NeedsVariantBoxing(ArgTypeNames, CanonicalParamTypeNames(Resolved->Parameters, Resolved->ModulePath, {})))
+							{
+								std::vector<std::string> ProbeConcreteTypes;
+								if (const FFunctionDecl* const ProbeGeneric =
+								        SelectGenericFreeFunctionOverload(Call.Callee, ArgTypeNames, ProbeConcreteTypes))
+								{
+									const auto ConcreteParams = CanonicalParamTypeNames(Resolved->Parameters, Resolved->ModulePath, {});
+									const auto GenericParams = SpecializedFreeFunctionParamTypes(*ProbeGeneric, ProbeConcreteTypes);
+									bPreferGeneric = PreferOperatorReferenceOverload(ArgTypeNames, GenericParams, ConcreteParams);
+								}
+							}
+							if (!bPreferGeneric)
+							{
+								if (Resolved->ReturnType.empty())
+								{
+									OutTypeName = "void";
+									return true;
+								}
+								return ResolveFunctionReturnType(*Resolved, {}, OutTypeName, !bInRequiresProbe && !bInPureSignatureQuery);
+							}
 						}
 					}
 					if (Call.bExplicitTemplateArguments || !Call.TypeArgs.empty())
@@ -1358,7 +1633,11 @@ namespace VeroScript
 					}
 					if (FuncDecl && !TemplateParameterNames(*FuncDecl).empty())
 					{
-						if (!ParamsAcceptArgCount(FuncDecl->Parameters, Call.GetArguments().size()))
+						const bool bHasParamPack = CompilerDetail::HasParameterPackInParams(FuncDecl->Parameters);
+						const bool bArityOk = bHasParamPack
+						    ? Call.GetArguments().size() >= CompilerDetail::FixedParamCountIncludingPack(FuncDecl->Parameters)
+						    : ParamsAcceptArgCount(FuncDecl->Parameters, Call.GetArguments().size());
+						if (!bArityOk)
 						{
 							return false;
 						}
@@ -1392,16 +1671,13 @@ namespace VeroScript
 							    TemplateParameterNames(*FuncDecl)[TypeIndex],
 							    ConcreteTypes[TypeIndex]);
 						}
-						OutTypeName = FuncDecl->ReturnType.empty()
-						    ? "void"
-						    : QualifyTypeName(
-						          NormalizeTypeAlias(
-						              SubstituteTypeNameWith(
-						                  FuncDecl->ReturnType,
-						                  FunctionSubst),
-						              FuncDecl->ModulePath),
-						          FuncDecl->ModulePath);
-						return true;
+						if (FuncDecl->ReturnType.empty())
+						{
+							OutTypeName = "void";
+							return true;
+						}
+						return ResolveFunctionReturnType(
+						    *FuncDecl, FunctionSubst, OutTypeName, !bInRequiresProbe && !bInPureSignatureQuery, &ConcreteTypes);
 					}
 				}
 				// An explicit generic application denotes its concrete instance, even
@@ -1559,9 +1835,9 @@ namespace VeroScript
 						{
 							return false;
 						}
-						OutTypeName = QualifyMethodTypeName(
-						    *BaseMethod, BaseMethod->ReturnType, BaseModulePath, OwnerSubst);
-						return true;
+						return ResolveMethodReturnType(
+						    *BaseMethod, BaseOwnerLinkage, BaseModulePath, OwnerSubst, OutTypeName,
+						    !bInRequiresProbe && !bInPureSignatureQuery);
 					}
 					if (const std::string HostBase = CurrentMethodHostBaseTypeName();
 					    !HostBase.empty())
@@ -1620,9 +1896,9 @@ namespace VeroScript
 							{
 								return false;
 							}
-							OutTypeName = QualifyMethodTypeName(
-							    *BaseMethod, BaseMethod->ReturnType, BaseModulePath, OwnerSubst);
-							return true;
+							return ResolveMethodReturnType(
+							    *BaseMethod, BaseOwnerLinkage, BaseModulePath, OwnerSubst, OutTypeName,
+							    !bInRequiresProbe && !bInPureSignatureQuery);
 						}
 						return false;
 					}
@@ -1737,9 +2013,9 @@ namespace VeroScript
 					{
 						return false;
 					}
-					OutTypeName = QualifyMethodTypeName(
-					    *MethodDecl, MethodDecl->ReturnType, OwnerModulePath, OwnerSubst);
-					return true;
+					return ResolveMethodReturnType(
+					    *MethodDecl, SignatureOwner, OwnerModulePath, OwnerSubst, OutTypeName,
+					    !bInRequiresProbe && !bInPureSignatureQuery);
 				}
 				{
 					const std::string HostDispatchType =
@@ -2064,6 +2340,43 @@ namespace VeroScript
 				const FUnaryExpr& Unary = static_cast<const FUnaryExpr&>(Expression);
 				if (TryResolveOverloadedUnaryType(Unary, OutTypeName))
 				{
+					FPlaceholderSpec OpPlaceholder;
+					if (ParsePlaceholderSpecFromTypeName(OutTypeName, OpPlaceholder) ||
+					    OutTypeName.find("decltype(") != std::string::npos)
+					{
+						if (const char* OpName = UnaryOperatorMethodName(Unary.Op); OpName && Unary.Operand)
+						{
+							FResolvedScriptOperator Resolved;
+							bool bAmbiguous = false;
+							if (ResolveScriptOperator(OpName, *Unary.Operand, {}, Resolved, bAmbiguous))
+							{
+								if (Resolved.Method)
+								{
+									std::unordered_map<std::string, std::string> OpSubst;
+									TryBuildGenericOwnerSubst(Resolved.OwnerLinkage, OpSubst, Expression.Location);
+									std::string OpMod = ResolveOwnerModulePath(Resolved.OwnerLinkage);
+									if (OpMod.empty()) OpMod = CurrentModulePath;
+									if (!ResolveMethodReturnType(*Resolved.Method, Resolved.OwnerLinkage, OpMod, OpSubst, OutTypeName, !bInRequiresProbe && !bInPureSignatureQuery))
+									{
+										return false;
+									}
+								}
+								else if (Resolved.Function)
+								{
+									std::unordered_map<std::string, std::string> OpSubst;
+									const auto& PNames = TemplateParameterNames(*Resolved.Function);
+									for (std::size_t I = 0; I < PNames.size() && I < Resolved.GenericTypes.size(); ++I)
+									{
+										OpSubst.emplace(PNames[I], Resolved.GenericTypes[I]);
+									}
+									if (!ResolveFunctionReturnType(*Resolved.Function, OpSubst, OutTypeName, !bInRequiresProbe && !bInPureSignatureQuery, &Resolved.GenericTypes))
+									{
+										return false;
+									}
+								}
+							}
+						}
+					}
 					return true;
 				}
 				if (Unary.Op == EUnaryOp::Not)
@@ -2244,6 +2557,43 @@ namespace VeroScript
 				}
 				if (bLeftTypeKnown && bRightTypeKnown && TryResolveOverloadedBinaryType(Binary, OutTypeName, &LeftType, &RightType))
 				{
+					FPlaceholderSpec OpPlaceholder;
+					if (ParsePlaceholderSpecFromTypeName(OutTypeName, OpPlaceholder) ||
+					    OutTypeName.find("decltype(") != std::string::npos)
+					{
+						if (const char* OpName = BinaryOperatorMethodName(Binary.Op); OpName && Binary.Left && Binary.Right)
+						{
+							FResolvedScriptOperator Resolved;
+							bool bAmbiguous = false;
+							if (ResolveScriptOperator(OpName, *Binary.Left, {Binary.Right.get()}, Resolved, bAmbiguous))
+							{
+								if (Resolved.Method)
+								{
+									std::unordered_map<std::string, std::string> OpSubst;
+									TryBuildGenericOwnerSubst(Resolved.OwnerLinkage, OpSubst, Expression.Location);
+									std::string OpMod = ResolveOwnerModulePath(Resolved.OwnerLinkage);
+									if (OpMod.empty()) OpMod = CurrentModulePath;
+									if (!ResolveMethodReturnType(*Resolved.Method, Resolved.OwnerLinkage, OpMod, OpSubst, OutTypeName, !bInRequiresProbe && !bInPureSignatureQuery))
+									{
+										return false;
+									}
+								}
+								else if (Resolved.Function)
+								{
+									std::unordered_map<std::string, std::string> OpSubst;
+									const auto& PNames = TemplateParameterNames(*Resolved.Function);
+									for (std::size_t I = 0; I < PNames.size() && I < Resolved.GenericTypes.size(); ++I)
+									{
+										OpSubst.emplace(PNames[I], Resolved.GenericTypes[I]);
+									}
+									if (!ResolveFunctionReturnType(*Resolved.Function, OpSubst, OutTypeName, !bInRequiresProbe && !bInPureSignatureQuery, &Resolved.GenericTypes))
+									{
+										return false;
+									}
+								}
+							}
+						}
+					}
 					return true;
 				}
 				if (Binary.Op == EBinaryOp::LogicalAnd || Binary.Op == EBinaryOp::LogicalOr || Binary.Op == EBinaryOp::Equal || Binary.Op == EBinaryOp::NotEqual || Binary.Op == EBinaryOp::Less || Binary.Op == EBinaryOp::LessEqual || Binary.Op == EBinaryOp::Greater || Binary.Op == EBinaryOp::GreaterEqual || Binary.Op == EBinaryOp::In)
@@ -2391,6 +2741,35 @@ namespace VeroScript
 					return true;
 				}
 				return false;
+			}
+		case EExprKind::SizeofPack:
+			{
+				const auto& SizeofPack = static_cast<const FSizeofPackExpr&>(Expression);
+				std::size_t PackCount = 0;
+				if (!CompilerDetail::TryGetPackSizeFromBindings(SizeofPack.PackName, ActiveTypeSubst, PackCount))
+				{
+					return false;
+				}
+				OutTypeName = "int64";
+				return true;
+			}
+		case EExprKind::PackExpansion:
+			return false;
+		case EExprKind::Fold:
+			{
+				const auto& Fold = static_cast<const FFoldExpr&>(Expression);
+				CompilerDetail::FPackExpansionCallbacks Callbacks;
+				Callbacks.SubstituteType = [this](const std::string& T, const std::unordered_map<std::string, std::string>& S)
+				{
+					return SubstituteTypeNameWith(T, S);
+				};
+				bool bFoldOk = true;
+				auto Expanded = CompilerDetail::ExpandFoldExprToAst(Fold, ActiveTypeSubst, Callbacks, bFoldOk);
+				if (!bFoldOk || !Expanded)
+				{
+					return false;
+				}
+				return TryResolveExprTypeName(*Expanded, OutTypeName);
 			}
 		default:
 			return false;

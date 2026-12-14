@@ -102,7 +102,7 @@ int feature_level = 1;
 #endif
 ```
 
-The complete source-directive set is `#include`, `#define`, `#define_export`, `#undef`, `#if`, `#ifdef`, `#ifndef`, `#elif`, `#else`, `#endif`, and `#error`. In conditions, both `defined(NAME)` and `defined NAME` test whether a macro exists. Macros are expanded first; any identifier that remains undefined evaluates to zero.
+The complete source-directive set is `#include`, `#define`, `#export define`, `#undef`, `#if`, `#ifdef`, `#ifndef`, `#elif`, `#else`, `#endif`, and `#error`. In conditions, both `defined(NAME)` and `defined NAME` test whether a macro exists. Macros are expanded first; any identifier that remains undefined evaluates to zero.
 
 `#if` expressions use 64-bit integer constants (decimal, C-style leading-zero octal, or hexadecimal), parentheses, unary `+ - ! ~`, arithmetic `* / % + -`, shifts, comparisons, equality, bitwise `& ^ |`, short-circuit `&& ||`, and `?:`. They do not use the script literal rules for binary prefixes or digit separators. Division by zero and overflow in an evaluated branch are errors; short-circuited branches are not evaluated.
 
@@ -133,14 +133,13 @@ Use `import` and `export import` when expressing module dependencies and re-expo
 
 <a id="exported-macro-contract"></a>
 
-Use `#define_export` with the same object-like, function-like and variadic syntax as `#define`. Ordinary definitions remain private. An explicit `import` exposes the target’s final public macros immediately after its path string; `export import` also re-exports them. `#include` is an alias for `export import`, including both public declarations and public macros. These rules also apply to `.vslib` libraries. Implicit host imports also provide completed public macros from the start of consumer source, without re-exporting them. Providers and their explicit dependencies establish their interfaces first; macro dependencies between providers require ordinary `import`. Private macros stay private, and conflicting definitions follow ordinary import rules. For example, `veroscript --implicit-import settings.vs main.vs` makes the public macros in `settings.vs` available without an import in `main.vs`.
+Use `#export define` with the same object-like, function-like and variadic syntax as `#define`. Ordinary definitions remain private. An explicit `import` exposes the target’s final public macros immediately after its path string; `export import` also re-exports them. `#include` is an alias for `export import`, including both public declarations and public macros. These rules also apply to `.vslib` libraries. Implicit host imports also provide completed public macros from the start of consumer source, without re-exporting them. Providers and their explicit dependencies establish their interfaces first; macro dependencies between providers require ordinary `import`. Private macros stay private, and conflicting definitions follow ordinary import rules. For example, `veroscript --implicit-import settings.vs main.vs` makes the public macros in `settings.vs` available without an import in `main.vs`.
 
 ```VeroScript
 // settings.vs
 #define PRIVATE_VALUE 7
-#define_export VALUE 21
-#define_export DOUBLE(x) ((x) * 2)
-
+#export define VALUE 21
+#export define DOUBLE(x) ((x) * 2)
 ```
 
 ```VeroScript
@@ -155,7 +154,9 @@ int main()
 
 A replacement body is expanded in the caller’s macro environment; private helper macros are not captured. Export helpers explicitly when required. `__FILE__` and `__LINE__` describe the invocation. Different definitions with the same name conflict, even with identical bodies. Use `#undef` before replacing an imported definition. Repeated imports of the same original definition are idempotent; importing again after `#undef` restores it. Redefining with ordinary `#define` makes the final definition private; `#undef` removes it from the public interface.
 
-Cycles without public macro definitions remain supported. A cyclic source closure containing any `#define_export`, including an inactive directive, is rejected because its public interface cannot be determined. Remove the source import cycle. Libraries freeze conditional exports at build time; application packages do not carry a public macro interface.
+Cycles without public macro definitions remain supported. A cyclic source closure containing any `#export define`, including an inactive directive, is rejected because its public interface cannot be determined. Remove the source import cycle. Libraries freeze conditional exports at build time; application packages do not carry a public macro interface.
+
+> **Migration note (0.8.1)**: The legacy `#define_export` spelling was removed in 0.8.1 and is rejected at compile time (including inside inactive `#if 0` branches). Replace all occurrences with `#export define`.
 
 <a id="preprocess-resource-limits"></a>
 

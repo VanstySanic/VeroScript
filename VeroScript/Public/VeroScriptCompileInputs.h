@@ -9,7 +9,7 @@
 
 namespace VeroScript
 {
-	inline constexpr std::uint32_t CompileInputProofVersion = 2;
+	inline constexpr std::uint32_t CompileInputProofVersion = 3;
 
 	enum class ECompileInputPurpose : std::uint32_t
 	{
@@ -19,12 +19,18 @@ namespace VeroScript
 		CompileExtension = 1u << 2,
 		ProcessorDependency = 1u << 3,
 		Resource = 1u << 4,
-		Unknown = 1u << 5
+		Unknown = 1u << 5,
+		RuntimeResourceReference = 1u << 6
 	};
 
 	inline constexpr std::uint32_t CompileInputPurposeMask(ECompileInputPurpose Purpose) noexcept
 	{
 		return static_cast<std::uint32_t>(Purpose);
+	}
+
+	inline constexpr bool IsPureRuntimeResourcePurposeMask(std::uint32_t PurposeMask) noexcept
+	{
+		return PurposeMask == CompileInputPurposeMask(ECompileInputPurpose::RuntimeResourceReference);
 	}
 
 	struct FCompileFileInput

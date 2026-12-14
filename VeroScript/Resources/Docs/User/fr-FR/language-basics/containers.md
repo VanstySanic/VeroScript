@@ -4,17 +4,19 @@ Les types de conteneurs VeroScript utilisent des arguments génériques pour dé
 
 ## Règles communes
 
-Les types de conteneurs utilisent des crochets angulaires pour les arguments de type et `len` renvoie leur nombre d'éléments ou d'entrées :
+Les types de conteneurs utilisent des crochets angulaires pour les arguments de type, prennent en charge aussi bien l'initialisation par liste de copie (`= {...}`) que l'initialisation directe entre accolades (`array<int> values{1, 2, 3};`, évaluée strictement de gauche à droite), et `len` renvoie leur nombre d'éléments ou d'entrées :
 
 ```VeroScript
-array<int> values = array<int>{1, 2, 3};
+array<int> values{1, 2, 3};
 map<string, int> counts = map<string, int>();
+auto item = pair(1, "x");
 
 print(len(values));
 print(len(counts));
+print(item.first);
 ```
 
-Les éléments insérés doivent correspondre au type d'élément déclaré. Les types de valeur tels que les structures sont copiés lors de l'insertion ; les classes et autres types de handles conservent leur sémantique de handle.
+Le type intégré `pair<A, B>` prend en charge la construction à deux valeurs ainsi que la déduction d'arguments de modèle de classe (CTAD : `pair(1, "x")` / `pair{1, "x"}`), et se déstructure proprement avec les liaisons structurées locales (`auto [k, v] = item;`). Les éléments insérés doivent correspondre au type d'élément déclaré ; les types d'indice ou de clé de carte incorrects (comme l'indexation de `map<int, int>` avec `string` ou `int64`) sont rejetés à la compilation. Les types de valeur tels que les structures sont copiés lors de l'insertion ; les classes et autres types de handles conservent leur sémantique de handle.
 
 La plupart des conteneurs prennent en charge l'itération de plage. Une variable de boucle de valeur reçoit une copie d'élément ; une variable de boucle `T&` peut modifier l'élément dans le conteneur. Les cartes prennent également en charge les itérations de valeur, de clé et d’entrées clé/valeur.
 

@@ -4,11 +4,14 @@
 #include "VeroScriptNumericBindings.h"
 #include "VeroScriptEnumValueIdentity.h"
 #include "VeroScriptCompiler.h"
+#include "VeroScriptCompilerAnalysis.h"
+#include "VeroScriptCompilerPackSupport.h"
 #include "VeroScriptCompilerStackGuard.h"
 #include "VeroScriptConstantEvaluation.h"
 #include "VeroScriptCoroutineSyntax.h"
 
 #include "VeroScriptAst.h"
+#include "VeroScriptAstClone.h"
 #include "VeroScriptBuiltins.h"
 #include "VeroScriptMemberAccess.h"
 #include "VeroScriptMethodKey.h"
@@ -223,6 +226,9 @@ namespace VeroScript
 		case EExprKind::Unary:
 			return CompilePrimaryExpression(Expression);
 		case EExprKind::Binary:
+		case EExprKind::Fold:
+		case EExprKind::SizeofPack:
+		case EExprKind::PackExpansion:
 			return CompileBinaryExpression(Expression);
 		case EExprKind::Ref:
 		case EExprKind::Assign:

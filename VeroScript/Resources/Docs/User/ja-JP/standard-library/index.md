@@ -20,6 +20,7 @@ VeroScript 標準ライブラリは、一般的な文字列、数学、ファイ
 - [管理されたメモリ](memory.md)：`std::memory` の参照同一性、バイナリバッファ、バイト順、共有ビュー。
 - [属性とメソッド関数値](attribute.md)：監視可能な属性 `std::attribute<T>` とメソッド束縛 `std::bind_method<F>`。
 - [アプリケーションの国際化 — std::i18n](i18n.md)：`std::i18n` によるロケールカタログ、メッセージ検索、書式設定。
+- [コンパイル時型トレイト — std::traits](traits.md)：`std::traits` によるコンパイル時型クエリと `*_t` 型変換（`traits.vs` / `core.vs`）。
 - [標準ライブラリ基盤](foundation.md)：ランタイム共通ユーティリティ、共有ヘルパー、および基本規約。
 - [variant — 動的な値ボックス](variant.md)：動的型付けの値コンテナと実行時の型検査。
 - [コンパイル拡張](compiler.md)：コンパイル時拡張 API（明示的な `import "compiler.vs";` が必要であり、`core.vs` からは再エクスポートされません）。

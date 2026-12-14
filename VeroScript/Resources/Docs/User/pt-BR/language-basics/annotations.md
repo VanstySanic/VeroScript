@@ -35,8 +35,25 @@ Os nomes diferenciam maiúsculas e minúsculas por padrão. Uma extensão pode d
 
 Os limites do prefixo `@` inicial diferem conforme o método de consulta:
 
-- `has_annotation(name)` aceita um prefixo `@` inicial opcional (por exemplo, tanto `has_annotation("@GuiWidget")` quanto `has_annotation("GuiWidget")` correspondem a `@GuiWidget`).
-- `find_annotations(name)` e `annotation_info.matches_name(name)` exigem que a consulta corresponda à forma armazenada do prefixo `@`: para `@GuiWidget` (armazenado com `@`), `find_annotations("@guiwidget")` e `matches_name("@gUIwIDGET")` correspondem sob `case_sensitive = false`, enquanto `find_annotations("guiwidget")` retorna um array vazio. Anotações no estilo de macro registradas sem `@` (como `guimeta(...)`) são correspondidas sem `@`.
+- `has_annotation(name)` aceita um prefixo `@` inicial opcional (por exemplo, tanto `has_annotation("@Note")` quanto `has_annotation("Note")` correspondem a `@Note`).
+- `find_annotations(name)` e `annotation_info.matches_name(name)` exigem que a consulta corresponda à forma armazenada do prefixo `@`: para `@Note` (armazenado com `@`), `find_annotations("@Note")` corresponde, enquanto `find_annotations("Note")` retorna um array vazio. Sob `case_sensitive = false`, `find_annotations("@guiwidget")` e `matches_name("@gUIwIDGET")` correspondem a `@GuiWidget`, enquanto `find_annotations("guiwidget")` retorna um array vazio. Anotações no estilo de macro registradas sem `@` (como `guimeta(...)`) são correspondidas sem `@`.
+
+```VeroScript
+@Note(text="example")
+class Marked
+{
+};
+
+int main()
+{
+	type<Marked> info = type<Marked>();
+	assert(info.has_annotation("@Note"));
+	assert(info.has_annotation("Note"));
+	assert(len(info.find_annotations("@Note")) == 1);
+	assert(len(info.find_annotations("Note")) == 0);
+	return 0;
+}
+```
 
 ## Anotações em membros de enum e parâmetros
 

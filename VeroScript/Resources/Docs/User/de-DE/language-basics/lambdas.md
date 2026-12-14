@@ -157,9 +157,34 @@ Die Aufrufregeln für Referenzparameter, Referenzrückgaben und sichere Referenz
 
 Ein vollständiges Beispiel finden Sie im Lambda-Eintrag im [Beispielindex](../examples.md).
 
+## Rückgabeableitung, generische Lambdas und explizite Template-Lambdas
+
+Lambdas können das explizite `-> ReturnType` sowohl in Ausdrucks- als auch in Blockrümpfen weglassen, selbst ohne erwarteten `function`-Zieltyp:
+
+- **Rückgabeableitung**: Ohne Ziel-Funktionstyp wird der Rückgabetyp per Wert aus dem Rumpf abgeleitet (beispielsweise `auto inc = [](int x) { return x + 1; };` oder `void`, wenn kein Wert zurückgegeben wird). Verwenden Sie explizit `-> T&` oder `-> decltype(auto)`, wenn eine Referenzrückgabe erforderlich ist; `-> auto` wird abgelehnt.
+- **Typisierte variadische Lambdas**: Lambdas akzeptieren einen abschließenden homogenen variadischen Parameter wie `auto count = [](int... xs) { return len(xs); };` und lassen sich auch nach `fn(array<int>) -> int` konvertieren.
+- **Generische Lambdas**: Verwenden Sie `auto`-Parameter (`[](auto x, auto y) { return x + y; }`), um bei jedem Aufruf unterschiedliche Argumenttypen anzunehmen.
+- **Explizite Template-Lambdas**: Klammer-Lambdas unterstützen einen expliziten Template-Kopf `[]<typename T>(T a, T b) { return a + b; }` (sowie `[]<class T>`, `[]<T>`, Wertparameter, `requires` und Parameterpakete mit Fold-Ausdrücken). `fn(...)`- und `function(...)`-Lambdas nehmen keine `<...>`-Template-Köpfe an.
+
+```VeroScript
+int main()
+{
+	auto inc = [](int x) { return x + 1; };
+	auto same_add = []<typename T>(T a, T b) { return a + b; };
+	auto sum_all = []<typename... Ts>(Ts... xs) { return (0 + ... + xs); };
+	auto count_ints = [](int... xs) { return len(xs); };
+
+	assert(inc(2) == 3);
+	assert(same_add(1, 2) == 3);
+	assert(sum_all(1, 2, 3) == 6);
+	assert(count_ints(4, 5) == 2);
+	return 0;
+}
+```
+
 ## Initialisierte Captures, `mutable` und lokale statische Variablen
 
-Bei `auto` schreiben Sie einen expliziten Lambda-Rückgabetyp, wie `() mutable -> void { ... }`. Ein erwarteter Funktionstyp wie `function() -> void` erlaubt das Weglassen des Lambda-Rückgabepfeils. Dies folgt der bestehenden kontextuellen Typisierungsregel; `mutable` leitet keinen Rückgabetyp aus dem Rumpf ab.
+`mutable` erlaubt das Ändern von per Wert erfasstem Zustand über Aufrufe hinweg und funktioniert sowohl mit abgeleiteten als auch mit expliziten Rückgabetypen (beispielsweise `[count = 0]() mutable { return ++count; }` oder `[count = 0]() mutable -> int { return ++count; }`).
 
 Bei lokalen statischen Konstanten sind `static const int value = 42;` und `const static int value = 42;` gleichwertig. Bevorzugen Sie `static const` für eine einheitliche Schreibweise.
 

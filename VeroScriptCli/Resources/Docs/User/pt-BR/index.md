@@ -231,8 +231,8 @@ veroscript --cli-module ./my-cli-module.dll my-command --help
 
 Essas opções se aplicam a `--check` em arquivos-fonte que não são pacotes:
 
-- `--compile-threads <n>`: Controla o paralelismo de compilação multicore (padrão `<= min(75% dos núcleos, 8)`; valores `<= 1` ou WebAssembly seguem o caminho de thread única sem sobrecarga). Execuções em thread única e multithread produzem bytecode determinístico idêntico byte a byte e a mesma ordenação de diagnósticos.
-- `--incremental-cache <dir>`: Habilita o cache incremental local em disco `VSIC v1` (`mod_<sha256_24>.vsic`, cota padrão de 64 MiB com remoção por mtime, gravações atômicas por renomeação temporária) para reutilização entre processos, como `veroscript --check --incremental-cache <dir> main.vs`. Incompatibilidade de contrato/versão, corrupção de fragmento, processadores com `Cacheable = false`, avisos de compilação ou diretórios não graváveis invalidam automaticamente ou recuam silenciosamente para compilação em memória sem alterar `VSBC`, `.vsapp`/`.vslib` ou a ABI C de Interop `0x102`.
+- `--compile-threads <n>`: Controla o paralelismo de compilação multicore (`0` seleciona o limite automático `<= min(75% dos núcleos, 8)`, `1` força compilação explícita em thread única e WebAssembly é sempre em thread única). Execuções em thread única e multithread produzem bytecode determinístico idêntico byte a byte e a mesma ordenação de diagnósticos.
+- `--incremental-cache <dir>`: Habilita o cache incremental local em disco `VSIC v3` (`mod_<sha256_24>.vsic`, cota padrão de 64 MiB com remoção por mtime, gravações atômicas por renomeação temporária) para reutilização entre processos, como `veroscript --check --incremental-cache <dir> main.vs`. Shards legados `VSIC v1`/`v2` e qualquer incompatibilidade de contrato/versão, corrupção de fragmento, processadores com `Cacheable = false`, avisos de compilação ou diretórios não graváveis invalidam automaticamente ou recuam silenciosamente para compilação em memória sem alterar `VSBC`, `.vsapp`/`.vslib` ou a ABI C de Interop `0x102`.
 
 ```sh
 veroscript --check --compile-threads 4 --incremental-cache /absolute/vsic-cache main.vs

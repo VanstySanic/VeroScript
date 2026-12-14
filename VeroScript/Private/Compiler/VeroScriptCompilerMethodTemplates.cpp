@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptCompiler.h"
+#include "VeroScriptCompilerPackSupport.h"
 #include "VeroScriptAstClone.h"
 #include "VeroScriptAnalysisControl.h"
 #include "VeroScriptMethodKey.h"
@@ -79,12 +80,6 @@ namespace VeroScript
 		{
 			Bindings[TemplateParameterNames(Signature)[Index]] = Arguments[Index];
 		}
-		std::vector<std::string> BoundNames, BoundArguments;
-		for (const auto &Binding : Bindings)
-		{
-			BoundNames.push_back(Binding.first);
-			BoundArguments.push_back(Binding.second);
-		}
 		const auto ConstraintCheck = CheckDeclarationConstraints(
 		    Method.TemplateParameters,
 		    Method.TypeParams,
@@ -148,10 +143,27 @@ namespace VeroScript
 		Closed.TemplateParameters = Method.TemplateParameters;
 		Closed.Name = MangleGenericInstanceName(DeclarationKey, Arguments);
 		Closed.ReturnType = SubstituteTypeNameWith(Signature.ReturnType, Instance.Bindings);
-		Closed.Parameters = std::move(Signature.Parameters);
-		for (auto &Parameter : Closed.Parameters)
+		if (CompilerDetail::HasParameterPackInParams(Signature.Parameters))
 		{
-			Parameter.TypeName = SubstituteTypeNameWith(Parameter.TypeName, Instance.Bindings);
+			std::string PackErr;
+			if (!CompilerDetail::ExpandFunctionParameterList(
+			        Signature.Parameters, Instance.Bindings,
+			        [this](const std::string &T, const std::unordered_map<std::string, std::string> &S)
+			        {
+				        return SubstituteTypeNameWith(T, S);
+			        },
+			        Closed.Parameters, Instance.Bindings, PackErr))
+			{
+				return nullptr;
+			}
+		}
+		else
+		{
+			Closed.Parameters = std::move(Signature.Parameters);
+			for (auto &Parameter : Closed.Parameters)
+			{
+				Parameter.TypeName = SubstituteTypeNameWith(Parameter.TypeName, Instance.Bindings);
+			}
 		}
 		Closed.Access = Method.Access;
 		Closed.bIsStatic = Method.bIsStatic;
@@ -233,8 +245,61 @@ namespace VeroScript
 		const auto PreviousInterface = CurrentInterfaceOwnerLinkage;
 		ActiveTypeSubst = Instance.Bindings;
 		CurrentInterfaceOwnerLinkage = IsInterfaceTypeName(Owner) ? Owner : std::string{};
+		std::vector<FFunctionParam> ExpandedParams;
+		const std::vector<FFunctionParam> *CompileParams = &Declaration.Parameters;
+		std::unique_ptr<FBlockStmt> ExpandedBody;
+		const FBlockStmt *CompileBody = Declaration.Body.get();
+		if (CompilerDetail::HasAnyPackInBindings(ActiveTypeSubst) ||
+		    CompilerDetail::HasParameterPackInParams(Declaration.Parameters))
+		{
+			std::string PackErr;
+			if (!CompilerDetail::ExpandFunctionParameterList(
+			        Declaration.Parameters, ActiveTypeSubst,
+			        [this](const std::string &T, const std::unordered_map<std::string, std::string> &S)
+			        {
+				        return SubstituteTypeNameWith(T, S);
+			        },
+			        ExpandedParams, ActiveTypeSubst, PackErr))
+			{
+				ActiveTypeSubst = PreviousBindings;
+				CurrentInterfaceOwnerLinkage = PreviousInterface;
+				ReportError(PackErr, Location);
+				return false;
+			}
+			CompileParams = &ExpandedParams;
+			CompilerDetail::FPackExpansionCallbacks Callbacks;
+			Callbacks.SubstituteType = [this](const std::string &T, const std::unordered_map<std::string, std::string> &S)
+			{
+				return SubstituteTypeNameWith(T, S);
+			};
+			Callbacks.TryEvalConstexprBool = [this, &Instance, &Owner](const FExpr &Cond, const std::unordered_map<std::string, std::string> &S) -> std::optional<bool>
+			{
+				const auto Res = EvaluateTemplateExpression(
+				    Cond, Instance.ModulePath, S,
+				    Owner.rfind('.') == std::string::npos ? std::string{} : Owner.substr(0, Owner.rfind('.')),
+				    false, nullptr, true);
+				if (Res.Succeeded() && Res.Value.Type.bBoolean)
+				{
+					return Res.Value.Bits != 0;
+				}
+				return std::nullopt;
+			};
+			Callbacks.ReportError = [this](const std::string &Message, const FSourceLocation &ErrLoc)
+			{
+				ReportError(Message, ErrLoc);
+			};
+			bool bBodyOk = true;
+			ExpandedBody = CompilerDetail::ExpandPackSyntaxInBlock(*Declaration.Body, ActiveTypeSubst, Callbacks, bBodyOk);
+			if (!bBodyOk || !ExpandedBody)
+			{
+				ActiveTypeSubst = PreviousBindings;
+				CurrentInterfaceOwnerLinkage = PreviousInterface;
+				return false;
+			}
+			CompileBody = ExpandedBody.get();
+		}
 		const bool Result =
-			CompileFunction(Name, Declaration.ReturnType, Declaration.Parameters, *Declaration.Body, !Method.bIsStatic,
+			CompileFunction(Name, Declaration.ReturnType, *CompileParams, *CompileBody, !Method.bIsStatic,
 							Method.bIsStatic ? 0 : OwnerIndex, Instance.ModulePath, Declaration.Location, false,
 							nullptr, Method.bIsConst, &Declaration.DeclMeta, nullptr, false, Declaration.bConstexpr);
 		ActiveTypeSubst = PreviousBindings;

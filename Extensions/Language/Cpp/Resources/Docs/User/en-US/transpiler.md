@@ -93,9 +93,10 @@ same checked evaluator as the front end. `inline static` data members and
 non-inline static data members with a matching definition are supported.
 
 Declaration attributes are lowered to VeroScript annotations. Explicit
-attributes use `@Name`; parameter attributes are rejected by source conversion
-because VeroScript has no parameter-annotation slot, although BindGen retains
-them in the catalog. Destructors and supported `friend` declarations are
+attributes use `@Name`; C++ parameter attributes are rejected by the C++
+transpiler because it does not currently map them to VeroScript parameter
+annotations, although BindGen retains them in the catalog. Destructors and
+supported `friend` declarations are
 lowered where their semantics are representable; inline friend definitions are
 not accepted. Project mode resolves matching declarations across inputs. Ordinary
 method bodies stay in their defining module; special members and static data

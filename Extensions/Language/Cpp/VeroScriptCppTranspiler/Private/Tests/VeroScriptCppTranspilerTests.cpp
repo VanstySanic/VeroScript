@@ -1099,11 +1099,22 @@ struct Value
 	                 "keyword_attribute_mapping.cpp", KeywordAttributeOptions)
 	                 .Succeeded(),
 	    "attribute mappings must reject VeroScript keywords as annotation names");
-	Ok &= Expect(!TranspileSource(
-	                 "int Read([[veroscript::Input]] int Value) { return Value; }",
-	                 "parameter_attribute.cpp")
-	                 .Succeeded(),
-	    "parameter attributes must fail while VeroScript source has no parameter annotation slot");
+	const FTranspileResult ParameterAttributeResult = TranspileSource(
+	    "int Read([[veroscript::Input]] int Value) { return Value; }",
+	    "parameter_attribute.cpp");
+	const bool bParameterAttributeRejected =
+	    !ParameterAttributeResult.Succeeded() &&
+	    std::any_of(ParameterAttributeResult.Diagnostics.begin(), ParameterAttributeResult.Diagnostics.end(),
+	        [](const auto& Diagnostic)
+	        {
+		        return Diagnostic.Code == "cpp.transpile.parameter_annotation_unsupported" &&
+		               Diagnostic.Location.Line == 1 &&
+		               Diagnostic.Location.Column >= 10 &&
+		               Diagnostic.Message.find("C++ transpiler") != std::string::npos &&
+		               Diagnostic.Message.find("do not currently carry parameter-level annotations") == std::string::npos;
+	        });
+	Ok &= Expect(bParameterAttributeRejected,
+	    "parameter attributes must be rejected with a C++ transpiler limitation diagnostic pointing at the attribute");
 	const FTranspileResult AliasResult = TranspileSource(
 	    "using Score = int; int main() { Score Value = 0; return Value; }",
 	    "alias.cpp");

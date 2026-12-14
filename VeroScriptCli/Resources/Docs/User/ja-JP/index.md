@@ -227,8 +227,8 @@ veroscript --cli-module ./my-cli-module.dll my-command --help
 
 これらのオプションは、パッケージ以外のソースファイルに対する `--check` 実行時に適用されます。
 
-- `--compile-threads <n>`: マルチコア並列コンパイルのスレッド上限を指定します（既定 `<= min(75% cores, 8)`、`<= 1` または WebAssembly はオーバーヘッドゼロの単一スレッド経路）。単一／並列いずれでもバイトコードと診断順序は 100% 決定論的に一致します。
-- `--incremental-cache <dir>`: プロセスをまたぐ再利用（例: `veroscript --check --incremental-cache <dir> main.vs`）向けにローカル `VSIC v1` ディスクキャッシュ（`mod_<sha256_24>.vsic`、既定 64 MiB・更新時刻順退避・原子的リネーム書き込み）を有効化します。契約不一致・破損・`Cacheable = false` プロセッサ・警告・書き込み不可時は無音でメモリ内コンパイルへフォールバックし、`VSBC`、`.vsapp`/`.vslib`、C Interop ABI `0x102` は変更しません。
+- `--compile-threads <n>`: マルチコア並列コンパイルのスレッド上限を指定します（`0` は自動上限 `<= min(75% cores, 8)` を選択、`1` は明示的な単一スレッドコンパイルを強制、WebAssembly は常に単一スレッド）。単一／並列いずれでもバイトコードと診断順序は 100% 決定論的に一致します。
+- `--incremental-cache <dir>`: プロセスをまたぐ再利用（例: `veroscript --check --incremental-cache <dir> main.vs`）向けにローカル `VSIC v3` ディスクキャッシュ（`mod_<sha256_24>.vsic`、既定 64 MiB・更新時刻順退避・原子的リネーム書き込み）を有効化します。従来の `VSIC v1`/`v2` シャードや契約不一致・破損・`Cacheable = false` プロセッサ・警告・書き込み不可時は自動的に無効化または無音でメモリ内コンパイルへフォールバックし、`VSBC`、`.vsapp`/`.vslib`、C Interop ABI `0x102` は変更しません。
 
 ```sh
 veroscript --check --compile-threads 4 --incremental-cache /absolute/vsic-cache main.vs

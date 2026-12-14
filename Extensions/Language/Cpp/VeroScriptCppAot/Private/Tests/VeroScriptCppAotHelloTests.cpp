@@ -2518,8 +2518,8 @@ void main(){
 			return static_cast<bool>(File);
 		};
 		if (!WriteModule("base.vs",
-		        "#define PRIVATE 999\n#define_export VALUE 21\n"
-		        "#define_export ADD(x, ...) ((x)+LOCAL_BIAS __VA_OPT__(+ __VA_ARGS__))\n") ||
+		        "#define PRIVATE 999\n#export define VALUE 21\n"
+		        "#export define ADD(x, ...) ((x)+LOCAL_BIAS __VA_OPT__(+ __VA_ARGS__))\n") ||
 		    !WriteModule("facade.vs", "export import \"base.vs\";\n") ||
 		    !WriteModule("ordinary.vs", "import \"base.vs\";\n") ||
 		    !DualRun(

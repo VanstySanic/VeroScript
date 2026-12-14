@@ -64,7 +64,9 @@ namespace VeroScript
 				const auto* B = Right.TemplateParameters.IsEmpty() ? nullptr : &Right.TemplateParameters.GetParameters()[Index];
 				const auto AK = A ? A->Kind : ETemplateParameterKind::Type;
 				const auto BK = B ? B->Kind : ETemplateParameterKind::Type;
-				if (AK != BK || (AK == ETemplateParameterKind::Value && GenericSignaturePattern(Left, A->ValueTypeName) != GenericSignaturePattern(Right, B->ValueTypeName)))
+				const bool APack = A ? A->bIsParameterPack : false;
+				const bool BPack = B ? B->bIsParameterPack : false;
+				if (AK != BK || APack != BPack || (AK == ETemplateParameterKind::Value && GenericSignaturePattern(Left, A->ValueTypeName) != GenericSignaturePattern(Right, B->ValueTypeName)))
 				{
 					return false;
 				}
@@ -221,12 +223,30 @@ namespace VeroScript
 		 */
 		bool HasValidVariadicPlacement(const std::vector<FFunctionParam>& Parameters)
 		{
+			bool bHasVariadic = false;
+			bool bHasPack = false;
 			for (std::size_t Index = 0; Index < Parameters.size(); ++Index)
 			{
-				if (Parameters[Index].bIsVariadic && Index + 1 != Parameters.size())
+				if (Parameters[Index].bIsVariadic)
 				{
-					return false;
+					bHasVariadic = true;
+					if (Index + 1 != Parameters.size())
+					{
+						return false;
+					}
 				}
+				if (Parameters[Index].bIsParameterPack)
+				{
+					bHasPack = true;
+					if (Index + 1 != Parameters.size())
+					{
+						return false;
+					}
+				}
+			}
+			if (bHasVariadic && bHasPack)
+			{
+				return false;
 			}
 			return true;
 		}
@@ -243,7 +263,16 @@ namespace VeroScript
 				if (Param.DefaultValue)
 				{
 					bSeenDefault = true;
-					if (Param.bIsVariadic)
+					if (Param.bIsVariadic || Param.bIsParameterPack)
+					{
+						return false;
+					}
+				}
+				else if (Param.bIsParameterPack)
+				{
+					// 0.8.1 PACK-01: functions with a trailing parameter pack cannot have
+					// preceding default arguments.
+					if (bSeenDefault)
 					{
 						return false;
 					}
@@ -2809,6 +2838,10 @@ namespace VeroScript
 		}
 		const FToken& Token = Tokens[Index];
 		const FToken& NextToken = (Index + 1 < Tokens.size()) ? Tokens[Index + 1] : Tokens.back();
+		if (LooksLikeDecltypeTypeAt(Index))
+		{
+			return true;
+		}
 		if (Token.Kind == ETokenKind::Keyword && (Token.Lexeme == "array" || Token.Lexeme == "map" || Token.Lexeme == "multimap" || Token.Lexeme == "set" || Token.Lexeme == "multiset" || Token.Lexeme == "ordered_multiset" || Token.Lexeme == "queue" || Token.Lexeme == "priority_queue" || Token.Lexeme == "stack" || Token.Lexeme == "ordered_map" || Token.Lexeme == "ordered_multimap" || Token.Lexeme == "deque" || Token.Lexeme == "channel"))
 		{
 			return NextToken.Kind == ETokenKind::Symbol && NextToken.Lexeme == "<";
@@ -2861,7 +2894,8 @@ namespace VeroScript
 				}
 			}
 			if (!bDeclarationOutline || IsUserTypeName(QualifiedTypeName) ||
-			    ActiveTypeParams.find(QualifiedTypeName) != ActiveTypeParams.end())
+			    ActiveTypeParams.find(QualifiedTypeName) != ActiveTypeParams.end() ||
+			    !StandardLibrary::ResolveTypeName(QualifiedTypeName).empty())
 			{
 				return true;
 			}
@@ -2982,12 +3016,19 @@ namespace VeroScript
 
 	std::unique_ptr<FExpr> VeroScriptParser::ParseCallArgument()
 	{
+		const std::size_t Begin = Current;
+		if (CheckSymbol("."))
+		{
+			ReportErrorAt(Peek(), "designated initializers are only allowed in brace initialization '{...}'");
+			return nullptr;
+		}
 		if (ParserDetail::IsNameToken(Peek()) && PeekNext().Kind == ETokenKind::Symbol && PeekNext().Lexeme == ":")
 		{
 			ReportErrorAt(Peek(), "named arguments are not supported");
 			return nullptr;
 		}
 
+		std::unique_ptr<FExpr> Arg;
 		const bool bRefAmp = CheckSymbol("&");
 		if (bRefAmp)
 		{
@@ -3018,9 +3059,25 @@ namespace VeroScript
 			}
 			auto RefExpr = std::make_unique<FRefExpr>(std::move(Operand));
 			RefExpr->Location = Location;
-			return RefExpr;
+			Arg = FinishExpressionRange(std::move(RefExpr), Begin);
 		}
-		return ParseExpression();
+		else
+		{
+			Arg = ParseExpression();
+		}
+		if (!Arg)
+		{
+			return nullptr;
+		}
+		if (MatchSymbol("..."))
+		{
+			const FSourceLocation EllipsisLoc = Previous().Location;
+			auto PackExp = std::make_unique<FPackExpansionExpr>(std::move(Arg));
+			PackExp->Location = PackExp->Pattern->Location;
+			PackExp->EllipsisLocation = EllipsisLoc;
+			return FinishExpressionRange(std::move(PackExp), Begin);
+		}
+		return Arg;
 	}
 
 	std::unique_ptr<FExpr> VeroScriptParser::ParseLambdaAfterOpenParen(
@@ -3054,11 +3111,14 @@ namespace VeroScript
 				}
 				else
 				{
+					const std::size_t ParamTypeBegin = Current;
+					const FSourceLocation ParamTypeLoc = Peek().Location;
 					Param.TypeName = ParseTypeName();
 					if (bHasError)
 					{
 						return nullptr;
 					}
+					const bool bTrailingConstBeforeFinalize = Check(ETokenKind::Keyword) && Peek().Lexeme == "const";
 					FinalizeParsedDeclQualifiers(Param.TypeName, Param.bIsConst, bLeadingConst, bLeadingRef, false);
 					if (!ParseParamArraySuffix(Param.TypeName))
 					{
@@ -3068,12 +3128,63 @@ namespace VeroScript
 					{
 						return nullptr;
 					}
+					const std::string BareParamType = std::string(Runtime::StripLeadingConstQualifier(Param.TypeName));
+					if (BareParamType == "auto")
+					{
+						if (Lambda->TemplateParameters.HasOwnParameterPack())
+						{
+							ReportErrorAt(ParamTypeLoc, "cannot append shorthand 'auto' parameter after a template parameter pack");
+							return nullptr;
+						}
+						Param.bIsShorthandAuto = true;
+						Param.TypePlaceholder.Kind = EPlaceholderKind::Auto;
+						Param.TypePlaceholder.bLeadingConst = bLeadingConst;
+						Param.TypePlaceholder.bTrailingConst = bTrailingConstBeforeFinalize;
+						Param.TypePlaceholder.bIsRef = Param.bIsRef;
+						Param.TypePlaceholder.Location = ParamTypeLoc;
+						if (!SourceText.empty() && Current > ParamTypeBegin)
+						{
+							Param.TypePlaceholder.SourceRange = CaptureSourceRange(ParamTypeBegin, Current);
+						}
+						std::vector<FTemplateParameter> Existing = Lambda->TemplateParameters.GetParameters();
+						const std::size_t EnclosingCount = Lambda->TemplateParameters.GetEnclosingCount();
+						const std::string SyntheticName = "$auto_param_" + std::to_string(Existing.size());
+						FTemplateParameter Synthetic;
+						Synthetic.Name = SyntheticName;
+						Synthetic.Id = std::string(FileLabel) + ":lambda_shorthand:" + std::to_string(ParamTypeLoc.Line) + ":" + std::to_string(ParamTypeLoc.Column) + ":" + SyntheticName;
+						Synthetic.Kind = ETemplateParameterKind::Type;
+						Synthetic.Namespace = ActiveNamespacePrefix;
+						Synthetic.Location = ParamTypeLoc;
+						Synthetic.bIsAnonymousShorthand = true;
+						Existing.push_back(std::move(Synthetic));
+						Lambda->TemplateParameters.Assign(std::move(Existing), EnclosingCount);
+						Lambda->TypeParams.push_back(SyntheticName);
+						Lambda->TypeParamDefaults.emplace_back();
+						Param.ShorthandParamName = SyntheticName;
+					}
+					// 0.8.1 VAR-01 & PACK-01: lambdas allow homogeneous variadics `[](int... xs)`
+					// and parameter packs `[]<typename... Ts>(Ts... xs)`.
+					if (!ParseOptionalParamVariadic(Param, true))
+					{
+						return nullptr;
+					}
 					if (!MatchName())
 					{
 						ReportErrorAt(Peek(), "expected parameter name");
 						return nullptr;
 					}
 					Param.Name.assign(Previous().Lexeme);
+					if (Lambda->bHasExplicitTemplateHeader)
+					{
+						for (const auto& TParam : Lambda->TemplateParameters.GetParameters())
+						{
+							if (!TParam.bIsAnonymousShorthand && TParam.Name == Param.Name)
+							{
+								ReportErrorAt(Previous(), "lambda parameter '" + Param.Name + "' conflicts with template parameter name");
+								return nullptr;
+							}
+						}
+					}
 					if (!ParseArraySuffix(Param.TypeName))
 					{
 						return nullptr;
@@ -3093,6 +3204,11 @@ namespace VeroScript
 			ReportErrorAt(Peek(), "expected ')' after lambda parameters");
 			return nullptr;
 		}
+		if (!ParserDetail::HasValidTrailingDefaults(Lambda->Parameters))
+		{
+			ReportErrorAt(Previous(), "invalid variadic or parameter pack placement in lambda");
+			return nullptr;
+		}
 		if (Peek().Lexeme == "mutable")
 		{
 			Advance();
@@ -3100,16 +3216,37 @@ namespace VeroScript
 		}
 		if (MatchSymbol("->"))
 		{
-			Lambda->ReturnType = ParseReturnTypeName();
+			Lambda->TrailingReturnArrowLocation = Previous().Location;
+			Lambda->ReturnType = ParseReturnTypeSpec(Lambda->ReturnPlaceholder, false, true);
 			if (bHasError || Lambda->ReturnType.empty())
 			{
+				return nullptr;
+			}
+			if (CheckSymbol("->"))
+			{
+				ReportErrorAt(Peek(), "duplicate trailing return type '->' on lambda");
 				return nullptr;
 			}
 		}
 		else
 		{
-			// Empty = infer from assignment/argument expected `fn(...)->R`.
+			// Empty = infer from assignment/argument expected `fn(...)->R` or body deduction.
 			Lambda->ReturnType.clear();
+		}
+		const bool bHasExplicitLambdaTemplate = Lambda->bHasExplicitTemplateHeader;
+		if (bHasExplicitLambdaTemplate)
+		{
+			if (!ParseOptionalWhereBounds(TemplateParameterNames(*Lambda), Lambda->Bounds, "lambda"))
+			{
+				return nullptr;
+			}
+		}
+		if (Check(ETokenKind::Identifier) && Peek().Lexeme == "requires")
+		{
+			if (!ParseOptionalRequiresClause(bHasExplicitLambdaTemplate, Lambda->RequiresClause, "lambda"))
+			{
+				return nullptr;
+			}
 		}
 
 		if (CheckSymbol("{"))
@@ -3190,7 +3327,11 @@ namespace VeroScript
 		{
 			return false;
 		}
-		if (Tokens[Index].Kind == ETokenKind::Symbol && Tokens[Index].Lexeme == "&")
+		if (Tokens[Index].Kind == ETokenKind::Keyword && Tokens[Index].Lexeme == "const")
+		{
+			++Index;
+		}
+		if (Index < Tokens.size() && Tokens[Index].Kind == ETokenKind::Symbol && Tokens[Index].Lexeme == "&")
 		{
 			++Index;
 		}
@@ -3320,6 +3461,10 @@ namespace VeroScript
 		{
 			return false;
 		}
+		if (Index < Tokens.size() && Tokens[Index].Kind == ETokenKind::Keyword && Tokens[Index].Lexeme == "const")
+		{
+			++Index;
+		}
 		if (Index < Tokens.size() && Tokens[Index].Kind == ETokenKind::Symbol && Tokens[Index].Lexeme == "&")
 		{
 			++Index;
@@ -3372,7 +3517,51 @@ namespace VeroScript
 			return false;
 		}
 		++Index;
-		return Index < Tokens.size() && Tokens[Index].Kind == ETokenKind::Symbol && Tokens[Index].Lexeme == "(";
+		if (Index >= Tokens.size() || Tokens[Index].Kind != ETokenKind::Symbol || Tokens[Index].Lexeme != "(")
+		{
+			return false;
+		}
+		// 0.8.1 INIT-01: in member position, method declarations take priority (including
+		// empty parens `Point p();` and dependent names), while unambiguous expression
+		// arguments like `Point p(3, 4);` parse as direct-initialized fields.
+		const std::size_t FirstArgIndex = Index + 1;
+		if (FirstArgIndex < Tokens.size() && Tokens[FirstArgIndex].Lexeme == ")")
+		{
+			return true;
+		}
+		std::size_t Scan = FirstArgIndex;
+		int Depth = 1;
+		while (Scan < Tokens.size() && Depth > 0)
+		{
+			if (Tokens[Scan].Lexeme == "(") ++Depth;
+			else if (Tokens[Scan].Lexeme == ")") --Depth;
+			++Scan;
+		}
+		if (Depth != 0 || Scan >= Tokens.size() || Tokens[Scan].Lexeme != ";")
+		{
+			return true;
+		}
+		// Followed immediately by `;`: check whether the first token inside `(...)` is
+		// unambiguously an expression argument rather than a parameter declaration.
+		if (FirstArgIndex < Tokens.size())
+		{
+			const FToken& FirstTok = Tokens[FirstArgIndex];
+			if (FirstTok.Kind == ETokenKind::IntegerLiteral ||
+			    FirstTok.Kind == ETokenKind::FloatLiteral ||
+			    FirstTok.Kind == ETokenKind::StringLiteral ||
+			    FirstTok.Kind == ETokenKind::WStringLiteral ||
+			    FirstTok.Kind == ETokenKind::CharacterLiteral ||
+			    FirstTok.Kind == ETokenKind::BooleanLiteral ||
+			    FirstTok.Kind == ETokenKind::NullptrLiteral ||
+			    (FirstTok.Kind == ETokenKind::Symbol &&
+			        (FirstTok.Lexeme == "-" || FirstTok.Lexeme == "+" || FirstTok.Lexeme == "!" ||
+			         FirstTok.Lexeme == "~" || FirstTok.Lexeme == "&" || FirstTok.Lexeme == "{" ||
+			         FirstTok.Lexeme == "(" || FirstTok.Lexeme == "[")))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	bool VeroScriptParser::LooksLikeConstructorDecl(const std::string_view TypeName) const
@@ -3598,6 +3787,11 @@ namespace VeroScript
 			return Inner;
 		}
 
+		if (LooksLikeDecltypeTypeAt(Current))
+		{
+			return ParseDecltypeTypeName(false);
+		}
+
 		if (Check(ETokenKind::Keyword) && (Peek().Lexeme == "fn" || Peek().Lexeme == "function"))
 		{
 			const std::string FunctionKeyword(Peek().Lexeme);
@@ -3632,9 +3826,13 @@ namespace VeroScript
 						    ? "const ref " + ParamType
 						    : "ref " + ParamType;
 					}
+					if (MatchSymbol("..."))
+					{
+						ParamType += "...";
+					}
 					ParamTypes.push_back(std::move(ParamType));
 				}
-				while (MatchSymbol(","));
+				while (PendingGenericCloseCount == 0 && MatchSymbol(","));
 			}
 			if (!MatchSymbol(")"))
 			{
@@ -4017,12 +4215,13 @@ namespace VeroScript
 				ReportErrorId(Previous(), "diag.parser_readonly_type_removed");
 				return {};
 			}
-			if (!bDeclarationOutline && !IsUserTypeName(LookupTypeName) && ActiveTypeParams.find(TypeName) == ActiveTypeParams.end() && !ParserDetail::IsTypeKeyword(TypeName) && !ParserDetail::IsContainerTypeKeyword(TypeName))
+			const bool bIsTraitTransform = StandardLibrary::IsTypeTraitTransform(TypeName);
+			if (!bDeclarationOutline && !IsUserTypeName(LookupTypeName) && ActiveTypeParams.find(TypeName) == ActiveTypeParams.end() && !ParserDetail::IsTypeKeyword(TypeName) && !ParserDetail::IsContainerTypeKeyword(TypeName) && !bIsTraitTransform)
 			{
 				ReportErrorAt(Previous(), "expected type name");
 				return {};
 			}
-			if ((bDeclarationOutline || IsUserTypeName(LookupTypeName) || ParserDetail::IsContainerTypeKeyword(TypeName)) && MatchSymbol("<"))
+			if ((bDeclarationOutline || IsUserTypeName(LookupTypeName) || ParserDetail::IsContainerTypeKeyword(TypeName) || bIsTraitTransform) && MatchSymbol("<"))
 			{
 				// Preserve the application until scoped lookup has chosen the declaration.
 				if (MatchCloseGeneric())
@@ -4033,7 +4232,9 @@ namespace VeroScript
 				bool bFirstArg = true;
 				do
 				{
-					const std::string ArgType = ParseTemplateArgumentName();
+					const std::string ArgType = bIsTraitTransform
+					    ? ParseTraitTypeArgumentName()
+					    : ParseTemplateArgumentName();
 					if (bHasError || ArgType.empty())
 					{
 						return {};
@@ -4045,7 +4246,7 @@ namespace VeroScript
 					GenericTypeName += ArgType;
 					bFirstArg = false;
 				}
-				while (MatchSymbol(","));
+				while (PendingGenericCloseCount == 0 && MatchSymbol(","));
 				if (!MatchCloseGeneric())
 				{
 					ReportErrorAt(Peek(), "expected '>' after type argument");
@@ -4075,6 +4276,40 @@ namespace VeroScript
 		return TypeName;
 	}
 
+	std::string VeroScriptParser::ParseTraitTypeArgumentName()
+	{
+		++ExpressionTypeArgumentParseDepth;
+		struct FDepthGuard
+		{
+			int& Depth;
+			~FDepthGuard() { --Depth; }
+		} Guard{ExpressionTypeArgumentParseDepth};
+		std::string TypeName = ParseTypeName();
+		if (bHasError || TypeName.empty())
+		{
+			return {};
+		}
+		if (MatchSymbol("&"))
+		{
+			const bool bTrailingConst = Runtime::HasTrailingConstQualifier(TypeName);
+			if (bTrailingConst)
+			{
+				TypeName.erase(TypeName.size() - 6);
+			}
+			if (Runtime::StripAllConstQualifiers(TypeName) == "void")
+			{
+				ReportErrorAt(Previous(), "void reference type is invalid");
+				return {};
+			}
+			TypeName = (bTrailingConst ? "const ref " : "ref ") + TypeName;
+		}
+		if (!bHasError && MatchSymbol("..."))
+		{
+			TypeName += "...";
+		}
+		return TypeName;
+	}
+
 	std::unique_ptr<FStmt> VeroScriptParser::ParseStatement()
 	{
 		const auto Begin = Current;
@@ -4095,6 +4330,13 @@ namespace VeroScript
 				for (const auto& Variable : static_cast<const FVarDeclGroupStmt&>(*Result).Declarations)
 				{
 					AddRuntimeBinding(Variable->Name);
+				}
+			}
+			else if (Result->Kind == EStmtKind::StructuredBinding)
+			{
+				for (const auto& Binding : static_cast<const FStructuredBindingStmt&>(*Result).Names)
+				{
+					AddRuntimeBinding(Binding.Name);
 				}
 			}
 		}
@@ -4366,9 +4608,55 @@ namespace VeroScript
 				ReportErrorAt(Peek(), "expected '(' after 'if'");
 				return nullptr;
 			}
+			const std::size_t OpenParenIdx = Current - 1;
+			std::size_t SemiIdx = 0;
+			std::size_t CloseParenIdx = 0;
+			const bool bHasInit = HasTopLevelSemicolonInConditionParens(OpenParenIdx, SemiIdx, CloseParenIdx);
+
+			std::unique_ptr<FStmt> InitStmt;
+			FSourceLocation InitSemiLoc;
+			if (bHasInit)
+			{
+				PushAliasScope();
+				PushRuntimeScope();
+				InitStmt = ParseConditionInitStatement(bConstexpr);
+				if (!InitStmt || bHasError)
+				{
+					PopRuntimeScope();
+					PopAliasScope();
+					return nullptr;
+				}
+				InitSemiLoc = Previous().Location;
+				if (CheckSymbol(")"))
+				{
+					PopRuntimeScope();
+					PopAliasScope();
+					ReportErrorAt(Peek(), "expected condition expression after ';' in 'if' statement");
+					return nullptr;
+				}
+			}
+			struct FIfInitScopeGuard
+			{
+				VeroScriptParser& Parser;
+				bool bActive = false;
+				~FIfInitScopeGuard()
+				{
+					if (bActive)
+					{
+						Parser.PopRuntimeScope();
+						Parser.PopAliasScope();
+					}
+				}
+			} InitScopeGuard{*this, bHasInit};
+
 			std::unique_ptr<FExpr> Condition = ParseExpression();
 			if (!Condition)
 			{
+				return nullptr;
+			}
+			if (CheckSymbol(";"))
+			{
+				ReportErrorAt(Peek(), "multiple ';' separators are not allowed in 'if' condition");
 				return nullptr;
 			}
 			if (!MatchSymbol(")"))
@@ -4399,6 +4687,8 @@ namespace VeroScript
 			    std::move(ThenBranch),
 			    std::move(ElseBranch));
 			Statement->bConstexpr = bConstexpr;
+			Statement->Init = std::move(InitStmt);
+			Statement->InitSemicolonLocation = InitSemiLoc;
 			Statement->Location = Location;
 			return Statement;
 		}
@@ -4607,10 +4897,15 @@ namespace VeroScript
 				    bValueRef);
 			}
 
-			// for (auto& [k, v] : m) / for (auto [k, v] : m) / for (ref auto [k, v] : m)
+			// for (auto& [a, b, ...] : coll) / for (const auto& [a, b] : coll) /
+			// for (auto const& [a, b] : coll) / for (ref auto [k, v] : m)
 			{
 				std::size_t Probe = Current;
 				if (Probe < Tokens.size() && Tokens[Probe].Kind == ETokenKind::Keyword && Tokens[Probe].Lexeme == "const")
+				{
+					++Probe;
+				}
+				if (Probe < Tokens.size() && Tokens[Probe].Kind == ETokenKind::Keyword && Tokens[Probe].Lexeme == "ref")
 				{
 					++Probe;
 				}
@@ -4618,7 +4913,11 @@ namespace VeroScript
 				if (bProbeAuto)
 				{
 					++Probe;
-					// C++-style trailing &: auto& [k, v]
+					if (Probe < Tokens.size() && Tokens[Probe].Kind == ETokenKind::Keyword && Tokens[Probe].Lexeme == "const")
+					{
+						++Probe;
+					}
+					// C++-style trailing &: auto& [a, b]
 					if (Probe < Tokens.size() && Tokens[Probe].Kind == ETokenKind::Symbol && Tokens[Probe].Lexeme == "&")
 					{
 						++Probe;
@@ -4626,40 +4925,57 @@ namespace VeroScript
 					const bool bProbeBracket = Probe < Tokens.size() && Tokens[Probe].Kind == ETokenKind::Symbol && Tokens[Probe].Lexeme == "[";
 					if (bProbeBracket)
 					{
-						const bool bValueConst = MatchOptionalConst();
+						const std::size_t PlaceholderBegin = Current;
+						const bool bLeadingConst = MatchOptionalConst();
 						bool bValueRef = MatchOptionalRef();
+						const FSourceLocation AutoLoc = Peek().Location;
 						Advance(); // auto
+						const bool bTrailingConst = MatchOptionalConst();
 						if (!MatchOptionalTrailingRefAmpersand(bValueRef))
 						{
 							return nullptr;
 						}
+						const std::size_t PlaceholderEnd = Current;
 						if (!MatchSymbol("["))
 						{
 							ReportErrorAt(Peek(), "expected '[' in structured binding");
 							return nullptr;
 						}
-						if (!MatchName())
+						if (CheckSymbol("]"))
 						{
-							ReportErrorAt(Peek(), "expected structured binding key name");
+							ReportErrorAt(Peek(), "structured binding requires at least one binding name");
 							return nullptr;
 						}
-						std::string KeyName(Previous().Lexeme);
-						if (!MatchSymbol(","))
+						std::vector<FStructuredBindingName> Bindings;
+						std::unordered_set<std::string> SeenBindingNames;
+						do
 						{
-							ReportErrorAt(Peek(), "expected ',' in structured binding");
-							return nullptr;
+							if (CheckSymbol("["))
+							{
+								ReportErrorAt(Peek(), "nested structured bindings are not supported");
+								return nullptr;
+							}
+							const std::size_t NameBegin = Current;
+							if (!MatchName())
+							{
+								ReportErrorAt(Peek(), "expected identifier in structured binding");
+								return nullptr;
+							}
+							FStructuredBindingName Entry;
+							Entry.Name.assign(Previous().Lexeme);
+							Entry.Location = Previous().Location;
+							if (!SourceText.empty() && Current > NameBegin)
+							{
+								Entry.SourceRange = CaptureSourceRange(NameBegin, Current);
+							}
+							if (!SeenBindingNames.insert(Entry.Name).second)
+							{
+								ReportErrorAt(Entry.Location, "duplicate structured binding name: " + Entry.Name);
+								return nullptr;
+							}
+							Bindings.push_back(std::move(Entry));
 						}
-						if (!MatchName())
-						{
-							ReportErrorAt(Peek(), "expected structured binding value name");
-							return nullptr;
-						}
-						std::string ValueName(Previous().Lexeme);
-						if (MatchSymbol(","))
-						{
-							ReportErrorAt(Previous(), "map structured binding expects exactly two names");
-							return nullptr;
-						}
+						while (MatchSymbol(","));
 						if (!MatchSymbol("]"))
 						{
 							ReportErrorAt(Peek(), "expected ']' after structured binding names");
@@ -4670,14 +4986,49 @@ namespace VeroScript
 							ReportErrorAt(Peek(), "expected ':' after structured binding");
 							return nullptr;
 						}
-						return FinishDestructureForEach(
-						    "auto",
-						    std::move(KeyName),
-						    bValueConst,
-						    "auto",
-						    std::move(ValueName),
-						    bValueConst,
+						std::unique_ptr<FExpr> Collection = ParseExpression();
+						if (!Collection)
+						{
+							return nullptr;
+						}
+						if (!MatchSymbol(")"))
+						{
+							ReportErrorAt(Peek(), "expected ')' after range-for collection");
+							return nullptr;
+						}
+						for (const FStructuredBindingName& Entry : Bindings)
+						{
+							AddRuntimeBinding(Entry.Name);
+						}
+						std::unique_ptr<FBlockStmt> Body = ParseBlockOrStatement();
+						if (!Body)
+						{
+							return nullptr;
+						}
+						const bool bEffectiveConst = bLeadingConst || bTrailingConst;
+						std::string PlaceholderType = "auto";
+						if (bLeadingConst && bTrailingConst) PlaceholderType = "const auto const";
+						else if (bLeadingConst) PlaceholderType = "const auto";
+						else if (bTrailingConst) PlaceholderType = "auto const";
+						auto Statement = std::make_unique<FForEachStmt>(
+						    std::move(PlaceholderType),
+						    Bindings.back().Name,
+						    std::move(Collection),
+						    std::move(Body),
+						    bEffectiveConst,
 						    bValueRef);
+						Statement->ElementPlaceholder.Kind = EPlaceholderKind::Auto;
+						Statement->ElementPlaceholder.bLeadingConst = bLeadingConst;
+						Statement->ElementPlaceholder.bTrailingConst = bTrailingConst;
+						Statement->ElementPlaceholder.bIsRef = bValueRef;
+						Statement->ElementPlaceholder.Location = AutoLoc;
+						if (!SourceText.empty() && PlaceholderEnd > PlaceholderBegin)
+						{
+							Statement->ElementPlaceholder.SourceRange = CaptureSourceRange(PlaceholderBegin, PlaceholderEnd);
+						}
+						Statement->StructuredBindings = std::move(Bindings);
+						Statement->Location = Location;
+						return Statement;
 					}
 				}
 			}
@@ -4799,11 +5150,12 @@ namespace VeroScript
 						}
 
 						// C-style for with typed init.
+						EInitializerKind FirstInitKind = EInitializerKind::None;
 						std::unique_ptr<FExpr> Initializer =
 						    (bConstexpr && !(CheckSymbol("=") || CheckSymbol("(") || CheckSymbol("{"))
 						            ? (ReportErrorAt(Peek(), "constexpr variable requires an initializer"), std::unique_ptr<FExpr>{})
 						            : ParseTypedVarInitializer(std::string(Runtime::StripLeadingConstQualifier(TypeName)), Runtime::IsNativeArrayTypeName(TypeName),
-						                  bIsRef ? EVariableInitializerContext::LocalReference : EVariableInitializerContext::LocalValue));
+						                  bIsRef ? EVariableInitializerContext::LocalReference : EVariableInitializerContext::LocalValue, &FirstInitKind));
 						AddRuntimeBinding(Name);
 						if (bHasError)
 						{
@@ -4815,6 +5167,7 @@ namespace VeroScript
 						FirstDeclaration->bIsLocalStatic = bLocalStatic;
 						FirstDeclaration->bConstexpr = bConstexpr;
 						FirstDeclaration->bIsRef = bIsRef;
+						FirstDeclaration->InitializerKind = FirstInitKind;
 						FirstDeclaration->Location = Location;
 						std::unique_ptr<FStmt> Init;
 						if (!CheckSymbol(","))
@@ -4829,11 +5182,16 @@ namespace VeroScript
 						else
 						{
 							Advance(); // comma after the first declaration
-							if (TypeName == "auto")
+							const std::string BareGroupType = std::string(Runtime::StripLeadingConstQualifier(TypeName));
+							const bool bAutoGroup = (BareGroupType == "auto");
+							if (BareGroupType == "decltype(auto)")
 							{
-								ReportErrorAt(
-								    Previous(),
-								    "auto declarations cannot declare multiple variables");
+								ReportErrorAt(Previous(), "'decltype(auto)' cannot declare multiple variables");
+								return nullptr;
+							}
+							if (bAutoGroup && bIsRef)
+							{
+								ReportErrorAt(Previous(), "auto declaration group cannot declare reference variables");
 								return nullptr;
 							}
 							if (bFirstDeclaratorHasArraySuffix)
@@ -4847,6 +5205,11 @@ namespace VeroScript
 							Declarations.push_back(std::move(FirstDeclaration));
 							for (;;)
 							{
+								if (CheckSymbol("[") || CheckSymbol("&"))
+								{
+									ReportErrorAt(Peek(), "invalid declarator in multi-variable declaration");
+									return nullptr;
+								}
 								if (!MatchName())
 								{
 									ReportErrorAt(Peek(), "expected variable name after ','");
@@ -4861,14 +5224,20 @@ namespace VeroScript
 									    "multi-variable declarations require a shared array type prefix");
 									return nullptr;
 								}
+								EInitializerKind NextInitKind = EInitializerKind::None;
 								std::unique_ptr<FExpr> NextInitializer =
 								    (bConstexpr && !(CheckSymbol("=") || CheckSymbol("(") || CheckSymbol("{"))
 								            ? (ReportErrorAt(Peek(), "constexpr variable requires an initializer"), std::unique_ptr<FExpr>{})
 								            : ParseTypedVarInitializer(std::string(Runtime::StripLeadingConstQualifier(TypeName)), Runtime::IsNativeArrayTypeName(TypeName),
-								                  bIsRef ? EVariableInitializerContext::LocalReference : EVariableInitializerContext::LocalValue));
+								                  bIsRef ? EVariableInitializerContext::LocalReference : EVariableInitializerContext::LocalValue, &NextInitKind));
 								AddRuntimeBinding(DeclarationName);
 								if (bHasError)
 								{
+									return nullptr;
+								}
+								if (bAutoGroup && !NextInitializer)
+								{
+									ReportErrorId(DeclarationLocation, "diag.auto_variable_requires_an_initializer");
 									return nullptr;
 								}
 								auto Declaration = std::make_unique<FVarDeclStmt>(
@@ -4877,6 +5246,7 @@ namespace VeroScript
 								Declaration->bIsLocalStatic = bLocalStatic;
 								Declaration->bConstexpr = bConstexpr;
 								Declaration->bIsRef = bIsRef;
+								Declaration->InitializerKind = NextInitKind;
 								Declaration->Location = DeclarationLocation;
 								Declarations.push_back(std::move(Declaration));
 								if (!MatchSymbol(","))
@@ -4890,6 +5260,7 @@ namespace VeroScript
 								return nullptr;
 							}
 							auto Group = std::make_unique<FVarDeclGroupStmt>(std::move(Declarations));
+							Group->bIsAutoGroup = bAutoGroup;
 							Group->Location = Location;
 							Init = std::move(Group);
 						}
@@ -5121,6 +5492,11 @@ namespace VeroScript
 			return Statement;
 		}
 
+		if (LooksLikeStructuredBindingDecl())
+		{
+			return ParseStructuredBindingStmt(Location);
+		}
+
 		const bool bStartsYield = Check(ETokenKind::Identifier) && Peek().Lexeme == "yield" &&
 		    Current + 1 < Tokens.size() && CoroutineSyntax::StartsOperand(Tokens[Current + 1]);
 		// The declaration outline accepts unbound type names speculatively.
@@ -5154,10 +5530,33 @@ namespace VeroScript
 					const bool bLeadingSpecConst = MatchConstexprSpecifiers(bConstexpr);
 					const bool bLeadingRef = MatchOptionalRef();
 					bool bIsRef = bLeadingRef;
-					std::string TypeName = ParseTypeName();
+					FPlaceholderSpec VarPlaceholder;
+					std::string TypeName;
+					if (LooksLikeDecltypeTypeAt(Current) &&
+					    Current + 3 < Tokens.size() &&
+					    Tokens[Current + 2].Kind == ETokenKind::Keyword && Tokens[Current + 2].Lexeme == "auto" &&
+					    Tokens[Current + 3].Lexeme == ")")
+					{
+						if (bLeadingSpecConst || bLeadingRef)
+						{
+							ReportErrorAt(Location, "'decltype(auto)' cannot be combined with 'const' or '&'");
+							return nullptr;
+						}
+						TypeName = ParseDecltypeTypeName(true, &VarPlaceholder);
+					}
+					else
+					{
+						TypeName = ParseTypeName();
+					}
 					bool bIsConst = false;
 					if (!bHasError)
 					{
+						const bool bTrailingConstTok = Check(ETokenKind::Keyword) && Peek().Lexeme == "const";
+						if (VarPlaceholder.Kind == EPlaceholderKind::DecltypeAuto && (bTrailingConstTok || CheckSymbol("&")))
+						{
+							ReportErrorAt(Peek(), "'decltype(auto)' cannot be combined with 'const' or '&'");
+							return nullptr;
+						}
 						FinalizeParsedDeclQualifiers(TypeName, bIsConst, bLeadingSpecConst, bLeadingRef, bConstexpr);
 					}
 					if (bHasError)
@@ -5199,11 +5598,12 @@ namespace VeroScript
 							return nullptr;
 						}
 						const bool bFirstDeclaratorHasArraySuffix = TypeName != DeclaredTypeName;
+						EInitializerKind FirstInitKind = EInitializerKind::None;
 						std::unique_ptr<FExpr> Initializer =
 						    (bConstexpr && !(CheckSymbol("=") || CheckSymbol("(") || CheckSymbol("{"))
 						            ? (ReportErrorAt(Peek(), "constexpr variable requires an initializer"), std::unique_ptr<FExpr>{})
 						            : ParseTypedVarInitializer(std::string(Runtime::StripLeadingConstQualifier(TypeName)), Runtime::IsNativeArrayTypeName(TypeName),
-						                  bIsRef ? EVariableInitializerContext::LocalReference : EVariableInitializerContext::LocalValue));
+						                  bIsRef ? EVariableInitializerContext::LocalReference : EVariableInitializerContext::LocalValue, &FirstInitKind));
 						AddRuntimeBinding(Name);
 						if (bHasError)
 						{
@@ -5216,6 +5616,8 @@ namespace VeroScript
 						FirstDeclaration->bIsConst = bIsConst;
 						FirstDeclaration->bConstexpr = bConstexpr;
 						FirstDeclaration->bIsRef = bIsRef;
+						FirstDeclaration->InitializerKind = FirstInitKind;
+						FirstDeclaration->TypePlaceholder = VarPlaceholder;
 						FirstDeclaration->Location = Location;
 						if (!CheckSymbol(","))
 						{
@@ -5227,11 +5629,16 @@ namespace VeroScript
 							return FirstDeclaration;
 						}
 						Advance(); // comma after the first declaration
-						if (TypeName == "auto")
+						const std::string BareGroupType = std::string(Runtime::StripLeadingConstQualifier(TypeName));
+						const bool bAutoGroup = (BareGroupType == "auto");
+						if (BareGroupType == "decltype(auto)")
 						{
-							ReportErrorAt(
-							    Previous(),
-							    "auto declarations cannot declare multiple variables");
+							ReportErrorAt(Previous(), "'decltype(auto)' cannot declare multiple variables");
+							return nullptr;
+						}
+						if (bAutoGroup && bIsRef)
+						{
+							ReportErrorAt(Previous(), "auto declaration group cannot declare reference variables");
 							return nullptr;
 						}
 						if (bFirstDeclaratorHasArraySuffix)
@@ -5246,6 +5653,11 @@ namespace VeroScript
 						Declarations.push_back(std::move(FirstDeclaration));
 						for (;;)
 						{
+							if (CheckSymbol("[") || CheckSymbol("&"))
+							{
+								ReportErrorAt(Peek(), "invalid declarator in multi-variable declaration");
+								return nullptr;
+							}
 							if (!MatchName())
 							{
 								ReportErrorAt(Peek(), "expected variable name after ','");
@@ -5260,14 +5672,20 @@ namespace VeroScript
 								    "multi-variable declarations require a shared array type prefix");
 								return nullptr;
 							}
+							EInitializerKind NextInitKind = EInitializerKind::None;
 							std::unique_ptr<FExpr> NextInitializer =
 							    (bConstexpr && !(CheckSymbol("=") || CheckSymbol("(") || CheckSymbol("{"))
 							            ? (ReportErrorAt(Peek(), "constexpr variable requires an initializer"), std::unique_ptr<FExpr>{})
-							            : ParseTypedVarInitializer(TypeName, Runtime::IsNativeArrayTypeName(TypeName),
-							                  bIsRef ? EVariableInitializerContext::LocalReference : EVariableInitializerContext::LocalValue));
+							            : ParseTypedVarInitializer(std::string(Runtime::StripLeadingConstQualifier(TypeName)), Runtime::IsNativeArrayTypeName(TypeName),
+							                  bIsRef ? EVariableInitializerContext::LocalReference : EVariableInitializerContext::LocalValue, &NextInitKind));
 							AddRuntimeBinding(DeclarationName);
 							if (bHasError)
 							{
+								return nullptr;
+							}
+							if (bAutoGroup && !NextInitializer)
+							{
+								ReportErrorId(DeclarationLocation, "diag.auto_variable_requires_an_initializer");
 								return nullptr;
 							}
 							auto Declaration = std::make_unique<FVarDeclStmt>(
@@ -5277,6 +5695,7 @@ namespace VeroScript
 							Declaration->bIsConst = bIsConst;
 							Declaration->bConstexpr = bConstexpr;
 							Declaration->bIsRef = bIsRef;
+							Declaration->InitializerKind = NextInitKind;
 							Declaration->Location = DeclarationLocation;
 							Declarations.push_back(std::move(Declaration));
 							if (!MatchSymbol(","))
@@ -5290,6 +5709,7 @@ namespace VeroScript
 							return nullptr;
 						}
 						auto Statement = std::make_unique<FVarDeclGroupStmt>(std::move(Declarations));
+						Statement->bIsAutoGroup = bAutoGroup;
 						Statement->Location = Location;
 						return Statement;
 					}
@@ -5598,9 +6018,55 @@ namespace VeroScript
 			ReportErrorAt(Peek(), "expected '(' after 'switch'");
 			return nullptr;
 		}
+		const std::size_t OpenParenIdx = Current - 1;
+		std::size_t SemiIdx = 0;
+		std::size_t CloseParenIdx = 0;
+		const bool bHasInit = HasTopLevelSemicolonInConditionParens(OpenParenIdx, SemiIdx, CloseParenIdx);
+
+		std::unique_ptr<FStmt> InitStmt;
+		FSourceLocation InitSemiLoc;
+		if (bHasInit)
+		{
+			PushAliasScope();
+			PushRuntimeScope();
+			InitStmt = ParseConditionInitStatement(false);
+			if (!InitStmt || bHasError)
+			{
+				PopRuntimeScope();
+				PopAliasScope();
+				return nullptr;
+			}
+			InitSemiLoc = Previous().Location;
+			if (CheckSymbol(")"))
+			{
+				PopRuntimeScope();
+				PopAliasScope();
+				ReportErrorAt(Peek(), "expected switch discriminant expression after ';'");
+				return nullptr;
+			}
+		}
+		struct FSwitchInitScopeGuard
+		{
+			VeroScriptParser& Parser;
+			bool bActive = false;
+			~FSwitchInitScopeGuard()
+			{
+				if (bActive)
+				{
+					Parser.PopRuntimeScope();
+					Parser.PopAliasScope();
+				}
+			}
+		} InitScopeGuard{*this, bHasInit};
+
 		std::unique_ptr<FExpr> Discriminant = ParseExpression();
 		if (!Discriminant)
 		{
+			return nullptr;
+		}
+		if (CheckSymbol(";"))
+		{
+			ReportErrorAt(Peek(), "multiple ';' separators are not allowed in 'switch' header");
 			return nullptr;
 		}
 		if (!MatchSymbol(")"))
@@ -5704,6 +6170,8 @@ namespace VeroScript
 		}
 
 		auto Statement = std::make_unique<FSwitchStmt>(std::move(Discriminant), std::move(Cases));
+		Statement->Init = std::move(InitStmt);
+		Statement->InitSemicolonLocation = InitSemiLoc;
 		Statement->ScopeId = Scope;
 		Statement->Location = Location;
 		return Statement;
@@ -5758,7 +6226,7 @@ namespace VeroScript
 						First = false;
 						TypeName += Argument;
 					}
-					while (MatchSymbol(","));
+					while (PendingGenericCloseCount == 0 && MatchSymbol(","));
 				}
 				if (!MatchCloseGeneric())
 				{
@@ -5975,6 +6443,231 @@ namespace VeroScript
 		}
 		ReportErrorAt(Location, "expression chain is too long");
 		return false;
+	}
+
+	bool VeroScriptParser::LooksLikeStructuredBindingDecl() const
+	{
+		std::size_t Index = Current;
+		if (Index < Tokens.size() && Tokens[Index].Kind == ETokenKind::Keyword && Tokens[Index].Lexeme == "const")
+		{
+			++Index;
+		}
+		if (Index >= Tokens.size() || Tokens[Index].Kind != ETokenKind::Keyword || Tokens[Index].Lexeme != "auto")
+		{
+			return false;
+		}
+		++Index;
+		if (Index < Tokens.size() && Tokens[Index].Kind == ETokenKind::Keyword && Tokens[Index].Lexeme == "const")
+		{
+			++Index;
+		}
+		if (Index < Tokens.size() && Tokens[Index].Kind == ETokenKind::Symbol && Tokens[Index].Lexeme == "&")
+		{
+			++Index;
+		}
+		return Index < Tokens.size() && Tokens[Index].Kind == ETokenKind::Symbol && Tokens[Index].Lexeme == "[";
+	}
+
+	std::unique_ptr<FStmt> VeroScriptParser::ParseStructuredBindingStmt(const FSourceLocation& Location)
+	{
+		const std::size_t Begin = Current;
+		const bool bLeadingConst = MatchOptionalConst();
+		if (!Check(ETokenKind::Keyword) || Peek().Lexeme != "auto")
+		{
+			ReportErrorAt(Peek(), "structured binding requires 'auto'");
+			return nullptr;
+		}
+		const FSourceLocation AutoLoc = Peek().Location;
+		Advance(); // auto
+		const bool bTrailingConst = MatchOptionalConst();
+		const bool bIsRef = MatchSymbol("&");
+		const std::size_t PlaceholderEnd = Current;
+
+		if (!MatchSymbol("["))
+		{
+			ReportErrorAt(Peek(), "expected '[' in structured binding declaration");
+			return nullptr;
+		}
+		if (CheckSymbol("]"))
+		{
+			ReportErrorAt(Peek(), "structured binding requires at least one binding name");
+			return nullptr;
+		}
+
+		auto Stmt = std::make_unique<FStructuredBindingStmt>();
+		Stmt->Location = Location;
+		Stmt->bIsConst = bLeadingConst || bTrailingConst;
+		Stmt->bIsRef = bIsRef;
+		Stmt->Placeholder.Kind = EPlaceholderKind::Auto;
+		Stmt->Placeholder.bLeadingConst = bLeadingConst;
+		Stmt->Placeholder.bTrailingConst = bTrailingConst;
+		Stmt->Placeholder.bIsRef = bIsRef;
+		Stmt->Placeholder.Location = AutoLoc;
+		if (!SourceText.empty() && PlaceholderEnd > Begin)
+		{
+			Stmt->Placeholder.SourceRange = CaptureSourceRange(Begin, PlaceholderEnd);
+		}
+
+		std::unordered_set<std::string> SeenNames;
+		do
+		{
+			if (CheckSymbol("["))
+			{
+				ReportErrorAt(Peek(), "nested structured bindings are not supported");
+				return nullptr;
+			}
+			const std::size_t NameBegin = Current;
+			if (!MatchName())
+			{
+				ReportErrorAt(Peek(), "expected identifier in structured binding");
+				return nullptr;
+			}
+			FStructuredBindingName Entry;
+			Entry.Name.assign(Previous().Lexeme);
+			Entry.Location = Previous().Location;
+			if (!SourceText.empty() && Current > NameBegin)
+			{
+				Entry.SourceRange = CaptureSourceRange(NameBegin, Current);
+			}
+			if (!SeenNames.insert(Entry.Name).second)
+			{
+				ReportErrorAt(Entry.Location, "duplicate structured binding name: " + Entry.Name);
+				return nullptr;
+			}
+			Stmt->Names.push_back(std::move(Entry));
+		}
+		while (MatchSymbol(","));
+
+		if (!MatchSymbol("]"))
+		{
+			ReportErrorAt(Peek(), "expected ']' after structured binding names");
+			return nullptr;
+		}
+		if (!MatchSymbol("="))
+		{
+			ReportErrorAt(Peek(), "structured binding requires '= initializer'");
+			return nullptr;
+		}
+		Stmt->InitializerKind = EInitializerKind::Equal;
+		const std::size_t InitStart = Current;
+		Stmt->Initializer = ParseExpression();
+		if (!Stmt->Initializer)
+		{
+			return nullptr;
+		}
+		for (std::size_t I = InitStart; I < Current; ++I)
+		{
+			if (!Stmt->InitializerSource.empty())
+			{
+				Stmt->InitializerSource.push_back(' ');
+			}
+			Stmt->InitializerSource.append(Tokens[I].Lexeme);
+		}
+		if (CheckSymbol(","))
+		{
+			ReportErrorAt(Peek(), "structured binding cannot be combined with additional declarators");
+			return nullptr;
+		}
+		if (!MatchSymbol(";"))
+		{
+			ReportErrorAt(Peek(), "expected ';' after structured binding declaration");
+			return nullptr;
+		}
+		if (!SourceText.empty() && Current > Begin)
+		{
+			Stmt->SourceRange = CaptureSourceRange(Begin, Current);
+		}
+		return Stmt;
+	}
+
+	bool VeroScriptParser::HasTopLevelSemicolonInConditionParens(
+	    const std::size_t OpenParenIndex,
+	    std::size_t& OutSemicolonIndex,
+	    std::size_t& OutCloseParenIndex) const
+	{
+		OutSemicolonIndex = 0;
+		OutCloseParenIndex = 0;
+		if (OpenParenIndex >= Tokens.size() || Tokens[OpenParenIndex].Lexeme != "(")
+		{
+			return false;
+		}
+		int ParenDepth = 1;
+		int BracketDepth = 0;
+		int BraceDepth = 0;
+		bool bFoundSemi = false;
+		for (std::size_t Index = OpenParenIndex + 1; Index < Tokens.size(); ++Index)
+		{
+			const auto Lex = Tokens[Index].Lexeme;
+			if (Lex == "(") ++ParenDepth;
+			else if (Lex == ")")
+			{
+				if (--ParenDepth == 0)
+				{
+					OutCloseParenIndex = Index;
+					return bFoundSemi;
+				}
+			}
+			else if (Lex == "[") ++BracketDepth;
+			else if (Lex == "]" && BracketDepth > 0) --BracketDepth;
+			else if (Lex == "{") ++BraceDepth;
+			else if (Lex == "}" && BraceDepth > 0) --BraceDepth;
+			else if (ParenDepth == 1 && BracketDepth == 0 && BraceDepth == 0 && Lex == ";")
+			{
+				if (!bFoundSemi)
+				{
+					OutSemicolonIndex = Index;
+					bFoundSemi = true;
+				}
+			}
+			else if (Tokens[Index].Kind == ETokenKind::EndOfFile)
+			{
+				return false;
+			}
+		}
+		return false;
+	}
+
+	std::unique_ptr<FStmt> VeroScriptParser::ParseConditionInitStatement(const bool bConstexprIf)
+	{
+		if (CheckSymbol(";"))
+		{
+			ReportErrorAt(Peek(), "empty init-statement is not allowed in condition");
+			return nullptr;
+		}
+		if (Check(ETokenKind::Keyword) &&
+		    (Peek().Lexeme == "return" || Peek().Lexeme == "break" || Peek().Lexeme == "continue" ||
+		     Peek().Lexeme == "goto" || Peek().Lexeme == "throw" || Peek().Lexeme == "fallthrough" ||
+		     Peek().Lexeme == "if" || Peek().Lexeme == "while" || Peek().Lexeme == "for" ||
+		     Peek().Lexeme == "do" || Peek().Lexeme == "switch" || Peek().Lexeme == "try"))
+		{
+			ReportErrorAt(Peek(), "control-flow or jump statement is not allowed as condition init-statement");
+			return nullptr;
+		}
+		std::unique_ptr<FStmt> Init = ParseStatement();
+		if (!Init || bHasError)
+		{
+			return nullptr;
+		}
+		if (bConstexprIf)
+		{
+			if (Init->Kind != EStmtKind::VarDecl || !static_cast<const FVarDeclStmt&>(*Init).bConstexpr)
+			{
+				ReportErrorAt(Init->Location, "'if constexpr' init-statement must be a single 'constexpr' variable declaration");
+				return nullptr;
+			}
+		}
+		else
+		{
+			if (Init->Kind != EStmtKind::VarDecl &&
+			    Init->Kind != EStmtKind::VarDeclGroup &&
+			    Init->Kind != EStmtKind::StructuredBinding &&
+			    Init->Kind != EStmtKind::Expr)
+			{
+				ReportErrorAt(Init->Location, "condition init-statement must be a variable declaration or expression statement");
+				return nullptr;
+			}
+		}
+		return Init;
 	}
 
 }

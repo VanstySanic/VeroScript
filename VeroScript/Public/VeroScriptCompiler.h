@@ -45,9 +45,48 @@ namespace VeroScript
 	class VeroScriptCompiler
 	{
 		friend struct FProgramPreparationAccess;
+		friend struct FUp03LayoutIndexTestAccess;
+		friend struct FUp01EmissionProofTestAccess;
 		using FDeclarationIndex = std::unordered_map<std::string, std::vector<std::size_t>>;
 
 	public:
+		struct FLayoutAndMethodIndexStats
+		{
+			std::size_t LayoutFullRebuilds = 0;
+			std::size_t LayoutIncrementalSyncs = 0;
+			std::size_t LayoutIncrementalFunctionSlotsScanned = 0;
+			std::size_t LayoutIncrementalTypeSlotsScanned = 0;
+			std::size_t LayoutIncrementalInterfaceSlotsScanned = 0;
+			std::size_t LayoutDirtyTypesRecomputed = 0;
+			std::size_t LayoutDerivedTypesPropagated = 0;
+			std::size_t LayoutCacheHits = 0;
+			std::size_t LayoutUncachedComputations = 0;
+			std::size_t LayoutGenerationInvalidations = 0;
+			std::size_t LayoutShrinkRebuilds = 0;
+
+			std::size_t MethodMetadataStubRecords = 0;
+			std::size_t MethodMetadataLinkageHits = 0;
+			std::size_t MethodMetadataLinkageMisses = 0;
+			std::size_t MethodParamCanonHits = 0;
+			std::size_t MethodParamCanonMisses = 0;
+			std::size_t MethodMetadataNonEmptyBindingBypasses = 0;
+		};
+
+		struct FEmissionProofStats
+		{
+			std::size_t SymbolProofIndexBuilds = 0;
+			std::size_t ProgramSurfaceDigestComputations = 0;
+			std::size_t SurfaceProofInvalidations = 0;
+			std::size_t BatchHintPrefetched = 0;
+			std::size_t PrecomputedFreeFunctions = 0;
+			std::size_t PrecomputedMethods = 0;
+			std::size_t PrecomputedProofHits = 0;
+			std::size_t PrecomputedProofStaleRecalculations = 0;
+			std::size_t SurfaceProofHits = 0;
+			std::size_t SurfaceProofFallbacks = 0;
+			std::size_t PerFunctionProofHits = 0;
+		};
+
 		std::unique_ptr<FBytecodeModule> CompilePrepared(const class FPreparedProgram&,
 		    const std::vector<FNativeFunction>* = nullptr, const IHostBindingCatalog* = nullptr);
 		bool InspectPrepared(const FPreparedProgram&, const std::vector<FNativeFunction>* = nullptr,
@@ -89,6 +128,48 @@ namespace VeroScript
 		{
 			return SkippedLazyFunctionBodies;
 		}
+		void SetEnableIncrementalLayoutIndex(const bool bEnabled)
+		{
+			bEnableIncrementalLayoutIndex = bEnabled;
+		}
+		bool IsIncrementalLayoutIndexEnabled() const
+		{
+			return bEnableIncrementalLayoutIndex;
+		}
+		void SetEnableMethodMetadataCache(const bool bEnabled)
+		{
+			bEnableMethodMetadataCache = bEnabled;
+		}
+		bool IsMethodMetadataCacheEnabled() const
+		{
+			return bEnableMethodMetadataCache;
+		}
+		FLayoutAndMethodIndexStats GetLayoutAndMethodIndexStats() const;
+		void SetEnableSurfaceProofFastPath(const bool bEnabled)
+		{
+			bEnableSurfaceProofFastPath = bEnabled;
+		}
+		bool IsSurfaceProofFastPathEnabled() const
+		{
+			return bEnableSurfaceProofFastPath;
+		}
+		void SetEnableParallelMethodProofPrecompute(const bool bEnabled)
+		{
+			bEnableParallelMethodProofPrecompute = bEnabled;
+		}
+		bool IsParallelMethodProofPrecomputeEnabled() const
+		{
+			return bEnableParallelMethodProofPrecompute;
+		}
+		void SetEnableLayeredEmissionProof(const bool bEnabled)
+		{
+			bEnableSurfaceProofFastPath = bEnabled;
+			bEnableParallelMethodProofPrecompute = bEnabled;
+		}
+		FEmissionProofStats GetEmissionProofStats() const
+		{
+			return EmissionProofStats;
+		}
 		// Canonical declaration types, including aliases and using directives.
 		// Standalone emitters must reject runtime-only types even in unused signatures.
 		void SetCollectRuntimeMemoryTypes(bool bEnabled)
@@ -114,10 +195,96 @@ namespace VeroScript
 		std::size_t MaxParallelCompileThreads = 0;
 		std::size_t ParallelCompiledFunctions = 0;
 		std::size_t SkippedLazyFunctionBodies = 0;
-		std::unordered_map<const FBlockStmt*, std::pair<std::uint64_t, std::uint64_t>> PrecomputedFunctionProofs;
+		struct FProgramEmissionGeneration
+		{
+			std::uint64_t LayoutGeneration = 0;
+			std::size_t TypeCount = 0;
+			std::size_t InterfaceCount = 0;
+			std::size_t EnumCount = 0;
+			std::size_t NonClosureFunctionCount = 0;
+			std::size_t VirtualFunctionCount = 0;
+			std::size_t NonLocalStaticGlobalCount = 0;
+
+			bool operator==(const FProgramEmissionGeneration& Other) const noexcept
+			{
+				return LayoutGeneration == Other.LayoutGeneration &&
+				    TypeCount == Other.TypeCount &&
+				    InterfaceCount == Other.InterfaceCount &&
+				    EnumCount == Other.EnumCount &&
+				    NonClosureFunctionCount == Other.NonClosureFunctionCount &&
+				    VirtualFunctionCount == Other.VirtualFunctionCount &&
+				    NonLocalStaticGlobalCount == Other.NonLocalStaticGlobalCount;
+			}
+			bool operator!=(const FProgramEmissionGeneration& Other) const noexcept
+			{
+				return !(*this == Other);
+			}
+		};
+		struct FPrecomputedFunctionProof
+		{
+			FProgramEmissionGeneration Generation;
+			std::uint64_t BodySemanticHash = 0;
+			std::uint64_t ParameterScopeDigest = 0;
+			std::uint64_t SymbolProofDigest = 0;
+			std::uint64_t RelativeLocationDigest = 0;
+			std::uint32_t PrefetchedHintIndex = std::numeric_limits<std::uint32_t>::max();
+			bool bHasSymbolProof = false;
+			bool bAllowLocationShift = false;
+			bool bEligibleForSurfaceProof = false;
+		};
+		std::unordered_map<const FBlockStmt*, FPrecomputedFunctionProof> PrecomputedFunctionProofs;
 		struct FSymbolProofIndex;
 		mutable std::shared_ptr<const FSymbolProofIndex> SymbolProofIndex;
+		mutable FProgramEmissionGeneration SymbolProofGeneration;
+		mutable std::uint64_t CachedProgramSurfaceDigest = 0;
+		mutable FProgramEmissionGeneration CachedProgramSurfaceGeneration;
+		mutable bool bProgramSurfaceDigestValid = false;
+		mutable std::size_t TrackedEmissionFunctionWatermark = 0;
+		mutable std::size_t TrackedEmissionNonClosureFunctions = 0;
+		mutable std::size_t TrackedEmissionVirtualFunctions = 0;
+		mutable std::size_t TrackedEmissionGlobalWatermark = 0;
+		mutable std::size_t TrackedEmissionNonLocalStaticGlobals = 0;
+		bool bEnableSurfaceProofFastPath = true;
+		bool bEnableParallelMethodProofPrecompute = true;
+		mutable bool bTestReverseInternOrder = false;
+		mutable FEmissionProofStats EmissionProofStats;
 		void EnsureSymbolProofIndex() const;
+		FProgramEmissionGeneration CaptureCurrentEmissionGeneration() const;
+		struct FLayoutFingerprintIndex;
+		mutable std::shared_ptr<FLayoutFingerprintIndex> LayoutFingerprintIndex;
+		mutable std::uint64_t LayoutMutationGeneration = 0;
+		bool bEnableIncrementalLayoutIndex = true;
+		bool bEnableMethodMetadataCache = true;
+		mutable FLayoutAndMethodIndexStats LayoutAndMethodIndexStats;
+		struct FValidatedMethodMetadata
+		{
+			std::string OwnerTypeLinkage;
+			std::string ModulePath;
+			std::string LinkageName;
+			std::vector<std::string> CanonicalParamTypes;
+			bool bIsVirtual = false;
+		};
+		std::unordered_map<const FMethodDecl*, FValidatedMethodMetadata> ValidatedMethodMetadataCache;
+		void EnsureLayoutFingerprintIndex() const;
+		std::uint64_t ComputeTypeLayoutFingerprintUncached(std::uint16_t TypeIndex) const;
+		std::uint16_t FindIndexedTypeIndexByName(const std::string& TypeName) const;
+		void NotifyTypeLayoutMutated(std::uint16_t TypeIndex);
+		void NotifyInterfaceLayoutMutated(std::uint16_t InterfaceIndex);
+		void NotifyFunctionLayoutMutated(std::size_t FunctionIndex);
+		void InvalidateLayoutIndex();
+		void RecordValidatedMethodMetadata(
+		    const FMethodDecl& Method,
+		    const std::string& OwnerTypeLinkage,
+		    const std::string& ModulePath,
+		    const std::string& LinkageName,
+		    const std::vector<std::string>& CanonicalParamTypes,
+		    bool bIsVirtual);
+		bool TryGetValidatedMethodMetadata(
+		    const FMethodDecl& Method,
+		    const std::string& OwnerTypeLinkage,
+		    const std::string& ModulePath,
+		    std::string& OutLinkageName,
+		    bool& OutIsVirtual) const;
 		class FEmitter;
 		bool ResolveAwaitType(const FCallExpr&, std::string& ResultType) const;
 		bool CompileSuspension(const FCallExpr&, FEmitter&, bool bYield);
@@ -188,8 +355,33 @@ namespace VeroScript
 			std::unordered_map<std::string, FTemplateConstant> TemplateConstants;
 			std::unordered_map<std::string, FLocalConstantInitializer> ConstantInitializers;
 			std::unordered_set<std::string> LocalRefs;
+			struct FVariadicLambdaInfo
+			{
+				std::size_t FixedCount = 0;
+				std::string ElementType;
+				std::string ArrayType;
+			};
+
+			struct FGenericLambdaBinding
+			{
+				const struct FLambdaExpr* Lambda = nullptr;
+				std::string EnvTypeName;
+				std::uint16_t EnvTypeIndex = static_cast<std::uint16_t>(-1);
+				std::uint16_t EnvLocalSlot = static_cast<std::uint16_t>(-1);
+				std::vector<FBytecodeCapture> Captures;
+				std::unordered_map<std::string, std::uint16_t> RefCaptureSlots;
+				bool bNeedsThis = false;
+				std::string OwnerModulePath;
+				std::string OwnerNamespace;
+				std::string LexicalAccessFunctionLinkage;
+				std::unordered_map<std::string, std::string> EnclosingTypeSubst;
+				std::string IdentityKey;
+			};
+
 			std::unordered_map<std::string, FMapEntryViewBinding> LocalMapEntryViews;
 			std::unordered_map<std::string, std::uint16_t> LocalInitFlagSlots;
+			std::unordered_map<std::string, FVariadicLambdaInfo> LocalVariadicLambdas;
+			std::unordered_map<std::string, FGenericLambdaBinding> LocalGenericLambdas;
 		};
 
 		struct FLocalStaticConstantBinding
@@ -437,7 +629,30 @@ namespace VeroScript
 		bool CompileMethodBindingFactory(const struct FCallExpr& Call, FEmitter& Emitter);
 		bool CompileBoundMethodInvoke(const struct FCallExpr& Call, FEmitter& Emitter);
 
+		bool IsTypeTraitsLibraryVisible(const std::string& ReferenceModulePath) const;
+		bool TryEvaluateTypeTraitTransform(
+		    const std::string& TypeName,
+		    const std::string& ReferenceModulePath,
+		    std::string& OutResult,
+		    std::string* OutError = nullptr) const;
+		ETemplateEvaluationStatus TryEvaluateTypeTraitCall(
+		    const struct FCallExpr& Call,
+		    const std::string& ReferenceModulePath,
+		    bool& OutValue,
+		    std::string& OutError) const;
+		bool ResolveTypeTraitCallType(const struct FCallExpr& Call, std::string& OutType) const;
+		bool CompileTypeTraitCall(const struct FCallExpr& Call, FEmitter& Emitter);
+		bool TryResolveTypeTraitConstantCall(
+		    const struct FCallExpr& Call,
+		    const std::string& ReferenceModulePath,
+		    FConstantFunction& OutFunction) const;
+		friend struct FTraitEvalHelper;
+
 		bool CompileStatement(const struct FStmt& Statement);
+		bool CompileAutoVarDeclGroup(const struct FVarDeclGroupStmt& Group);
+		bool EnterConditionInitScope(const struct FStmt& InitStmt, bool bConstexprIf, bool& bOutScopeActive);
+		bool CompileStructuredBindingStatement(const struct FStructuredBindingStmt& Stmt, FEmitter& Emitter);
+		bool CompileForEachStructuredBinding(const struct FForEachStmt& ForEachStmt, FEmitter& Emitter);
 		bool IsForbiddenRuntimeCapture(const std::string& Name) const;
 		std::string FindLexicalMemberOwner(const std::string& Name, bool& OutForbidden) const;
 		std::unique_ptr<FMethodCallExpr> MakeLexicalStaticCall(const FCallExpr& Call) const;
@@ -488,7 +703,7 @@ namespace VeroScript
 		bool CompileLambdaExpression(const struct FLambdaExpr& Lambda, FEmitter& Emitter,
 		    bool bPreserveBindingIdentity = false);
 		bool CompileLocalStatic(const struct FVarDeclStmt& Declaration, FEmitter& Emitter);
-		std::uint64_t ComputeCallableSemanticIdentity(const struct FStmt* Body, const struct FExpr* Expression = nullptr) const;
+		std::uint64_t ComputeCallableSemanticIdentity(const struct FStmt* Body, const struct FExpr* Expression = nullptr, bool bIncludeCurrentFunctionState = true) const;
 		std::uint64_t ComputeLambdaParentIdentity(const std::string& Owner);
 		struct FLambdaInitializerContext
 		{
@@ -504,6 +719,85 @@ namespace VeroScript
 		    const struct FLambdaExpr& Lambda,
 		    std::vector<std::pair<std::string, std::string>>& OutCaptures,
 		    bool& OutNeedsThis,
+		    const FSourceLocation& Location);
+
+		bool ResolveLambdaCaptures(
+		    const struct FLambdaExpr& Lambda,
+		    const std::vector<struct FFunctionParam>& Parameters,
+		    std::vector<FBytecodeCapture>& OutCaptures,
+		    std::unordered_map<std::string, const struct FLambdaCapture*>& OutCaptureSources,
+		    bool& OutNeedsThis,
+		    bool bPreserveBindingIdentity = false,
+		    bool bReportErrors = true);
+
+		bool ResolveLambdaExplicitReturnType(
+		    const struct FLambdaExpr& Lambda,
+		    const std::vector<struct FFunctionParam>& Parameters,
+		    const std::vector<FBytecodeCapture>& Captures,
+		    bool bNeedsThis,
+		    const std::unordered_map<std::string, std::string>& TypeSubst,
+		    std::string& OutReturnType,
+		    bool bReportErrors = true) const;
+
+		bool DeduceLambdaReturnType(
+		    const struct FLambdaExpr& Lambda,
+		    const std::vector<struct FFunctionParam>& Parameters,
+		    const std::vector<FBytecodeCapture>& Captures,
+		    bool bNeedsThis,
+		    const std::unordered_map<std::string, std::string>& TypeSubst,
+		    std::string& OutReturnType,
+		    bool bReportErrors = true) const;
+
+		static bool IsGenericLambdaExpr(const struct FLambdaExpr& Lambda) noexcept;
+		static std::string EffectiveParamTypeName(const struct FFunctionParam& Param);
+		const FScope::FVariadicLambdaInfo* FindLocalVariadicLambda(const std::string& Name) const;
+		const FScope::FGenericLambdaBinding* FindLocalGenericLambda(const std::string& Name) const;
+		bool CompileGenericLambdaVarDecl(
+		    const struct FVarDeclStmt& VarDecl,
+		    const struct FLambdaExpr& Lambda,
+		    FEmitter& Emitter);
+		bool CompileGenericLambdaCopyVarDecl(
+		    const struct FVarDeclStmt& VarDecl,
+		    const FScope::FGenericLambdaBinding& SourceBinding,
+		    FEmitter& Emitter);
+		bool InstantiateGenericLambda(
+		    const struct FLambdaExpr& Lambda,
+		    const FScope::FGenericLambdaBinding* Binding,
+		    const std::vector<std::string>& ArgTypeNames,
+		    const std::string* ExpectedReturnType,
+		    std::uint16_t& OutFunctionIndex,
+		    std::string& OutClosedFnType,
+		    std::vector<struct FFunctionParam>& OutClosedParams,
+		    std::vector<FBytecodeCapture>& OutCompiledCaptures,
+		    const FSourceLocation& CallLocation,
+		    bool bReportErrors,
+		    bool bCompileBody = true) const;
+		bool TryResolveGenericLambdaCallReturnType(
+		    const struct FLambdaExpr& Lambda,
+		    const FScope::FGenericLambdaBinding* Binding,
+		    const std::vector<const struct FExpr*>& Arguments,
+		    std::string& OutReturnType) const;
+		bool CompileGenericLambdaCall(
+		    const struct FLambdaExpr& Lambda,
+		    const FScope::FGenericLambdaBinding* Binding,
+		    const std::vector<const struct FExpr*>& Arguments,
+		    FEmitter& Emitter,
+		    const FSourceLocation& CallLocation);
+		bool CompileGenericLambdaToFunctionValue(
+		    const struct FLambdaExpr& Lambda,
+		    const FScope::FGenericLambdaBinding* Binding,
+		    FEmitter& Emitter,
+		    const FSourceLocation& Location);
+		bool CanGenericLambdaConvertToFunctionType(
+		    const struct FLambdaExpr& Lambda,
+		    const FScope::FGenericLambdaBinding* Binding,
+		    const std::string& TargetFnType) const;
+		bool CompileVariadicLambdaCall(
+		    const std::vector<std::string>& ParamTypes,
+		    const FScope::FVariadicLambdaInfo& VariadicInfo,
+		    const std::vector<const struct FExpr*>& Arguments,
+		    const std::function<bool()>& EmitCallee,
+		    FEmitter& Emitter,
 		    const FSourceLocation& Location);
 
 		const struct FFunctionDecl* FindUniqueFreeFunction(
@@ -1475,7 +1769,8 @@ namespace VeroScript
 		    bool bReportErrors = true,
 		    bool* OutAmbiguous = nullptr,
 		    bool bAllowExplicit = true,
-		    bool bAllowParamUserDefinedConversions = true) const;
+		    bool bAllowParamUserDefinedConversions = true,
+		    bool bCheckExplicitAfterSelection = false) const;
 
 		bool TypeHasZeroArgConstructor(const std::string& TypeLinkageName) const;
 
@@ -1701,16 +1996,34 @@ namespace VeroScript
 		std::string DisplayTypeName(std::string TypeName);
 		std::string DisplayFunctionName(std::string FunctionName);
 
-		// CORE-07 / CORE-08: relocatable function emission replay
+		// CORE-07 / CORE-08 / UP-01: layered relocatable function emission replay
 		std::uint64_t ComputeTypeLayoutFingerprint(std::uint16_t TypeIndex) const;
 		std::uint64_t ComputeEmissionHostFingerprint() const;
+		std::uint64_t ComputeProgramSurfaceDigest() const;
+		std::uint64_t ComputeFunctionBodySemanticHash(
+		    const FBlockStmt& Body,
+		    const std::vector<FFunctionParam>& Parameters) const;
+		std::uint64_t ComputeParameterScopeDigest(
+		    const std::string& ReturnType,
+		    const std::vector<FFunctionParam>& Parameters) const;
+		bool IsFunctionEligibleForSurfaceProof(
+		    const std::string& ReturnType,
+		    const std::vector<FFunctionParam>& Parameters,
+		    const FBlockStmt& Body) const;
 		std::uint64_t ComputeFunctionSymbolProofDigest(
 		    const FBlockStmt& Body,
+		    const std::string& ReturnType,
+		    const std::vector<FFunctionParam>& Parameters,
 		    const std::string& OwnerModulePath,
 		    const std::string& OwnerTypeName) const;
+		void PrecomputeEmissionProofsForProgram(
+		    const FProgram& Program,
+		    const std::vector<const FStructDecl*>& AllStructDecls);
 		bool TryReplayCachedFunction(
 		    std::uint16_t FunctionIndex,
 		    const std::string& Name,
+		    const std::string& ReturnType,
+		    const std::vector<FFunctionParam>& Parameters,
 		    const std::string& OwnerModulePath,
 		    const std::string& OwnerTypeName,
 		    std::uint16_t OwnerTypeIndex,
@@ -1718,12 +2031,20 @@ namespace VeroScript
 		    const FBlockStmt& Body,
 		    std::uint64_t BodySemanticHash,
 		    std::uint64_t HostFingerprint,
-		    std::uint64_t SymbolProofDigest,
+		    std::uint64_t ParameterScopeDigest,
+		    std::uint64_t ProgramSurfaceDigest,
+		    bool bEligibleForSurfaceProof,
+		    bool bHasPrecomputedSymbolProof,
+		    std::uint64_t& InOutSymbolProofDigest,
+		    bool bHasPrecomputedRelLoc,
+		    std::uint64_t PrecomputedRelLocDigest,
+		    bool PrecomputedAllowShift,
 		    bool bIsMethod,
 		    bool bIsVirtual,
 		    bool bIsConstMethod,
 		    bool bConstexpr,
-		    bool bAllowImplicitZeroReturn);
+		    bool bAllowImplicitZeroReturn,
+		    std::uint32_t PrefetchedHintIndex = std::numeric_limits<std::uint32_t>::max());
 		void CaptureRelocatableFunctionRecord(
 		    std::uint16_t FunctionIndex,
 		    const std::string& OwnerModulePath,
@@ -1732,6 +2053,8 @@ namespace VeroScript
 		    const FSourceLocation& Location,
 		    std::uint64_t BodySemanticHash,
 		    std::uint64_t HostFingerprint,
+		    std::uint64_t ParameterScopeDigest,
+		    std::uint64_t ProgramSurfaceDigest,
 		    std::uint64_t SymbolProofDigest,
 		    bool bIsMethod,
 		    bool bIsVirtual,
@@ -1741,6 +2064,29 @@ namespace VeroScript
 		    std::size_t FunctionsBefore,
 		    std::size_t GlobalsBefore,
 		    std::size_t ConstantsBefore,
+		    std::size_t TypesBefore,
+		    std::size_t MethodBindingsBefore,
+		    bool bCoroutineBefore,
+		    std::size_t PendingGenericStaticInitsBefore,
+		    std::uint64_t ConstexprWorkConsumed,
+		    std::uint64_t EmitDurationUs);
+		void TryCaptureSharedPureInstanceNode(
+		    std::uint16_t FunctionIndex,
+		    const std::string& Name,
+		    const std::string& ReturnType,
+		    const std::vector<FFunctionParam>& Parameters,
+		    const std::string& OwnerModulePath,
+		    const FSourceLocation& Location,
+		    const FBlockStmt& Body,
+		    bool bConstexpr,
+		    bool bAllowImplicitZeroReturn,
+		    std::size_t FunctionsBefore,
+		    std::size_t GlobalsBefore,
+		    std::size_t ConstantsBefore,
+		    std::size_t TypesBefore,
+		    std::size_t MethodBindingsBefore,
+		    bool bCoroutineBefore,
+		    std::size_t PendingGenericStaticInitsBefore,
 		    std::uint64_t ConstexprWorkConsumed);
 
 		std::string SubstituteTypeName(const std::string& TypeName) const;
@@ -2260,9 +2606,127 @@ namespace VeroScript
 			std::string ModulePath;
 			std::unordered_map<std::string, std::string> Bindings;
 		};
+		struct FFunctionPackSpecialization
+		{
+			const FFunctionDecl* Declaration = nullptr;
+			std::unique_ptr<FFunctionDecl> Signature;
+			std::vector<std::string> ConcreteTypes;
+		};
+		struct FConstructorSpecialization
+		{
+			const FConstructorDecl* Declaration = nullptr;
+			std::unique_ptr<FConstructorDecl> Signature;
+			std::string DeclModulePath;
+			std::unordered_map<std::string, std::string> Bindings;
+			bool bIsOwnTemplate = false;
+		};
+		const FFunctionDecl* SpecializeFunctionPackSignature(
+		    const FFunctionDecl& Declaration,
+		    const std::vector<std::string>& ConcreteTypes) const;
+		bool EnsureConstructorSpecialization(
+		    const std::string& TypeLinkageName,
+		    const std::string& TypeSimpleName,
+		    const FConstructorDecl& RawConstructor,
+		    const std::string& DeclModulePath,
+		    const std::unordered_map<std::string, std::string>& Bindings,
+		    const std::string& CtorKey,
+		    const FSourceLocation& Location);
 		std::unordered_map<const FDeclMeta*, FTemplateMetadataBinding> TemplateMetadataBindings;
 		mutable std::unordered_map<std::string, FMethodSpecialization> MethodSpecializations;
 		mutable std::unordered_map<const FMethodDecl*, std::string> MethodSpecializationKeys;
+		mutable std::unordered_map<std::string, FFunctionPackSpecialization> FunctionPackSpecializations;
+		mutable std::unordered_map<const FFunctionDecl*, std::string> FunctionPackSpecializationKeys;
+		mutable std::unordered_map<std::string, FConstructorSpecialization> ConstructorSpecializations;
+		mutable std::unordered_map<std::string, std::uint16_t> GenericLambdaSpecializations;
+		mutable std::uint64_t NextGenericLambdaEnvId = 0;
+
+		// 0.8.1 RET-02/03/04/05 & TYPE-01: return type deduction, trailing return & decltype
+		enum class EReturnDeductionState : std::uint8_t
+		{
+			Unresolved = 0,
+			InProgress,
+			Settled,
+			Failed
+		};
+		struct FDeducedReturnEntry
+		{
+			EReturnDeductionState State = EReturnDeductionState::Unresolved;
+			std::string DeducedType;
+			std::string TentativeType;
+			FSourceLocation FirstReturnLocation = {};
+			std::string ErrorMessage;
+			FSourceLocation ErrorLocation = {};
+		};
+		mutable std::unordered_map<std::string, FDeducedReturnEntry> DeducedReturnCache;
+		mutable std::vector<std::string> ActiveReturnDeductionStack;
+		mutable std::vector<std::string> ActiveDecltypeStack;
+		mutable std::unordered_map<std::string, FDecltypeTypeSpec> ParsedDecltypeCache;
+		mutable const FProgram* CacheOwnerProgram = nullptr;
+		mutable const FBytecodeModule* CacheOwnerModule = nullptr;
+		mutable bool bInPureSignatureQuery = false;
+		void SyncReturnDeductionCacheOwner() const;
+
+		static bool ParsePlaceholderSpecFromTypeName(
+		    std::string_view TypeName,
+		    FPlaceholderSpec& OutPlaceholder) noexcept;
+		static bool IsExpressionParenthesized(const struct FExpr& Expression) noexcept;
+
+		bool TryGetSettledDeducedReturnType(
+		    const std::string& InstanceKey,
+		    std::string& OutReturnType) const;
+		bool DeduceReturnTypeFromBody(
+		    const struct FBlockStmt& Body,
+		    const FPlaceholderSpec& Placeholder,
+		    const std::string& InstanceKey,
+		    const std::string& DisplayName,
+		    const std::string& DeclModulePath,
+		    const std::string& DeclNamespace,
+		    const std::string& OwnerTypeLinkage,
+		    bool bIsConstMethod,
+		    const std::vector<struct FFunctionParam>& Parameters,
+		    const std::unordered_map<std::string, std::string>& TypeSubst,
+		    std::string& OutDeducedType,
+		    const FSourceLocation& FallbackLocation,
+		    bool bAllowEmptyAsVoid = true,
+		    bool bCheckExportVisibility = false,
+		    const std::vector<FBytecodeCapture>* Captures = nullptr,
+		    std::uint16_t OwnerTypeIndex = static_cast<std::uint16_t>(-1),
+		    const std::string* LexicalAccessLinkage = nullptr,
+		    bool bBypassCache = false) const;
+		bool ResolveFunctionReturnType(
+		    const struct FFunctionDecl& Function,
+		    const std::unordered_map<std::string, std::string>& TypeSubst,
+		    std::string& OutReturnType,
+		    bool bReportErrors = true,
+		    const std::vector<std::string>* ConcreteTypes = nullptr) const;
+		bool ResolveMethodReturnType(
+		    const struct FMethodDecl& Method,
+		    const std::string& OwnerLinkage,
+		    const std::string& DeclModulePath,
+		    const std::unordered_map<std::string, std::string>& TypeSubst,
+		    std::string& OutReturnType,
+		    bool bReportErrors = true) const;
+		bool ResolveDecltypeTypeName(
+		    std::string_view DecltypeText,
+		    const std::string& ReferenceModulePath,
+		    std::string& OutResolvedType,
+		    const FSourceLocation& Location = {},
+		    bool bReportErrors = true) const;
+		bool ResolveDecltypeExpression(
+		    const struct FExpr& Expression,
+		    bool bInnerParenthesized,
+		    std::string& OutResolvedType,
+		    const FSourceLocation& Location = {},
+		    bool bReportErrors = true) const;
+		bool ResolveDecltypeInCompoundType(
+		    std::string& InOutTypeName,
+		    const std::string& ReferenceModulePath,
+		    const FSourceLocation& Location = {},
+		    bool bReportErrors = true) const;
+		bool ValidateReferenceReturnLifetime(
+		    const struct FExpr& ReturnExpression,
+		    const FSourceLocation& Location,
+		    bool bReportErrors = true) const;
 
 		// Enum type names (linkage and/or simple) alias int; members are module-scope int constants.
 		std::unordered_set<std::string> EnumTypeNames;
@@ -2309,5 +2773,74 @@ namespace VeroScript
 		mutable std::vector<std::string> ActiveConceptEvaluations;
 		mutable std::string LastConstraintFailureDetail;
 		mutable FSourceLocation LastConstraintFailureLocation;
+
+		// 0.8.1 INIT-02/03/04/05 unified initialization, aggregates, CTAD & designated initializers
+		struct FAggregateStructInfo
+		{
+			const struct FStructDecl* Decl = nullptr;
+			std::string TypeLinkage;
+			std::string DeclModulePath;
+			std::unordered_map<std::string, std::string> OwnerSubst;
+			std::vector<const struct FFieldDecl*> Fields;
+			bool bIsBuiltinPair = false;
+		};
+
+		bool bCurrentBraceInitIsDirect = false;
+
+		bool IsScalarInitializableTypeName(const std::string& TypeName) const;
+		bool CheckListNarrowingConversion(
+		    const std::string& TargetTypeName,
+		    const std::string& SourceTypeName,
+		    const struct FExpr* SourceExpr,
+		    const FSourceLocation& Location,
+		    bool bReportErrors = true) const;
+		bool CompileScalarTypeConstruction(
+		    const std::string& TargetTypeName,
+		    const std::vector<const struct FExpr*>& Args,
+		    bool bIsBraceInit,
+		    FEmitter& Emitter,
+		    const FSourceLocation& Location);
+		bool TryGetAggregateStructInfo(
+		    const std::string& TypeLinkageName,
+		    FAggregateStructInfo& OutInfo,
+		    bool bForDesignated,
+		    const FSourceLocation& Location) const;
+		bool EnsureAggregateFieldDefaultHelper(
+		    const std::string& TypeLinkageName,
+		    std::uint16_t TypeIndex,
+		    const FAggregateStructInfo& Info,
+		    std::size_t FieldIndex,
+		    const FSourceLocation& Location,
+		    std::uint16_t& OutFunctionIndex);
+		bool EmitAggregateConstruction(
+		    const std::string& TypeLinkageName,
+		    std::uint16_t TypeIndex,
+		    const FAggregateStructInfo& Info,
+		    const std::vector<const struct FExpr*>& PositionalArgs,
+		    const std::vector<struct FDesignatedInitEntry>* DesignatedEntries,
+		    bool bIsBraceInit,
+		    FEmitter& Emitter,
+		    const FSourceLocation& Location);
+		bool CompileBraceListInit(
+		    const std::string& TargetTypeName,
+		    const struct FArrayInitExpr& Init,
+		    bool bDirectInit,
+		    FEmitter& Emitter,
+		    const FSourceLocation& Location);
+		bool TryDeduceClassTemplateArgs(
+		    const std::string& TemplateName,
+		    const std::vector<const struct FExpr*>& PositionalArgs,
+		    const std::vector<struct FDesignatedInitEntry>* DesignatedEntries,
+		    bool bIsBraceInit,
+		    bool bDirectInit,
+		    std::string& OutConcreteTypeName,
+		    const FSourceLocation& Location,
+		    bool bReportErrors = false) const;
+		bool ResolveFunctionForCallWithBraceLists(
+		    const struct FCallExpr& Call,
+		    const std::vector<std::string>& CallArgTypeNames,
+		    const struct FFunctionDecl*& OutFunction,
+		    std::string& OutLinkageName,
+		    const FSourceLocation& Location) const;
 	};
 }

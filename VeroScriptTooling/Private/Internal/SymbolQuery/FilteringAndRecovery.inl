@@ -1188,8 +1188,53 @@
 				return true;
 			}
 
+			if (Directive == "export")
+			{
+				Index = DirEnd;
+				while (Index < Logical.size()
+					&& (Logical[Index] == ' ' || Logical[Index] == '\t'))
+				{
+					++Index;
+				}
+				if (Caret < Index || Index >= Logical.size())
+				{
+					Out.Kind = FPreprocessorDirectiveCompletionContext::EKind::ExportSecondWord;
+					Out.Prefix.clear();
+					Out.bHasReplaceRange = false;
+					return true;
+				}
+				if (!IsIdentStart(Logical[Index]))
+				{
+					Out.Kind = FPreprocessorDirectiveCompletionContext::EKind::NoCompletions;
+					return true;
+				}
+				const std::size_t SecondStart = Index;
+				std::size_t SecondEnd = SecondStart;
+				while (SecondEnd < Logical.size() && IsIdentPart(Logical[SecondEnd]))
+				{
+					++SecondEnd;
+				}
+				const std::string SecondWord(Logical.substr(SecondStart, SecondEnd - SecondStart));
+				if (Caret >= SecondStart && Caret <= SecondEnd)
+				{
+					if (!FillIdentAtCaret(SecondStart, SecondEnd))
+					{
+						Out.Kind = FPreprocessorDirectiveCompletionContext::EKind::NoCompletions;
+						return true;
+					}
+					Out.Kind = FPreprocessorDirectiveCompletionContext::EKind::ExportSecondWord;
+					return true;
+				}
+				if (SecondWord != "define")
+				{
+					Out.Kind = FPreprocessorDirectiveCompletionContext::EKind::NoCompletions;
+					return true;
+				}
+				DirEnd = SecondEnd;
+			}
+
 			const bool bMacroNameDirective = Directive == "define" ||
-											 Directive == "define_export" || Directive == "undef" ||
+											 Directive == "export" || Directive == "undef" ||
 											 Directive == "ifdef" || Directive == "ifndef";
 			const bool bIfExprDirective = Directive == "if" || Directive == "elif";
 			if (!bMacroNameDirective && !bIfExprDirective)

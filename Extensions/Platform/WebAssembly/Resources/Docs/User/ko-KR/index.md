@@ -178,7 +178,7 @@ SDK 입력 제공자의 예외와 거부된 Promise는 현재 실행을 중단�
 
 <a id="compiler-and-application-services"></a>
 
-두 엔진은 소문자 `pair<T, U>` / `std::pair`, `std::attribute<T>`, `std::bind_method`와 내장된 `attribute.vs`, `callable.vs`, `i18n.vs`, `compiler.vs` 모듈을 지원합니다. 애플리케이션의 `std::i18n::context`는 리터럴 텍스트, 매개변수 형식을 보존하는 이름 기반 서식 지정과 독립 스냅샷을 제공합니다. 이 언어 설정은 SDK 진단 언어를 변경하지 않습니다. SDK는 애플리케이션 리소스나 서식 지정 공급자를 제공하지 않습니다.
+두 엔진은 소문자 `pair<T, U>` / `std::pair`, `std::attribute<T>`, `std::bind_method`와 내장된 `attribute.vs`, `callable.vs`, `i18n.vs`, `compiler.vs`, `traits.vs` 모듈을 지원합니다. 애플리케이션의 `std::i18n::context`는 리터럴 텍스트, 매개변수 형식을 보존하는 이름 기반 서식 지정과 독립 스냅샷을 제공합니다. 이 언어 설정은 SDK 진단 언어를 변경하지 않습니다. SDK는 애플리케이션 리소스나 서식 지정 공급자를 제공하지 않습니다.
 
 `import compiler "builder.vs";`는 `checkSource`, `compileSource`, `runSource` 처리 중 `files`에서 스크립트 컴파일 확장을 불러올 수 있습니다. 따라서 검사는 애플리케이션의 `main`을 호출하지 않아도 확장 코드를 실행할 수 있습니다. Core는 기본 확장 한도와 기능 정책을 적용합니다. 프런트엔드가 컴파일을 중단할 수 있어야 한다면 Web Worker를 사용하십시오. 확장 실패는 진단을 반환하며 런타임은 재사용할 수 있습니다.
 

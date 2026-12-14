@@ -229,6 +229,7 @@ namespace VeroScript
 			{
 				if (!Ok || Node.Kind != EExprKind::Lambda || !LoweredLambdas.insert(&Node).second) return;
 				auto &Lambda = static_cast<FLambdaExpr &>(Node);
+				if (VeroScriptCompiler::IsGenericLambdaExpr(Lambda)) return;
 				Push();
 				for (const auto &Parameter : Lambda.Parameters)
 				{
@@ -289,6 +290,78 @@ namespace VeroScript
 					auto &If = static_cast<FIfStmt &>(*Node);
 					if (If.bConstexpr)
 					{
+						if (If.Init)
+						{
+							if (If.Init->Kind != EStmtKind::VarDecl || !static_cast<const FVarDeclStmt &>(*If.Init).bConstexpr)
+							{
+								ReportError("'if constexpr' init-statement must be a single 'constexpr' variable declaration", If.Init->Location);
+								return false;
+							}
+							Push();
+							auto &InitVar = static_cast<FVarDeclStmt &>(*If.Init);
+							if (!InitVar.bIsConst || InitVar.bIsRef || !InitVar.Initializer)
+							{
+								Pop();
+								ReportError("constexpr requires an initialized, readonly scalar value", InitVar.Location);
+								return false;
+							}
+							FTemplateEvaluationResult InitConstant =
+							    EvaluateTemplateExpression(*InitVar.Initializer, CurrentModulePath, ActiveTypeSubst, CurrentNamespacePrefix, true);
+							if (InitConstant.Succeeded() && InitVar.TypeName != "auto")
+							{
+								FTemplateValueType InitType = InitConstant.Value.Type;
+								if (!ResolveTemplateValueType(InitVar.TypeName, CurrentModulePath, ActiveTypeSubst, InitType))
+								{
+									Pop();
+									ReportError("unsupported constexpr variable type", InitVar.Location);
+									return false;
+								}
+								InitConstant = ConvertTemplateConstant(InitConstant.Value, InitType, false, InitVar.Location);
+							}
+							if (!InitConstant.Succeeded())
+							{
+								Pop();
+								ReportError("invalid constexpr initializer: " + InitConstant.Reason, InitVar.Location);
+								return false;
+							}
+							if (!Expression(InitVar.Initializer.get()) || !Declare(InitVar.Name, InitVar.TypeName, InitVar.Initializer.get(), true))
+							{
+								Pop();
+								return false;
+							}
+							Scopes.back().TemplateConstants[InitVar.Name] = InitConstant.Value;
+							const auto Value = EvaluateTemplateExpression(*If.Condition, CurrentModulePath, ActiveTypeSubst, CurrentNamespacePrefix, true);
+							if (!Value.Succeeded() || Value.Value.Type.bScopedEnum)
+							{
+								Pop();
+								ReportError("if constexpr requires an integral or bool constant condition: " +
+								        (Value.Succeeded() ? std::string("scoped enum requires an explicit conversion") : Value.Reason),
+								    If.Condition->Location);
+								return false;
+							}
+							const bool Then = Value.Value.Bits != 0;
+							if (ConstantBranchState)
+							{
+								ConstantBranchState->Selections[FConstantBranchState::Key(If)] = Then;
+							}
+							Module->CompiledConstantBranches.push_back({FConstantBranchState::Key(If), Then});
+							auto Selected = Then ? std::move(If.ThenBranch) : std::move(If.ElseBranch);
+							if (Selected && !Block(*Selected))
+							{
+								Pop();
+								return false;
+							}
+							Pop();
+							auto Wrapper = std::make_unique<FBlockStmt>();
+							Wrapper->Location = If.Location;
+							Wrapper->Statements.push_back(std::move(If.Init));
+							if (Selected)
+							{
+								Wrapper->Statements.push_back(std::move(Selected));
+							}
+							Node = std::move(Wrapper);
+							return true;
+						}
 						const auto Value = EvaluateTemplateExpression(*If.Condition, CurrentModulePath, ActiveTypeSubst, CurrentNamespacePrefix, true);
 						if (!Value.Succeeded() || Value.Value.Type.bScopedEnum)
 						{
@@ -312,6 +385,13 @@ namespace VeroScript
 						Node = std::move(Selected);
 						return Statement(Node);
 					}
+					if (If.Init)
+					{
+						Push();
+						const bool bOk = Statement(If.Init) && Expression(If.Condition.get()) && (!If.ThenBranch || Block(*If.ThenBranch)) && (!If.ElseBranch || Block(*If.ElseBranch));
+						Pop();
+						return bOk;
+					}
 					return Expression(If.Condition.get()) && (!If.ThenBranch || Block(*If.ThenBranch)) && (!If.ElseBranch || Block(*If.ElseBranch));
 				}
 			case EStmtKind::VarDecl:
@@ -324,6 +404,16 @@ namespace VeroScript
 					for (auto &Var : static_cast<FVarDeclGroupStmt &>(*Node).Declarations)
 					{
 						if (Var && (!Expression(Var->Initializer.get()) || !Declare(Var->Name, Var->TypeName, Var->Initializer.get(), Var->bIsConst && !Var->bIsRef))) return false;
+					}
+					return true;
+				}
+			case EStmtKind::StructuredBinding:
+				{
+					auto &Binding = static_cast<FStructuredBindingStmt &>(*Node);
+					if (!Expression(Binding.Initializer.get())) return false;
+					for (const auto &Entry : Binding.Names)
+					{
+						if (!Declare(Entry.Name, "auto")) return false;
 					}
 					return true;
 				}
@@ -382,7 +472,18 @@ namespace VeroScript
 					auto &Loop = static_cast<FForEachStmt &>(*Node);
 					if (!Expression(Loop.Collection.get())) return false;
 					Push();
-					bool Ok = Declare(Loop.ElementName, Loop.ElementTypeName) && (!Loop.bHasKeyBinding || Declare(Loop.KeyName, Loop.KeyTypeName));
+					bool Ok = true;
+					if (!Loop.StructuredBindings.empty())
+					{
+						for (const auto &Entry : Loop.StructuredBindings)
+						{
+							Ok = Ok && Declare(Entry.Name, "auto");
+						}
+					}
+					else
+					{
+						Ok = Declare(Loop.ElementName, Loop.ElementTypeName) && (!Loop.bHasKeyBinding || Declare(Loop.KeyName, Loop.KeyTypeName));
+					}
 					Ok = Ok && (!Loop.Body || Block(*Loop.Body));
 					Pop();
 					return Ok;
@@ -390,6 +491,20 @@ namespace VeroScript
 			case EStmtKind::Switch:
 				{
 					auto &Switch = static_cast<FSwitchStmt &>(*Node);
+					if (Switch.Init)
+					{
+						Push();
+						bool Ok = Statement(Switch.Init) && Expression(Switch.Discriminant.get());
+						for (auto &Case : Switch.Cases)
+						{
+							if (Ok && Case.Body && !Block(*Case.Body))
+							{
+								Ok = false;
+							}
+						}
+						Pop();
+						return Ok;
+					}
 					if (!Expression(Switch.Discriminant.get())) return false;
 					for (auto &Case : Switch.Cases)
 					{

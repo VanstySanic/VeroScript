@@ -350,8 +350,10 @@ public static class InstallerProductCatalog
 
 	private static string[] StandardLibraryFiles(string prefix) =>
 	[
-		prefix + "algorithm.vs", prefix + "concurrent.vs", prefix + "core.vs",
-		prefix + "delegate.vs", prefix + "io.vs", prefix + "math.vs",
-		prefix + "numeric.vs", prefix + "path.vs", prefix + "random.vs", prefix + "string.vs",
+		prefix + "algorithm.vs", prefix + "attribute.vs", prefix + "bigint.vs", prefix + "callable.vs",
+		prefix + "compiler.vs", prefix + "concurrent.vs", prefix + "core.vs", prefix + "delegate.vs", prefix + "i18n.vs",
+		prefix + "io.vs", prefix + "math.vs", prefix + "memory.vs", prefix + "numeric.vs",
+		prefix + "path.vs", prefix + "random.vs", prefix + "rational.vs", prefix + "string.vs",
+		prefix + "traits.vs",
 	];
 }

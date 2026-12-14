@@ -102,7 +102,7 @@ int feature_level = 1;
 #endif
 ```
 
-L'insieme completo delle direttive sorgente è `#include`, `#define`, `#define_export`, `#undef`, `#if`, `#ifdef`, `#ifndef`, `#elif`, `#else`, `#endif` e `#error`. Nelle condizioni, sia `defined(NAME)` sia `defined NAME` verificano se una macro esiste. Le macro vengono espanse per prime; qualsiasi identificatore che rimane non definito viene valutato come zero.
+L'insieme completo delle direttive sorgente è `#include`, `#define`, `#export define`, `#undef`, `#if`, `#ifdef`, `#ifndef`, `#elif`, `#else`, `#endif` e `#error`. Nelle condizioni, sia `defined(NAME)` sia `defined NAME` verificano se una macro esiste. Le macro vengono espanse per prime; qualsiasi identificatore che rimane non definito viene valutato come zero.
 
 Le espressioni `#if` utilizzano costanti intere a 64 bit (decimali, ottali con zero iniziale in stile C o esadecimali), parentesi, operatori unari `+ - ! ~`, aritmetici `* / % + -`, shift, confronti, uguaglianza, bit a bit `& ^ |`, cortocircuito `&& ||` e `?:`. Non usano le regole dei letterali di script per i prefissi binari o i separatori di cifre. La divisione per zero e l'overflow in un ramo valutato sono errori; i rami cortocircuitati non vengono valutati.
 
@@ -133,14 +133,13 @@ Usa `import` ed `export import` per esprimere le dipendenze tra moduli e le ries
 
 <a id="exported-macro-contract"></a>
 
-Usa `#define_export` con la stessa sintassi di tipo oggetto, di tipo funzione e variadica di `#define`. Le definizioni ordinarie restano private. Un `import` esplicito espone le macro pubbliche finali della destinazione immediatamente dopo la sua stringa di percorso; `export import` le riesporta anche. `#include` è un alias di `export import`, includendo sia le dichiarazioni pubbliche sia le macro pubbliche. Queste regole si applicano anche alle librerie `.vslib`. Anche gli import impliciti dell'host forniscono le macro pubbliche completate fin dall'inizio del sorgente consumatore, senza riesportarle. I provider e le loro dipendenze esplicite stabiliscono prima le proprie interfacce; le dipendenze tra macro di provider diversi richiedono un normale `import`. Le macro private restano private e le definizioni in conflitto seguono le normali regole di importazione. Ad esempio, `veroscript --implicit-import settings.vs main.vs` rende disponibili le macro pubbliche in `settings.vs` senza un `import` in `main.vs`.
+Usa `#export define` con la stessa sintassi di tipo oggetto, di tipo funzione e variadica di `#define`. Le definizioni ordinarie restano private. Un `import` esplicito espone le macro pubbliche finali della destinazione immediatamente dopo la sua stringa di percorso; `export import` le riesporta anche. `#include` è un alias di `export import`, includendo sia le dichiarazioni pubbliche sia le macro pubbliche. Queste regole si applicano anche alle librerie `.vslib`. Anche gli import impliciti dell'host forniscono le macro pubbliche completate fin dall'inizio del sorgente consumatore, senza riesportarle. I provider e le loro dipendenze esplicite stabiliscono prima le proprie interfacce; le dipendenze tra macro di provider diversi richiedono un normale `import`. Le macro private restano private e le definizioni in conflitto seguono le normali regole di importazione. Ad esempio, `veroscript --implicit-import settings.vs main.vs` rende disponibili le macro pubbliche in `settings.vs` senza un `import` in `main.vs`.
 
 ```VeroScript
 // settings.vs
 #define PRIVATE_VALUE 7
-#define_export VALUE 21
-#define_export DOUBLE(x) ((x) * 2)
-
+#export define VALUE 21
+#export define DOUBLE(x) ((x) * 2)
 ```
 
 ```VeroScript
@@ -155,7 +154,9 @@ int main()
 
 Un corpo di sostituzione viene espanso nell'ambiente delle macro del chiamante; le macro helper private non vengono catturate. Esporta esplicitamente gli helper quando necessario. `__FILE__` e `__LINE__` descrivono l'invocazione. Definizioni diverse con lo stesso nome entrano in conflitto, anche se hanno corpi identici. Usa `#undef` prima di sostituire una definizione importata. Importazioni ripetute della stessa definizione originale sono idempotenti; importare nuovamente dopo `#undef` la ripristina. Ridefinire con un normale `#define` rende privata la definizione finale; `#undef` la rimuove dall'interfaccia pubblica.
 
-I cicli privi di definizioni di macro pubbliche restano supportati. Una chiusura ciclica di sorgenti contenente qualsiasi `#define_export`, inclusa una direttiva inattiva, viene rifiutata perché non è possibile determinarne l'interfaccia pubblica. Rimuovi il ciclo di importazione nei sorgenti. Le librerie congelano le esportazioni condizionali al momento della compilazione; i pacchetti applicativi non trasportano un'interfaccia di macro pubbliche.
+I cicli privi di definizioni di macro pubbliche restano supportati. Una chiusura ciclica di sorgenti contenente qualsiasi `#export define`, inclusa una direttiva inattiva, viene rifiutata perché non è possibile determinarne l'interfaccia pubblica. Rimuovi il ciclo di importazione nei sorgenti. Le librerie congelano le esportazioni condizionali al momento della compilazione; i pacchetti applicativi non trasportano un'interfaccia di macro pubbliche.
+
+> **Nota di migrazione (0.8.1)**: La grafia legacy `#define_export` è stata rimossa nella versione 0.8.1 e viene rifiutata in fase di compilazione (anche all'interno di rami `#if 0` inattivi). Sostituisci tutte le occorrenze con `#export define`.
 
 <a id="preprocess-resource-limits"></a>
 

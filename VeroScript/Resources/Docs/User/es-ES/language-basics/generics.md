@@ -24,7 +24,7 @@ Duo<string> text_pair = Duo<string>("score", 10);
 Duo<int, string> number_pair = Duo<int, string>(10, "points");
 ```
 
-Los parámetros de tipo finales pueden tener tipos predeterminados, y un valor predeterminado puede hacer referencia a un parámetro de tipo anterior. Los argumentos de tipo explícitos forman un prefijo; los argumentos posteriores pueden deducirse a partir del contexto o de los argumentos de la llamada.
+Los parámetros de tipo finales pueden tener tipos predeterminados, y un valor predeterminado puede hacer referencia a un parámetro de tipo anterior. Los argumentos de tipo explícitos forman un prefijo; los argumentos posteriores pueden deducirse a partir del contexto o de los argumentos de la llamada. Las clases genéricas, las estructuras y el tipo integrado `pair` también admiten la **deducción de argumentos de plantilla de clase (CTAD)** a partir de argumentos de constructor o de agregado (por ejemplo, `Duo("score", 10)` deduce `Duo<string, int>`, y `pair(1, "x")` / `pair{1, "x"}` deduce `pair<int, string>`).
 
 ## Funciones genéricas
 
@@ -131,7 +131,7 @@ int main()
 - La condición debe evaluarse a un `bool` en tiempo de compilación (los enteros no se convierten implícitamente). Se aplica la evaluación en cortocircuito estándar (`&&`, `||`, `!`), por lo que `requires (N != 0 && 64 / N > 0)` se evalúa de forma segura a `false` cuando `N == 0`.
 - Cuando toda la condición es una única referencia de concepto, pueden omitirse los paréntesis exteriores (`requires Readable<T>`).
 - Las restricciones se comprueban en orden: primero `where`, después las abreviaturas de concepto en la lista de parámetros de izquierda a derecha y por último el `requires` final. Una restricción `false` descarta al candidato sin instanciar su cuerpo, lo que permite seleccionar otras sobrecargas viables.
-- **Límites de alcance v1**: en 0.7.1 no se admiten cláusulas `requires` prefijo independientes, restricciones en plantillas de alias, restricciones en declaraciones no plantilla ni declarar dos sobrecargas con firma por lo demás idéntica diferenciadas únicamente por distintas cláusulas `requires`.
+- **Límites de alcance v1**: actualmente no se admiten cláusulas `requires` prefijo independientes, restricciones en plantillas de alias, restricciones en declaraciones no plantilla ni declarar dos sobrecargas con firma por lo demás idéntica diferenciadas únicamente por distintas cláusulas `requires`.
 
 ### Declaraciones `concept` y comprobaciones `requires(T x) { ... }`
 
@@ -170,7 +170,49 @@ int main()
 - Se admiten tanto `template<T> concept Name = ...;` como `concept Name<T> = ...;`.
 - `concept` y `requires` son palabras clave contextuales: las funciones, variables o tipos ordinarios llamados `concept` o `requires` siguen siendo válidos fuera de posiciones de restricción.
 - Las pruebas de concepto verifican la validez de las expresiones y el acceso sin ejecutar constructores, métodos ni callbacks del anfitrión.
-- Para los conceptos integrados de clave de contenedor (`std::Equatable<T>` y `std::Hashable<K>`), consulta [Contenedores](containers.md).
+- Para los conceptos integrados de clave de contenedor (`std::Equatable<T>` y `std::Hashable<K>`), consulta [Contenedores](containers.md). Para consultas y transformaciones de tipos en tiempo de compilación (`std::traits`), consulta [Rasgos de tipo en tiempo de compilación](../standard-library/traits.md).
+
+## Paquetes de parámetros variádicos y expresiones de plegado
+
+Las declaraciones de plantilla admiten **paquetes de parámetros** finales para tipos (`typename... Ts`, `class... Ts`, `Concept... Ts` o `<Ts...>` tras el nombre), valores en tiempo de compilación (`int... Ns`) y parámetros de función (`Ts... args`, `Ts&... refs`):
+
+- **Tamaño y expansión de paquetes**: `sizeof...(Ts)` y `sizeof...(args)` evalúan al recuento de elementos en tiempo de compilación. Los patrones seguidos de `...` se expanden elemento por elemento (por ejemplo `forward(args...)`, `array<int>{args...}` o `Point{xs, ys}...`).
+- **Cuatro formas de expresiones de plegado** (siempre entre paréntesis):
+  - Plegado unario por la izquierda: `(... op pack)` — p. ej., `(... - xs)` para `10, 3, 2` da `((10 - 3) - 2) == 5`.
+  - Plegado unario por la derecha: `(pack op ...)` — p. ej., `(xs - ...)` para `10, 3, 2` da `(10 - (3 - 2)) == 9`.
+  - Plegado binario por la izquierda: `(init op ... op pack)` — p. ej., `(20 - ... - xs)` da `(((20 - 10) - 3) - 2) == 5`.
+  - Plegado binario por la derecha: `(pack op ... op init)` — p. ej., `(xs - ... - 20)` da `(10 - (3 - (2 - 20))) == -11`.
+- **Paquetes vacíos**: `&&` unario se pliega a `true`, `||` unario se pliega a `false`, los plegados binarios evalúan `init` una vez y los plegados aritméticos unarios vacíos se rechazan.
+- **Distinción respecto a variádicos tipados**: Un variádico tipado homogéneo `int... xs` recopila argumentos en un `array<int>` (y no admite `xs...` ni `sizeof...(xs)`), mientras que un paquete de parámetros de plantilla `Ts... xs` expande cada argumento heterogéneo de forma independiente.
+
+```VeroScript
+template<typename... Ts>
+auto left_sub(Ts... xs)
+{
+	return (... - xs);
+}
+
+template<typename... Ts>
+auto right_sub(Ts... xs)
+{
+	return (xs - ...);
+}
+
+template<typename... Ts>
+int count_args(Ts... xs)
+{
+	return sizeof...(xs);
+}
+
+int main()
+{
+	assert(left_sub(10, 3, 2) == 5);
+	assert(right_sub(10, 3, 2) == 9);
+	assert(count_args(1, "a", true) == 3);
+	assert(count_args() == 0);
+	return 0;
+}
+```
 
 ## Miembros genéricos e interfaces
 

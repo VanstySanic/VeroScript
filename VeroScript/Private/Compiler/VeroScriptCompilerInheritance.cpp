@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptCompiler.h"
+#include "VeroScriptCompilerDeclarationLookup.h"
+#include "VeroScriptCompilerPackSupport.h"
 #include "VeroScriptCompilerStackGuard.h"
 
 #include "VeroScriptAst.h"
+#include "VeroScriptAstClone.h"
 #include "VeroScriptBuiltins.h"
 #include "VeroScriptEnumValueIdentity.h"
 #include "VeroScriptMemberAccess.h"
@@ -37,6 +40,7 @@ namespace VeroScript
 		{
 			return false;
 		}
+		SyncReturnDeductionCacheOwner();
 		std::unordered_map<std::string, std::string> OwnerSubst;
 		TryBuildGenericOwnerSubst(OwnerLinkageName, OwnerSubst, Method.Location);
 		std::vector<std::string> Queue = GetAstBaseTypeNames(OwnerLinkageName);
@@ -1755,6 +1759,7 @@ namespace VeroScript
 		{
 			return false;
 		}
+		SyncReturnDeductionCacheOwner();
 		const std::string TemplateBase = GenericTemplateBaseLinkage(TypeLinkageName);
 		const std::string LookupName = TemplateBase.empty() ? TypeLinkageName : TemplateBase;
 		const std::size_t WantedArity = TypeParamArityFromLinkage(TypeLinkageName);
@@ -1791,6 +1796,176 @@ namespace VeroScript
 		return false;
 	}
 
+	bool VeroScriptCompiler::EnsureConstructorSpecialization(
+	    const std::string& TypeLinkageName,
+	    const std::string& TypeSimpleName,
+	    const FConstructorDecl& RawConstructor,
+	    const std::string& DeclModulePath,
+	    const std::unordered_map<std::string, std::string>& Bindings,
+	    const std::string& CtorKey,
+	    const FSourceLocation& Location)
+	{
+		if (!Module || !ActiveProgram)
+		{
+			return false;
+		}
+		if (FindFunctionIndex(CtorKey) != static_cast<std::uint16_t>(-1))
+		{
+			return true;
+		}
+		const std::uint16_t OwnerTypeIndex = FindRegisteredTypeIndex(TypeLinkageName);
+		if (OwnerTypeIndex == static_cast<std::uint16_t>(-1))
+		{
+			return false;
+		}
+
+		const std::vector<FFieldDecl>* OwnFields = nullptr;
+		std::vector<std::string> BaseTypeNames;
+		const std::string TemplateBase = GenericTemplateBaseLinkage(TypeLinkageName);
+		const std::string LookupName = TemplateBase.empty() ? TypeLinkageName : TemplateBase;
+		const std::size_t WantedArity = TypeParamArityFromLinkage(TypeLinkageName);
+
+		const auto FindOwnerDecl = [&](const auto& Decls) -> bool
+		{
+			for (const auto& Decl : Decls)
+			{
+				if (GetSymbolLinkageName(Decl.ModulePath, Decl.bExported, Decl.Name) == LookupName &&
+				    TemplateParameterNames(Decl).size() == WantedArity)
+				{
+					OwnFields = &Decl.Fields;
+					if constexpr (std::is_same_v<std::decay_t<decltype(Decl)>, FStructDecl>)
+					{
+						if (!Decl.BaseTypeName.empty())
+						{
+							BaseTypeNames.push_back(SubstituteTypeNameWith(Decl.BaseTypeName, Bindings));
+						}
+					}
+					else
+					{
+						for (const std::string& Base : Decl.BaseTypeNames)
+						{
+							BaseTypeNames.push_back(SubstituteTypeNameWith(Base, Bindings));
+						}
+					}
+					return true;
+				}
+			}
+			return false;
+		};
+		if (!FindOwnerDecl(ActiveProgram->Structs) &&
+		    !FindOwnerDecl(ActiveProgram->Classes) &&
+		    !FindOwnerDecl(BuiltinStructTemplates) &&
+		    !FindOwnerDecl(BuiltinClassTemplates))
+		{
+			return false;
+		}
+
+		const auto SavedSubst = ActiveTypeSubst;
+		const auto SavedModule = CurrentModulePath;
+		ActiveTypeSubst = Bindings;
+		CurrentModulePath = DeclModulePath;
+
+		FConstructorDecl ExpandedCtor;
+		ExpandedCtor.Access = RawConstructor.Access;
+		ExpandedCtor.bExplicit = RawConstructor.bExplicit;
+		ExpandedCtor.bDeleted = RawConstructor.bDeleted;
+		ExpandedCtor.bDefaulted = RawConstructor.bDefaulted;
+		ExpandedCtor.DeclMeta = RawConstructor.DeclMeta;
+		ExpandedCtor.Location = RawConstructor.Location;
+
+		bool bExpandOk = true;
+		if (CompilerDetail::HasParameterPackInParams(RawConstructor.Parameters))
+		{
+			std::string PackErr;
+			if (!CompilerDetail::ExpandFunctionParameterList(
+			        RawConstructor.Parameters, ActiveTypeSubst,
+			        [this](const std::string& T, const std::unordered_map<std::string, std::string>& S)
+			        {
+				        return SubstituteTypeNameWith(T, S);
+			        },
+			        ExpandedCtor.Parameters, ActiveTypeSubst, PackErr))
+			{
+				ReportError(PackErr, Location);
+				bExpandOk = false;
+			}
+		}
+		else
+		{
+			for (const FFunctionParam& Param : RawConstructor.Parameters)
+			{
+				FFunctionParam Copy = CloneFunctionParameter(Param);
+				Copy.TypeName = SubstituteTypeNameWith(Copy.TypeName, ActiveTypeSubst);
+				ExpandedCtor.Parameters.push_back(std::move(Copy));
+			}
+		}
+
+		if (bExpandOk)
+		{
+			CompilerDetail::FPackExpansionCallbacks Callbacks;
+			Callbacks.SubstituteType = [this](const std::string& T, const std::unordered_map<std::string, std::string>& S)
+			{
+				return SubstituteTypeNameWith(T, S);
+			};
+			Callbacks.ReportError = [this](const std::string& Msg, const FSourceLocation& Loc)
+			{
+				ReportError(Msg, Loc);
+			};
+
+			for (const auto& BaseInit : RawConstructor.BaseInits)
+			{
+				FBaseCtorInit CopyInit;
+				CopyInit.BaseName = SubstituteTypeNameWith(BaseInit.BaseName, ActiveTypeSubst);
+				CopyInit.Location = BaseInit.Location;
+				CopyInit.Delimiter = BaseInit.Delimiter;
+				CopyInit.bHasTrailingComma = BaseInit.bHasTrailingComma;
+				if (!CompilerDetail::ExpandPackExprList(BaseInit.Args, ActiveTypeSubst, Callbacks, CopyInit.Args))
+				{
+					bExpandOk = false;
+					break;
+				}
+				ExpandedCtor.BaseInits.push_back(std::move(CopyInit));
+			}
+			if (bExpandOk)
+			{
+				for (const auto& FieldInit : RawConstructor.FieldInits)
+				{
+					FFieldCtorInit CopyInit;
+					CopyInit.FieldName = FieldInit.FieldName;
+					CopyInit.Location = FieldInit.Location;
+					CopyInit.Delimiter = FieldInit.Delimiter;
+					CopyInit.bHasTrailingComma = FieldInit.bHasTrailingComma;
+					if (!CompilerDetail::ExpandPackExprList(FieldInit.Args, ActiveTypeSubst, Callbacks, CopyInit.Args))
+					{
+						bExpandOk = false;
+						break;
+					}
+					ExpandedCtor.FieldInits.push_back(std::move(CopyInit));
+				}
+			}
+			if (bExpandOk && RawConstructor.Body)
+			{
+				ExpandedCtor.Body = CompilerDetail::ExpandPackSyntaxInBlock(*RawConstructor.Body, ActiveTypeSubst, Callbacks, bExpandOk);
+			}
+		}
+
+		bool bCompiled = false;
+		if (bExpandOk)
+		{
+			bCompiled = CompileConstructor(
+			    TypeLinkageName,
+			    TypeSimpleName,
+			    ExpandedCtor,
+			    *OwnFields,
+			    BaseTypeNames,
+			    OwnerTypeIndex,
+			    DeclModulePath,
+			    ExpandedCtor.Location);
+		}
+		ActiveTypeSubst = SavedSubst;
+		CurrentModulePath = SavedModule;
+		return bCompiled;
+	}
+
 	bool VeroScriptCompiler::ResolveConstructorForCall(
 	    const std::string& TypeLinkageName,
 	    const std::vector<std::string>& ArgTypeNames,
@@ -1800,7 +1975,8 @@ namespace VeroScript
 	    const bool bReportErrors,
 	    bool* OutAmbiguous,
 	    const bool bAllowExplicit,
-	    const bool bAllowParamUserDefinedConversions) const
+	    const bool bAllowParamUserDefinedConversions,
+	    const bool bCheckExplicitAfterSelection) const
 	{
 		OutConstructor = nullptr;
 		OutCtorKey.clear();
@@ -1812,6 +1988,7 @@ namespace VeroScript
 		{
 			return false;
 		}
+		SyncReturnDeductionCacheOwner();
 
 		const std::string TemplateBase = GenericTemplateBaseLinkage(TypeLinkageName);
 		const std::string LookupName = TemplateBase.empty() ? TypeLinkageName : TemplateBase;
@@ -1826,20 +2003,26 @@ namespace VeroScript
 		{
 			int Score = -1;
 			const FConstructorDecl* Constructor = nullptr;
+			const FConstructorDecl* RawConstructor = nullptr;
 			std::string DeclModulePath;
+			std::unordered_map<std::string, std::string> Subst;
+			bool bIsOwnTemplate = false;
+			bool bHasParamPack = false;
 		};
 
-		const auto ScoreConstructor =
-		    [&](const FConstructorDecl& Constructor, const std::string& DeclModulePath) -> int
+		const auto ScoreConstructorParams =
+		    [&](const std::vector<FFunctionParam>& Parameters,
+		        const std::string& DeclModulePath,
+		        const std::unordered_map<std::string, std::string>& Subst) -> int
 		{
-			if (!ParamsAcceptArgCount(Constructor.Parameters, ArgCount))
+			if (!ParamsAcceptArgCount(Parameters, ArgCount))
 			{
 				return -1;
 			}
 			const std::vector<std::string> ParamTypes =
-			    CanonicalParamTypeNames(Constructor.Parameters, DeclModulePath, OwnerSubst);
-			const bool bVariadic = IsVariadicParamList(Constructor.Parameters);
-			const std::size_t FixedCount = FixedParamCount(Constructor.Parameters);
+			    CanonicalParamTypeNames(Parameters, DeclModulePath, Subst);
+			const bool bVariadic = IsVariadicParamList(Parameters);
+			const std::size_t FixedCount = FixedParamCount(Parameters);
 			int Score = 0;
 			bool bAnyTypedArg = false;
 			bool bTypeMismatch = false;
@@ -1870,11 +2053,11 @@ namespace VeroScript
 			}
 			if (bVariadic && ArgCount > FixedCount)
 			{
-				std::string ElementType = Constructor.Parameters.back().TypeName;
+				std::string ElementType = Parameters.back().TypeName;
 				ElementType = CanonicalTypeNameForCoercion(
 				    QualifyTypeName(
 				        NormalizeTypeAlias(
-				            SubstituteTypeNameWith(ElementType, OwnerSubst),
+				            SubstituteTypeNameWith(ElementType, Subst),
 				            DeclModulePath),
 				        DeclModulePath));
 				for (std::size_t Index = FixedCount; Index < ArgCount; ++Index)
@@ -1906,20 +2089,186 @@ namespace VeroScript
 			}
 			for (const FConstructorDecl& Constructor : Constructors)
 			{
-				if (Constructor.bExplicit && !bAllowExplicit)
+				if (Constructor.bExplicit && !bAllowExplicit && !bCheckExplicitAfterSelection)
 				{
 					continue;
 				}
-				const int Score = ScoreConstructor(Constructor, DeclModulePath);
-				if (Score < -2)
+				const bool bOwnTemplate = !TemplateParameterNames(Constructor).empty();
+				const bool bHasPack = CompilerDetail::HasParameterPackInParams(Constructor.Parameters);
+
+				if (bOwnTemplate)
+				{
+					FFunctionDecl Signature;
+					Signature.Name = SimpleName;
+					Signature.ModulePath = DeclModulePath;
+					Signature.TypeParams = Constructor.TypeParams;
+					Signature.TypeParamDefaults = Constructor.TypeParamDefaults;
+					Signature.TemplateParameters = Constructor.TemplateParameters;
+					Signature.ReturnType = "void";
+					Signature.Bounds = Constructor.Bounds;
+					for (auto& Bound : Signature.Bounds)
+					{
+						Bound.InterfaceTypeName = SubstituteTypeNameWith(Bound.InterfaceTypeName, OwnerSubst);
+					}
+					for (auto& Default : Signature.TypeParamDefaults)
+					{
+						Default = SubstituteTypeNameWith(Default, OwnerSubst);
+					}
+					for (const auto& Parameter : Constructor.Parameters)
+					{
+						auto Copy = CloneFunctionParameter(Parameter);
+						Copy.TypeName = SubstituteTypeNameWith(Copy.TypeName, OwnerSubst);
+						Signature.Parameters.push_back(std::move(Copy));
+					}
+					std::vector<std::string> ConcreteArgs;
+					if (!TryInferGenericFunctionTypeParams(Signature, ArgTypeNames, {}, ConcreteArgs, &OwnerSubst))
+					{
+						continue;
+					}
+					auto CombinedSubst = OwnerSubst;
+					const auto& OwnNames = TemplateParameterNames(Signature);
+					for (std::size_t Idx = 0; Idx < OwnNames.size() && Idx < ConcreteArgs.size(); ++Idx)
+					{
+						CombinedSubst[OwnNames[Idx]] = ConcreteArgs[Idx];
+					}
+					const auto ConstraintCheck = CheckDeclarationConstraints(
+					    Constructor.TemplateParameters,
+					    Constructor.TypeParams,
+					    Signature.Bounds,
+					    Constructor.RequiresClause,
+					    ConcreteArgs,
+					    DeclModulePath,
+					    TypeLinkageName.rfind('.') == std::string::npos ? std::string{} : TypeLinkageName.substr(0, TypeLinkageName.rfind('.')),
+					    TypeLinkageName + "::" + SimpleName,
+					    Constructor.Location,
+					    Location,
+					    &OwnerSubst);
+					if (ConstraintCheck.Status != EConstraintCheckStatus::Satisfied)
+					{
+						if (ConstraintCheck.Status == EConstraintCheckStatus::HardError && bReportErrors)
+						{
+							ReportError(ConstraintCheck.Reason,
+							    ConstraintCheck.Location.Line > 0 ? ConstraintCheck.Location : Location);
+						}
+						continue;
+					}
+					std::vector<FFunctionParam> ExpandedParams;
+					if (CompilerDetail::HasParameterPackInParams(Signature.Parameters))
+					{
+						std::string PackErr;
+						if (!CompilerDetail::ExpandFunctionParameterList(
+						        Signature.Parameters, CombinedSubst,
+						        [this](const std::string& T, const std::unordered_map<std::string, std::string>& S)
+						        {
+							        return SubstituteTypeNameWith(T, S);
+						        },
+						        ExpandedParams, CombinedSubst, PackErr))
+						{
+							continue;
+						}
+					}
+					else
+					{
+						for (auto& P : Signature.Parameters)
+						{
+							P.TypeName = SubstituteTypeNameWith(P.TypeName, CombinedSubst);
+						}
+						ExpandedParams = std::move(Signature.Parameters);
+					}
+					const int Score = ScoreConstructorParams(ExpandedParams, DeclModulePath, CombinedSubst);
+					if (Score < 0)
+					{
+						continue;
+					}
+					FConstructorDecl TempCtor;
+					TempCtor.Access = Constructor.Access;
+					TempCtor.bExplicit = Constructor.bExplicit;
+					TempCtor.bDeleted = Constructor.bDeleted;
+					TempCtor.bDefaulted = Constructor.bDefaulted;
+					TempCtor.DeclMeta = Constructor.DeclMeta;
+					TempCtor.Location = Constructor.Location;
+					TempCtor.Parameters = std::move(ExpandedParams);
+					const std::string SpecKey = MakeConstructorKey(
+					    TypeLinkageName,
+					    SimpleName.empty() ? TypeNameLeaf(LookupName) : SimpleName,
+					    TempCtor,
+					    DeclModulePath,
+					    CombinedSubst);
+					auto It = ConstructorSpecializations.find(SpecKey);
+					if (It == ConstructorSpecializations.end())
+					{
+						FConstructorSpecialization Spec;
+						Spec.Declaration = &Constructor;
+						Spec.DeclModulePath = DeclModulePath;
+						Spec.Bindings = CombinedSubst;
+						Spec.bIsOwnTemplate = true;
+						Spec.Signature = std::make_unique<FConstructorDecl>(std::move(TempCtor));
+						It = ConstructorSpecializations.emplace(SpecKey, std::move(Spec)).first;
+					}
+					Scored.push_back(FCtorCandidate{
+					    Score, It->second.Signature.get(), &Constructor, DeclModulePath,
+					    std::move(CombinedSubst), true, bHasPack});
+					continue;
+				}
+
+				if (bHasPack)
+				{
+					std::unordered_map<std::string, std::string> ExpandedSubst = OwnerSubst;
+					std::vector<FFunctionParam> ExpandedParams;
+					std::string PackErr;
+					if (!CompilerDetail::ExpandFunctionParameterList(
+					        Constructor.Parameters, ExpandedSubst,
+					        [this](const std::string& T, const std::unordered_map<std::string, std::string>& S)
+					        {
+						        return SubstituteTypeNameWith(T, S);
+					        },
+					        ExpandedParams, ExpandedSubst, PackErr))
+					{
+						continue;
+					}
+					const int Score = ScoreConstructorParams(ExpandedParams, DeclModulePath, ExpandedSubst);
+					if (Score < -2 || Score == -1)
+					{
+						continue;
+					}
+					FConstructorDecl TempCtor;
+					TempCtor.Access = Constructor.Access;
+					TempCtor.bExplicit = Constructor.bExplicit;
+					TempCtor.bDeleted = Constructor.bDeleted;
+					TempCtor.bDefaulted = Constructor.bDefaulted;
+					TempCtor.DeclMeta = Constructor.DeclMeta;
+					TempCtor.Location = Constructor.Location;
+					TempCtor.Parameters = std::move(ExpandedParams);
+					const std::string SpecKey = MakeConstructorKey(
+					    TypeLinkageName,
+					    SimpleName.empty() ? TypeNameLeaf(LookupName) : SimpleName,
+					    TempCtor,
+					    DeclModulePath,
+					    ExpandedSubst);
+					auto It = ConstructorSpecializations.find(SpecKey);
+					if (It == ConstructorSpecializations.end())
+					{
+						FConstructorSpecialization Spec;
+						Spec.Declaration = &Constructor;
+						Spec.DeclModulePath = DeclModulePath;
+						Spec.Bindings = ExpandedSubst;
+						Spec.bIsOwnTemplate = false;
+						Spec.Signature = std::make_unique<FConstructorDecl>(std::move(TempCtor));
+						It = ConstructorSpecializations.emplace(SpecKey, std::move(Spec)).first;
+					}
+					Scored.push_back(FCtorCandidate{
+					    Score, It->second.Signature.get(), &Constructor, DeclModulePath,
+					    std::move(ExpandedSubst), false, true});
+					continue;
+				}
+
+				const int Score = ScoreConstructorParams(Constructor.Parameters, DeclModulePath, OwnerSubst);
+				if (Score < -2 || Score == -1)
 				{
 					continue;
 				}
-				if (Score == -1)
-				{
-					continue;
-				}
-				Scored.push_back(FCtorCandidate{Score, &Constructor, DeclModulePath});
+				Scored.push_back(FCtorCandidate{
+				    Score, &Constructor, &Constructor, DeclModulePath, OwnerSubst, false, false});
 			}
 		};
 
@@ -1968,23 +2317,100 @@ namespace VeroScript
 			return false;
 		}
 
-		int Best = std::numeric_limits<int>::min();
+		// Prefer viable scores (>= 0) over weak type-mismatch (-2).
+		std::vector<const FCtorCandidate*> Viable;
 		for (const FCtorCandidate& Entry : Scored)
 		{
-			Best = std::max(Best, Entry.Score);
-		}
-		// Prefer viable scores (>= 0) over weak type-mismatch (-2).
-		if (Best >= 0)
-		{
-			std::vector<const FCtorCandidate*> Ties;
-			for (const FCtorCandidate& Entry : Scored)
+			if (Entry.Score >= 0)
 			{
-				if (Entry.Score == Best)
+				Viable.push_back(&Entry);
+			}
+		}
+		if (!Viable.empty())
+		{
+			const auto BuildCallParams = [&](const FCtorCandidate& Candidate) -> std::vector<std::string>
+			{
+				std::vector<std::string> Params =
+				    CanonicalParamTypeNames(Candidate.Constructor->Parameters, Candidate.DeclModulePath, Candidate.Subst);
+				if (IsVariadicParamList(Candidate.Constructor->Parameters))
 				{
-					Ties.push_back(&Entry);
+					const std::size_t FixedCount = FixedParamCount(Candidate.Constructor->Parameters);
+					std::string ElementType = Candidate.Constructor->Parameters.back().TypeName;
+					ElementType = CanonicalTypeNameForCoercion(
+					    QualifyTypeName(
+					        NormalizeTypeAlias(
+					            SubstituteTypeNameWith(ElementType, Candidate.Subst),
+					            Candidate.DeclModulePath),
+					        Candidate.DeclModulePath));
+					Params.resize(FixedCount);
+					while (Params.size() < ArgCount)
+					{
+						Params.push_back(ElementType);
+					}
+				}
+				return Params;
+			};
+
+			std::vector<std::pair<const FCtorCandidate*, std::vector<std::string>>> Candidates;
+			Candidates.reserve(Viable.size());
+			for (const FCtorCandidate* Entry : Viable)
+			{
+				Candidates.emplace_back(Entry, BuildCallParams(*Entry));
+			}
+			const auto Original = Candidates;
+			Candidates.erase(
+			    std::remove_if(
+			        Candidates.begin(),
+			        Candidates.end(),
+			        [&](const auto& Candidate)
+			{
+				return std::any_of(
+				    Original.begin(),
+				    Original.end(),
+				    [&](const auto& Other)
+				{
+					return Other.first->Constructor != Candidate.first->Constructor &&
+					    PreferOperatorReferenceOverload(ArgTypeNames, Other.second, Candidate.second);
+				});
+			}),
+			    Candidates.end());
+			if (Candidates.size() > 1)
+			{
+				const bool bHasNonTemplate = std::any_of(Candidates.begin(), Candidates.end(),
+				    [](const auto& Entry) { return !Entry.first->bIsOwnTemplate; });
+				if (bHasNonTemplate)
+				{
+					Candidates.erase(
+					    std::remove_if(Candidates.begin(), Candidates.end(),
+					        [](const auto& Entry) { return Entry.first->bIsOwnTemplate; }),
+					    Candidates.end());
 				}
 			}
-			if (Ties.size() > 1)
+			if (Candidates.size() > 1)
+			{
+				const bool bHasNonPack = std::any_of(Candidates.begin(), Candidates.end(),
+				    [](const auto& Entry) { return !Entry.first->bHasParamPack; });
+				if (bHasNonPack)
+				{
+					Candidates.erase(
+					    std::remove_if(Candidates.begin(), Candidates.end(),
+					        [](const auto& Entry) { return Entry.first->bHasParamPack; }),
+					    Candidates.end());
+				}
+			}
+			if (Candidates.size() > 1)
+			{
+				const bool bHasNonVariadic = std::any_of(Candidates.begin(), Candidates.end(),
+				    [this](const auto& Entry) { return !IsVariadicParamList(Entry.first->Constructor->Parameters); });
+				if (bHasNonVariadic)
+				{
+					Candidates.erase(
+					    std::remove_if(Candidates.begin(), Candidates.end(),
+					        [this](const auto& Entry) { return IsVariadicParamList(Entry.first->Constructor->Parameters); }),
+					    Candidates.end());
+				}
+			}
+			if (Candidates.size() != 1)
 			{
 				if (OutAmbiguous)
 				{
@@ -1999,7 +2425,19 @@ namespace VeroScript
 				}
 				return false;
 			}
-			OutConstructor = Ties.front()->Constructor;
+			const FCtorCandidate* Selected = Candidates.front().first;
+			OutConstructor = Selected->Constructor;
+			if (OutConstructor->bExplicit && !bAllowExplicit && bCheckExplicitAfterSelection)
+			{
+				if (bReportErrors)
+				{
+					ReportError(
+					    "cannot use explicit constructor in implicit list-initialization: " + (SimpleName.empty() ? TypeLinkageName : SimpleName),
+					    Location);
+				}
+				OutConstructor = nullptr;
+				return false;
+			}
 			if (bReportErrors && OutConstructor->Access != EMemberAccess::Public)
 			{
 				FMemberAccessInfo Info;
@@ -2034,8 +2472,25 @@ namespace VeroScript
 			    TypeLinkageName,
 			    SimpleName.empty() ? TypeNameLeaf(LookupName) : SimpleName,
 			    *OutConstructor,
-			    Ties.front()->DeclModulePath,
-			    OwnerSubst);
+			    Selected->DeclModulePath,
+			    Selected->Subst);
+			if (Selected->bIsOwnTemplate && Module && !bInPureSignatureQuery &&
+			    FindFunctionIndex(OutCtorKey) == static_cast<std::uint16_t>(-1))
+			{
+				if (!const_cast<VeroScriptCompiler*>(this)->EnsureConstructorSpecialization(
+				        TypeLinkageName,
+				        SimpleName.empty() ? TypeNameLeaf(LookupName) : SimpleName,
+				        *Selected->RawConstructor,
+				        Selected->DeclModulePath,
+				        Selected->Subst,
+				        OutCtorKey,
+				        Location))
+				{
+					OutConstructor = nullptr;
+					OutCtorKey.clear();
+					return false;
+				}
+			}
 			return true;
 		}
 
@@ -2469,6 +2924,27 @@ namespace VeroScript
 		for (const auto& Field : Type.Fields)
 		{
 			if (Field.bHasInitCode || Runtime::IsReferenceTypeName(Field.DeclaredTypeName)) return false;
+			if (!Field.bHasDefault && ActiveProgram)
+			{
+				const std::string TemplateBase = GenericTemplateBaseLinkage(Type.Name);
+				const std::string LookupName = TemplateBase.empty() ? Type.Name : TemplateBase;
+				const std::size_t WantedArity = TypeParamArityFromLinkage(Type.Name);
+				for (const FStructDecl& SD : ActiveProgram->Structs)
+				{
+					if (GetSymbolLinkageName(SD.ModulePath, SD.bExported, SD.Name) == LookupName &&
+					    TemplateParameterNames(SD).size() == WantedArity)
+					{
+						for (const FFieldDecl& AstField : SD.Fields)
+						{
+							if (!AstField.bIsStatic && AstField.Name == Field.Name && AstField.DefaultValue)
+							{
+								return false;
+							}
+						}
+						break;
+					}
+				}
+			}
 			if (Field.TypeName != "bool" && Field.TypeName != "string" && Field.TypeName != "wstring" && !IsNumericTypeName(Field.TypeName) && !IsEnumTypeName(Field.TypeName))
 			{
 				return false;
@@ -3393,6 +3869,2243 @@ namespace VeroScript
 			FieldDesc.DeclMeta = Field.DeclMeta;
 			TypeDesc.Fields.push_back(std::move(FieldDesc));
 		}
+		return true;
+	}
+
+	namespace
+	{
+		struct FIntTypeRange
+		{
+			bool bValid = false;
+			bool bSigned = false;
+			int Bits = 0;
+			std::int64_t MinSigned = 0;
+			std::uint64_t MaxUnsigned = 0;
+		};
+
+		FIntTypeRange ClassifyIntType(const std::string& Type)
+		{
+			if (Type == "char" || Type == "int8")
+			{
+				return {true, true, 8, -128, 127};
+			}
+			if (Type == "unsigned char" || Type == "uint8")
+			{
+				return {true, false, 8, 0, 255};
+			}
+			if (Type == "short" || Type == "int16")
+			{
+				return {true, true, 16, -32768, 32767};
+			}
+			if (Type == "unsigned short" || Type == "uint16")
+			{
+				return {true, false, 16, 0, 65535};
+			}
+			if (Type == "int" || Type == "long" || Type == "int32")
+			{
+				return {true, true, 32, (std::numeric_limits<std::int32_t>::min)(), static_cast<std::uint64_t>((std::numeric_limits<std::int32_t>::max)())};
+			}
+			if (Type == "unsigned int" || Type == "unsigned long" || Type == "uint32")
+			{
+				return {true, false, 32, 0, (std::numeric_limits<std::uint32_t>::max)()};
+			}
+			if (Type == "int64")
+			{
+				return {true, true, 64, (std::numeric_limits<std::int64_t>::min)(), static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)())};
+			}
+			if (Type == "uint64")
+			{
+				return {true, false, 64, 0, (std::numeric_limits<std::uint64_t>::max)()};
+			}
+			return {};
+		}
+
+		bool IsFloatType(const std::string& Type)
+		{
+			return Type == "float" || Type == "double";
+		}
+
+		bool IntFitsInRange(const bool bValSigned, const std::int64_t SignedVal, const std::uint64_t UnsignedVal, const FIntTypeRange& Target)
+		{
+			if (bValSigned)
+			{
+				if (SignedVal < 0)
+				{
+					return Target.bSigned && SignedVal >= Target.MinSigned;
+				}
+				return static_cast<std::uint64_t>(SignedVal) <= Target.MaxUnsigned;
+			}
+			return UnsignedVal <= Target.MaxUnsigned;
+		}
+
+		bool IntExactRoundTripToFloat(const bool bValSigned, const std::int64_t SignedVal, const std::uint64_t UnsignedVal, const bool bTargetDouble)
+		{
+			if (bTargetDouble)
+			{
+				if (bValSigned)
+				{
+					const double D = static_cast<double>(SignedVal);
+					if (!std::isfinite(D) || D < -9223372036854775808.0 || D >= 9223372036854775808.0)
+					{
+						return false;
+					}
+					return static_cast<std::int64_t>(D) == SignedVal;
+				}
+				const double D = static_cast<double>(UnsignedVal);
+				if (!std::isfinite(D) || D < 0.0 || D >= 18446744073709551616.0)
+				{
+					return false;
+				}
+				return static_cast<std::uint64_t>(D) == UnsignedVal;
+			}
+			if (bValSigned)
+			{
+				const float F = static_cast<float>(SignedVal);
+				if (!std::isfinite(F) || F < -9223372036854775808.0f || F >= 9223372036854775808.0f)
+				{
+					return false;
+				}
+				return static_cast<std::int64_t>(F) == SignedVal;
+			}
+			const float F = static_cast<float>(UnsignedVal);
+			if (!std::isfinite(F) || F < 0.0f || F >= 18446744073709551616.0f)
+			{
+				return false;
+			}
+			return static_cast<std::uint64_t>(F) == UnsignedVal;
+		}
+
+		bool ExprReferencesAnyFieldName(const FExpr& Expr, const std::unordered_set<std::string>& ForbiddenNames, std::string& OutName)
+		{
+			switch (Expr.Kind)
+			{
+			case EExprKind::Identifier:
+				{
+					const auto& Id = static_cast<const FIdentifierExpr&>(Expr);
+					if (ForbiddenNames.count(Id.Name) != 0)
+					{
+						OutName = Id.Name;
+						return true;
+					}
+					return false;
+				}
+			case EExprKind::MemberAccess:
+				{
+					const auto& MA = static_cast<const FMemberAccessExpr&>(Expr);
+					if (MA.Object && MA.Object->Kind == EExprKind::This && ForbiddenNames.count(MA.Member) != 0)
+					{
+						OutName = MA.Member;
+						return true;
+					}
+					return MA.Object && ExprReferencesAnyFieldName(*MA.Object, ForbiddenNames, OutName);
+				}
+			case EExprKind::Unary:
+				{
+					const auto& U = static_cast<const FUnaryExpr&>(Expr);
+					return U.Operand && ExprReferencesAnyFieldName(*U.Operand, ForbiddenNames, OutName);
+				}
+			case EExprKind::Binary:
+				{
+					const auto& B = static_cast<const FBinaryExpr&>(Expr);
+					return (B.Left && ExprReferencesAnyFieldName(*B.Left, ForbiddenNames, OutName)) ||
+					    (B.Right && ExprReferencesAnyFieldName(*B.Right, ForbiddenNames, OutName));
+				}
+			case EExprKind::Conditional:
+				{
+					const auto& T = static_cast<const FConditionalExpr&>(Expr);
+					return (T.Condition && ExprReferencesAnyFieldName(*T.Condition, ForbiddenNames, OutName)) ||
+					    (T.ThenExpr && ExprReferencesAnyFieldName(*T.ThenExpr, ForbiddenNames, OutName)) ||
+					    (T.ElseExpr && ExprReferencesAnyFieldName(*T.ElseExpr, ForbiddenNames, OutName));
+				}
+			case EExprKind::Call:
+				{
+					const auto& C = static_cast<const FCallExpr&>(Expr);
+					if (C.CalleeExpr && ExprReferencesAnyFieldName(*C.CalleeExpr, ForbiddenNames, OutName))
+					{
+						return true;
+					}
+					for (const FExpr* Arg : C.GetArguments())
+					{
+						if (Arg && ExprReferencesAnyFieldName(*Arg, ForbiddenNames, OutName))
+						{
+							return true;
+						}
+					}
+					for (const auto& Entry : C.DesignatedEntries)
+					{
+						if (Entry.Value && ExprReferencesAnyFieldName(*Entry.Value, ForbiddenNames, OutName))
+						{
+							return true;
+						}
+					}
+					return false;
+				}
+			case EExprKind::MethodCall:
+				{
+					const auto& MC = static_cast<const FMethodCallExpr&>(Expr);
+					if (MC.Object && ExprReferencesAnyFieldName(*MC.Object, ForbiddenNames, OutName))
+					{
+						return true;
+					}
+					for (const FExpr* Arg : MC.GetArguments())
+					{
+						if (Arg && ExprReferencesAnyFieldName(*Arg, ForbiddenNames, OutName))
+						{
+							return true;
+						}
+					}
+					return false;
+				}
+			case EExprKind::IndexAccess:
+				{
+					const auto& IA = static_cast<const FIndexAccessExpr&>(Expr);
+					return (IA.Object && ExprReferencesAnyFieldName(*IA.Object, ForbiddenNames, OutName)) ||
+					    (IA.Index && ExprReferencesAnyFieldName(*IA.Index, ForbiddenNames, OutName));
+				}
+			case EExprKind::ArrayInit:
+				{
+					const auto& AI = static_cast<const FArrayInitExpr&>(Expr);
+					for (const auto& Elem : AI.Elements)
+					{
+						if (Elem && ExprReferencesAnyFieldName(*Elem, ForbiddenNames, OutName))
+						{
+							return true;
+						}
+					}
+					for (const auto& Entry : AI.DesignatedEntries)
+					{
+						if (Entry.Value && ExprReferencesAnyFieldName(*Entry.Value, ForbiddenNames, OutName))
+						{
+							return true;
+						}
+					}
+					return false;
+				}
+			case EExprKind::Ref:
+				{
+					const auto& R = static_cast<const FRefExpr&>(Expr);
+					return R.Operand && ExprReferencesAnyFieldName(*R.Operand, ForbiddenNames, OutName);
+				}
+			default:
+				return false;
+			}
+		}
+
+		bool IsBareArrayInitExpr(const FExpr* Expr)
+		{
+			return Expr && Expr->Kind == EExprKind::ArrayInit &&
+			    static_cast<const FArrayInitExpr*>(Expr)->TypeName.empty();
+		}
+
+		std::string StripArgQualifiersForCTAD(std::string Type)
+		{
+			Type.assign(Runtime::StripReferenceTypeName(Type));
+			Type.assign(Runtime::StripAllConstQualifiers(Type));
+			return Type;
+		}
+	}
+
+	bool VeroScriptCompiler::IsScalarInitializableTypeName(const std::string& TypeName) const
+	{
+		const std::string Bare(Runtime::StripAllConstQualifiers(
+		    NormalizeTypeAlias(SubstituteTypeName(TypeName))));
+		return Bare == "bool" || Bare == "char" || Bare == "unsigned char" ||
+		    Bare == "short" || Bare == "unsigned short" ||
+		    Bare == "int" || Bare == "unsigned int" ||
+		    Bare == "long" || Bare == "unsigned long" ||
+		    Bare == "int64" || Bare == "uint64" ||
+		    Bare == "float" || Bare == "double" ||
+		    Bare == "string" || Bare == "wstring" ||
+		    IsEnumTypeName(Bare);
+	}
+
+	bool VeroScriptCompiler::CheckListNarrowingConversion(
+	    const std::string& TargetTypeName,
+	    const std::string& SourceTypeName,
+	    const FExpr* SourceExpr,
+	    const FSourceLocation& Location,
+	    const bool bReportErrors) const
+	{
+		const std::string Target(Runtime::StripAllConstQualifiers(
+		    NormalizeTypeAlias(SubstituteTypeName(TargetTypeName))));
+		const std::string Source(Runtime::StripAllConstQualifiers(
+		    NormalizeTypeAlias(SubstituteTypeName(SourceTypeName))));
+		if (Target.empty() || Source.empty() || Target == Source)
+		{
+			return true;
+		}
+
+		const FIntTypeRange TargetInt = ClassifyIntType(Target);
+		const FIntTypeRange SourceInt = ClassifyIntType(Source);
+		const bool bTargetFloat = IsFloatType(Target);
+		const bool bSourceFloat = IsFloatType(Source);
+
+		const auto ReportNarrowing = [&]() -> bool
+		{
+			if (bReportErrors)
+			{
+				ReportError(
+				    "narrowing conversion from '" + Source + "' to '" + Target + "' is not allowed in list-initialization",
+				    Location);
+			}
+			return false;
+		};
+
+		// Evaluate compile-time constant if available.
+		bool bHasIntConst = false;
+		bool bIntConstSigned = false;
+		std::int64_t IntConstSigned = 0;
+		std::uint64_t IntConstUnsigned = 0;
+		bool bHasFloatConst = false;
+		double FloatConstVal = 0.0;
+
+		if (SourceExpr)
+		{
+			FBytecodeConstant Const;
+			if (const_cast<VeroScriptCompiler*>(this)->TryCompileDefaultConstant(*SourceExpr, Const))
+			{
+				switch (Const.Kind)
+				{
+				case EConstantKind::I8:
+					bHasIntConst = true; bIntConstSigned = true; IntConstSigned = Const.I8; break;
+				case EConstantKind::I16:
+					bHasIntConst = true; bIntConstSigned = true; IntConstSigned = Const.I16; break;
+				case EConstantKind::I32:
+					bHasIntConst = true; bIntConstSigned = true; IntConstSigned = Const.I32; break;
+				case EConstantKind::I64:
+					bHasIntConst = true; bIntConstSigned = true; IntConstSigned = Const.I64; break;
+				case EConstantKind::U8:
+					bHasIntConst = true; bIntConstSigned = false; IntConstUnsigned = Const.U8; break;
+				case EConstantKind::U16:
+					bHasIntConst = true; bIntConstSigned = false; IntConstUnsigned = Const.U16; break;
+				case EConstantKind::U32:
+					bHasIntConst = true; bIntConstSigned = false; IntConstUnsigned = Const.U32; break;
+				case EConstantKind::U64:
+					bHasIntConst = true; bIntConstSigned = false; IntConstUnsigned = Const.U64; break;
+				case EConstantKind::F32:
+					bHasFloatConst = true; FloatConstVal = Const.F32; break;
+				case EConstantKind::F64:
+					bHasFloatConst = true; FloatConstVal = Const.F64; break;
+				default:
+					break;
+				}
+			}
+			else
+			{
+				const FTemplateEvaluationResult Eval = const_cast<VeroScriptCompiler*>(this)->EvaluateTemplateExpression(
+				    *SourceExpr, CurrentModulePath, ActiveTypeSubst, CurrentNamespacePrefix, false);
+				if (Eval.Succeeded() && !Eval.Value.Type.bBoolean && !Eval.Value.Type.bEnum)
+				{
+					if (!Eval.Value.Type.bUnsigned)
+					{
+						bHasIntConst = true;
+						bIntConstSigned = true;
+						IntConstSigned = static_cast<std::int64_t>(Eval.Value.Bits);
+					}
+					else
+					{
+						bHasIntConst = true;
+						bIntConstSigned = false;
+						IntConstUnsigned = Eval.Value.Bits;
+					}
+				}
+			}
+		}
+
+		// Float -> Integer: ALWAYS narrowing (even 3.0).
+		if (bSourceFloat && TargetInt.bValid)
+		{
+			return ReportNarrowing();
+		}
+
+		// Double -> Float: narrowing unless finite constant round-trips exactly.
+		if (Source == "double" && Target == "float")
+		{
+			if (bHasFloatConst && std::isfinite(FloatConstVal) &&
+			    static_cast<double>(static_cast<float>(FloatConstVal)) == FloatConstVal)
+			{
+				return true;
+			}
+			return ReportNarrowing();
+		}
+
+		// Integer -> Float: check lossless range, else require exact constant round-trip.
+		if (SourceInt.bValid && bTargetFloat)
+		{
+			const bool bTargetDouble = (Target == "double");
+			if ((bTargetDouble && SourceInt.Bits <= 32) || (!bTargetDouble && SourceInt.Bits <= 16))
+			{
+				return true;
+			}
+			if (bHasIntConst && IntExactRoundTripToFloat(bIntConstSigned, IntConstSigned, IntConstUnsigned, bTargetDouble))
+			{
+				return true;
+			}
+			return ReportNarrowing();
+		}
+
+		// Integer -> Integer: check range inclusion, else require in-range constant.
+		if (SourceInt.bValid && TargetInt.bValid)
+		{
+			const bool bAlwaysFits =
+			    (SourceInt.bSigned == TargetInt.bSigned && SourceInt.Bits <= TargetInt.Bits) ||
+			    (!SourceInt.bSigned && TargetInt.bSigned && SourceInt.Bits < TargetInt.Bits);
+			if (bAlwaysFits)
+			{
+				return true;
+			}
+			if (bHasIntConst && IntFitsInRange(bIntConstSigned, IntConstSigned, IntConstUnsigned, TargetInt))
+			{
+				return true;
+			}
+			return ReportNarrowing();
+		}
+
+		// Numeric -> bool in list-init is narrowing.
+		if (Target == "bool" && (SourceInt.bValid || bSourceFloat))
+		{
+			return ReportNarrowing();
+		}
+
+		return true;
+	}
+
+	bool VeroScriptCompiler::CompileScalarTypeConstruction(
+	    const std::string& TargetTypeName,
+	    const std::vector<const FExpr*>& Args,
+	    const bool bIsBraceInit,
+	    FEmitter& Emitter,
+	    const FSourceLocation& Location)
+	{
+		const std::string EffectiveTarget(Runtime::StripAllConstQualifiers(
+		    NormalizeTypeAlias(SubstituteTypeName(TargetTypeName))));
+		if (Args.size() > 1)
+		{
+			ReportError(
+			    "direct initialization of '" + DisplayTypeName(EffectiveTarget) + "' accepts at most one argument",
+			    Location);
+			return false;
+		}
+		if (Args.empty())
+		{
+			return EmitDefaultInitializedValue(Emitter, EffectiveTarget, Location);
+		}
+		const FExpr* Arg = Args.front();
+		if (!Arg)
+		{
+			ReportError("missing scalar initializer argument", Location);
+			return false;
+		}
+		if (IsBareArrayInitExpr(Arg))
+		{
+			ReportError(
+			    "cannot initialize scalar '" + DisplayTypeName(EffectiveTarget) + "' from nested braced-init-list",
+			    Arg->Location);
+			return false;
+		}
+		const std::string PreviousExpected = ExpressionExpectedType;
+		ExpressionExpectedType = EffectiveTarget;
+		const bool bCompiled = CompileExpression(*Arg);
+		ExpressionExpectedType = PreviousExpected;
+		if (!bCompiled)
+		{
+			return false;
+		}
+		std::string SourceType;
+		if (!TryResolveExprTypeName(*Arg, SourceType))
+		{
+			ReportErrorId(
+			    "diag.cannot_convert_expression_of_unknown_type_to",
+			    Arg->Location.Line > 0 ? Arg->Location : Location,
+			    {DisplayTypeName(EffectiveTarget)});
+			return false;
+		}
+		if (bIsBraceInit)
+		{
+			if (!CheckListNarrowingConversion(
+			        EffectiveTarget,
+			        SourceType,
+			        Arg,
+			        Arg->Location.Line > 0 ? Arg->Location : Location,
+			        true))
+			{
+				return false;
+			}
+		}
+		return EmitValueCoercionBetweenTypes(
+		    Emitter,
+		    EffectiveTarget,
+		    NormalizeTypeAlias(SourceType),
+		    Arg->Location.Line > 0 ? Arg->Location : Location,
+		    true,
+		    IsConstAssignTarget(*Arg));
+	}
+
+	bool VeroScriptCompiler::TryGetAggregateStructInfo(
+	    const std::string& TypeLinkageName,
+	    FAggregateStructInfo& OutInfo,
+	    const bool bForDesignated,
+	    const FSourceLocation& Location) const
+	{
+		OutInfo = {};
+		if (!ActiveProgram || TypeLinkageName.empty())
+		{
+			return false;
+		}
+		const std::string BareLinkage(Runtime::StripAllConstQualifiers(TypeLinkageName));
+		const std::string TemplateBase = GenericTemplateBaseLinkage(BareLinkage);
+		const std::string LookupName = TemplateBase.empty() ? BareLinkage : TemplateBase;
+		const std::size_t WantedArity = TypeParamArityFromLinkage(BareLinkage);
+
+		const FStructDecl* FoundDecl = nullptr;
+		bool bFromBuiltins = false;
+		for (const FStructDecl& StructDecl : ActiveProgram->Structs)
+		{
+			if (GetSymbolLinkageName(StructDecl.ModulePath, StructDecl.bExported, StructDecl.Name) == LookupName &&
+			    TemplateParameterNames(StructDecl).size() == WantedArity)
+			{
+				FoundDecl = &StructDecl;
+				break;
+			}
+		}
+		if (!FoundDecl)
+		{
+			for (const FStructDecl& StructDecl : BuiltinStructTemplates)
+			{
+				if (GetSymbolLinkageName(StructDecl.ModulePath, StructDecl.bExported, StructDecl.Name) == LookupName &&
+				    TemplateParameterNames(StructDecl).size() == WantedArity)
+				{
+					FoundDecl = &StructDecl;
+					bFromBuiltins = true;
+					break;
+				}
+			}
+		}
+		if (!FoundDecl)
+		{
+			return false;
+		}
+		const bool bIsBuiltinPair = bFromBuiltins && (FoundDecl->Name == "pair" || FoundDecl->Name == "std.pair");
+		if (bForDesignated && bIsBuiltinPair)
+		{
+			return false;
+		}
+		// Other builtin templates (e.g. optional, reflection infos) are not user aggregates.
+		if (bFromBuiltins && !bIsBuiltinPair)
+		{
+			return false;
+		}
+		// Restricted script struct aggregate rules (Section 3.2(4)):
+		// No user-declared constructors, no user-declared destructor, no base classes, no interfaces.
+		if (!FoundDecl->Constructors.empty() ||
+		    FoundDecl->Destructor != nullptr ||
+		    !FoundDecl->BaseTypeName.empty() ||
+		    !FoundDecl->InterfaceTypeNames.empty())
+		{
+			return false;
+		}
+
+		std::unordered_map<std::string, std::string> OwnerSubst;
+		if (!TemplateBase.empty())
+		{
+			if (!TryBuildGenericOwnerSubst(BareLinkage, OwnerSubst, Location))
+			{
+				return false;
+			}
+		}
+
+		std::vector<const FFieldDecl*> InstanceFields;
+		for (const FFieldDecl& Field : FoundDecl->Fields)
+		{
+			if (Field.bIsStatic)
+			{
+				continue;
+			}
+			if (Field.Access != EMemberAccess::Public)
+			{
+				return false;
+			}
+			const std::string SubstFieldType = OwnerSubst.empty()
+			    ? Field.TypeName
+			    : SubstituteTypeNameWith(Field.TypeName, OwnerSubst);
+			if (Runtime::IsReferenceTypeName(SubstFieldType))
+			{
+				return false;
+			}
+			InstanceFields.push_back(&Field);
+		}
+
+		OutInfo.Decl = FoundDecl;
+		OutInfo.TypeLinkage = BareLinkage;
+		OutInfo.DeclModulePath = FoundDecl->ModulePath;
+		OutInfo.OwnerSubst = std::move(OwnerSubst);
+		OutInfo.Fields = std::move(InstanceFields);
+		OutInfo.bIsBuiltinPair = bIsBuiltinPair;
+		return true;
+	}
+
+	bool VeroScriptCompiler::EnsureAggregateFieldDefaultHelper(
+	    const std::string& TypeLinkageName,
+	    const std::uint16_t TypeIndex,
+	    const FAggregateStructInfo& Info,
+	    const std::size_t FieldIndex,
+	    const FSourceLocation& Location,
+	    std::uint16_t& OutFunctionIndex)
+	{
+		const FFieldDecl& Field = *Info.Fields[FieldIndex];
+		const std::string HelperKey = TypeLinkageName + "::$agg_default_" + Field.Name;
+		const std::uint16_t Existing = FindFunctionIndex(HelperKey);
+		if (Existing != static_cast<std::uint16_t>(-1))
+		{
+			OutFunctionIndex = Existing;
+			return true;
+		}
+
+		// Reject forward references to this field or later uninitialized fields.
+		if (Field.DefaultValue)
+		{
+			std::unordered_set<std::string> LaterFields;
+			for (std::size_t J = FieldIndex; J < Info.Fields.size(); ++J)
+			{
+				LaterFields.insert(Info.Fields[J]->Name);
+			}
+			std::string BadField;
+			if (ExprReferencesAnyFieldName(*Field.DefaultValue, LaterFields, BadField))
+			{
+				ReportError(
+				    "field default initializer for '" + Field.Name + "' cannot read uninitialized field '" + BadField + "'",
+				    Field.DefaultValue->Location.Line > 0 ? Field.DefaultValue->Location : Location);
+				return false;
+			}
+		}
+
+		const std::string RawFieldType = QualifyTypeName(
+		    NormalizeTypeAlias(
+		        Info.OwnerSubst.empty() ? Field.TypeName : SubstituteTypeNameWith(Field.TypeName, Info.OwnerSubst),
+		        Info.DeclModulePath),
+		    Info.DeclModulePath);
+		const std::string FieldType = NormalizeTypeQualifiers(RawFieldType, false, Info.DeclModulePath).ValueType();
+
+		if (!EnsureFunctionStub(HelperKey, FieldType, 0, true, TypeIndex, false, Field.Location))
+		{
+			return false;
+		}
+		const std::uint16_t HelperIndex = FindFunctionIndex(HelperKey);
+		if (HelperIndex == static_cast<std::uint16_t>(-1))
+		{
+			return false;
+		}
+
+		// Save outer compilation state.
+		FBytecodeFunction* const SavedFunction = CurrentFunction;
+		std::vector<FScope> SavedScopes;
+		SavedScopes.swap(Scopes);
+		std::vector<std::unordered_map<std::string, std::string>> SavedAliases;
+		SavedAliases.swap(LocalTypeAliasScopes);
+		const auto SavedSubst = ActiveTypeSubst;
+		const auto SavedModule = CurrentModulePath;
+		const auto SavedOwner = CurrentOwnerTypeLinkage;
+		const auto SavedAccess = CurrentAccessFunctionLinkage;
+		const auto SavedNamespace = CurrentNamespacePrefix;
+		const auto SavedReturnType = CurrentFunctionReturnType;
+		const auto SavedExpected = ExpressionExpectedType;
+		const auto SavedNextLocal = NextLocalSlot;
+		const auto SavedNextAssignTemp = NextAssignTempId;
+		const auto SavedBraceDirect = bCurrentBraceInitIsDirect;
+
+		CurrentFunction = &Module->Functions[HelperIndex];
+		CurrentFunction->Code.clear();
+		CurrentFunction->DebugLines.clear();
+		CurrentFunction->LocalCount = 0;
+		NextLocalSlot = 0;
+		NextAssignTempId = 0;
+		ActiveTypeSubst = Info.OwnerSubst;
+		CurrentModulePath = Info.DeclModulePath;
+		CurrentOwnerTypeLinkage = TypeLinkageName;
+		CurrentAccessFunctionLinkage = TypeLinkageName + "::@initializer";
+		CurrentNamespacePrefix = NamespaceFromFunctionLinkage(CurrentAccessFunctionLinkage);
+		CurrentFunctionReturnType = FieldType;
+		ExpressionExpectedType = FieldType;
+		bCurrentBraceInitIsDirect = (Field.InitializerKind == EInitializerKind::DirectBrace);
+
+		FEmitter HelperEmitter = MakeEmitter();
+		bool bOk = false;
+		if (Field.DefaultValue->Kind == EExprKind::MapInit)
+		{
+			bOk = CompileMapInit(FieldType, static_cast<const FMapInitExpr&>(*Field.DefaultValue), HelperEmitter, Field.Location);
+		}
+		else
+		{
+			bOk = CompileExpression(*Field.DefaultValue) &&
+			    EmitValueCoercionForTarget(HelperEmitter, FieldType, *Field.DefaultValue, Field.Location);
+		}
+		if (bOk && NeedsPassByValueCopy(FieldType) && !CanTransferCoercedValue(*Field.DefaultValue, FieldType))
+		{
+			EmitValueCopy(HelperEmitter, FieldType);
+		}
+		if (bOk)
+		{
+			HelperEmitter.Emit(EOpcode::Return);
+		}
+		CurrentFunction->LocalCount = (std::max)(CurrentFunction->LocalCount, NextLocalSlot);
+
+		// Restore outer compilation state.
+		Scopes.swap(SavedScopes);
+		LocalTypeAliasScopes.swap(SavedAliases);
+		CurrentFunction = SavedFunction;
+		ActiveTypeSubst = SavedSubst;
+		CurrentModulePath = SavedModule;
+		CurrentOwnerTypeLinkage = SavedOwner;
+		CurrentAccessFunctionLinkage = SavedAccess;
+		CurrentNamespacePrefix = SavedNamespace;
+		CurrentFunctionReturnType = SavedReturnType;
+		ExpressionExpectedType = SavedExpected;
+		NextLocalSlot = SavedNextLocal;
+		NextAssignTempId = SavedNextAssignTemp;
+		bCurrentBraceInitIsDirect = SavedBraceDirect;
+
+		if (!bOk)
+		{
+			return false;
+		}
+		OutFunctionIndex = HelperIndex;
+		return true;
+	}
+
+	bool VeroScriptCompiler::EmitAggregateConstruction(
+	    const std::string& TypeLinkageName,
+	    const std::uint16_t TypeIndex,
+	    const FAggregateStructInfo& Info,
+	    const std::vector<const FExpr*>& PositionalArgs,
+	    const std::vector<FDesignatedInitEntry>* DesignatedEntries,
+	    const bool bIsBraceInit,
+	    FEmitter& Emitter,
+	    const FSourceLocation& Location)
+	{
+		std::vector<const FExpr*> FieldExprs(Info.Fields.size(), nullptr);
+		if (DesignatedEntries != nullptr)
+		{
+			int LastIndex = -1;
+			for (const FDesignatedInitEntry& Entry : *DesignatedEntries)
+			{
+				int FoundIndex = -1;
+				for (std::size_t I = 0; I < Info.Fields.size(); ++I)
+				{
+					if (Info.Fields[I]->Name == Entry.FieldName)
+					{
+						FoundIndex = static_cast<int>(I);
+						break;
+					}
+				}
+				if (FoundIndex < 0)
+				{
+					// Provide specific diagnostic if it's a static field, private field, or method.
+					const FSourceLocation ErrLoc = Entry.FieldLocation.Line > 0 ? Entry.FieldLocation : Location;
+					if (Info.Decl)
+					{
+						for (const FFieldDecl& F : Info.Decl->Fields)
+						{
+							if (F.Name == Entry.FieldName && F.bIsStatic)
+							{
+								ReportError("designated initializer cannot target static field '" + Entry.FieldName + "'", ErrLoc);
+								return false;
+							}
+						}
+						for (const FMethodDecl& M : Info.Decl->Methods)
+						{
+							if (M.Name == Entry.FieldName)
+							{
+								ReportError("designated initializer cannot target method '" + Entry.FieldName + "'", ErrLoc);
+								return false;
+							}
+						}
+					}
+					ReportError("unknown field '" + Entry.FieldName + "' in designated initializer", ErrLoc);
+					return false;
+				}
+				if (FoundIndex == LastIndex)
+				{
+					ReportError(
+					    "duplicate designated initializer for field '" + Entry.FieldName + "'",
+					    Entry.FieldLocation.Line > 0 ? Entry.FieldLocation : Location);
+					return false;
+				}
+				if (FoundIndex < LastIndex)
+				{
+					ReportError(
+					    "designated initializer for field '" + Entry.FieldName + "' is out of declaration order",
+					    Entry.FieldLocation.Line > 0 ? Entry.FieldLocation : Location);
+					return false;
+				}
+				LastIndex = FoundIndex;
+				FieldExprs[static_cast<std::size_t>(FoundIndex)] = Entry.Value.get();
+			}
+		}
+		else
+		{
+			if (PositionalArgs.size() > Info.Fields.size())
+			{
+				ReportError(
+				    "too many initializers for aggregate struct '" + DisplayTypeName(TypeLinkageName) + "'",
+				    Location);
+				return false;
+			}
+			for (std::size_t I = 0; I < PositionalArgs.size(); ++I)
+			{
+				FieldExprs[I] = PositionalArgs[I];
+			}
+		}
+
+		// Keep the partially initialized struct on the operand stack so exception
+		// unwinding destroys completed fields in reverse order if a later field throws.
+		Emitter.EmitU16Operand(EOpcode::NewUninitializedObject, TypeIndex);
+
+		const auto& BoundFields = Module->Types[TypeIndex].Fields;
+		for (std::size_t I = 0; I < Info.Fields.size(); ++I)
+		{
+			const FFieldDecl& Field = *Info.Fields[I];
+			const std::string RawFieldType = QualifyTypeName(
+			    NormalizeTypeAlias(
+			        Info.OwnerSubst.empty() ? Field.TypeName : SubstituteTypeNameWith(Field.TypeName, Info.OwnerSubst),
+			        Info.DeclModulePath),
+			    Info.DeclModulePath);
+			const std::string FieldType = NormalizeTypeQualifiers(RawFieldType, false, Info.DeclModulePath).ValueType();
+
+			Emitter.Emit(EOpcode::Dup);
+			if (const FExpr* ExplicitExpr = FieldExprs[I])
+			{
+				const std::string PreviousExpected = ExpressionExpectedType;
+				const bool PreviousBraceDirect = bCurrentBraceInitIsDirect;
+				ExpressionExpectedType = FieldType;
+				bCurrentBraceInitIsDirect = false;
+				const bool bCompiled = CompileExpression(*ExplicitExpr);
+				if (!bCompiled)
+				{
+					ExpressionExpectedType = PreviousExpected;
+					bCurrentBraceInitIsDirect = PreviousBraceDirect;
+					return false;
+				}
+				if (bIsBraceInit && !IsBareArrayInitExpr(ExplicitExpr))
+				{
+					std::string SourceType;
+					if (TryResolveExprTypeName(*ExplicitExpr, SourceType))
+					{
+						if (!CheckListNarrowingConversion(
+						        FieldType,
+						        SourceType,
+						        ExplicitExpr,
+						        ExplicitExpr->Location.Line > 0 ? ExplicitExpr->Location : Location,
+						        true))
+						{
+							ExpressionExpectedType = PreviousExpected;
+							bCurrentBraceInitIsDirect = PreviousBraceDirect;
+							return false;
+						}
+					}
+				}
+				const bool bCoerced = EmitValueCoercionForTarget(
+				    Emitter, FieldType, *ExplicitExpr, ExplicitExpr->Location.Line > 0 ? ExplicitExpr->Location : Location);
+				ExpressionExpectedType = PreviousExpected;
+				bCurrentBraceInitIsDirect = PreviousBraceDirect;
+				if (!bCoerced)
+				{
+					return false;
+				}
+				if (NeedsPassByValueCopy(FieldType) && !CanTransferCoercedValue(*ExplicitExpr, FieldType))
+				{
+					EmitValueCopy(Emitter, FieldType);
+				}
+			}
+			else
+			{
+				// Omitted field: use declaration default if present, else default-initialize.
+				const auto BoundIt = std::find_if(BoundFields.begin(), BoundFields.end(),
+				    [&](const FBytecodeFieldDesc& Candidate)
+				{
+					return Candidate.Name == Field.Name;
+				});
+				if (Field.DefaultValue)
+				{
+					if (BoundIt != BoundFields.end() && BoundIt->bHasDefault)
+					{
+						const FBytecodeConstant& Value = BoundIt->DefaultValue;
+						if (Value.Kind == EConstantKind::Bool)
+						{
+							Emitter.EmitU8Operand(EOpcode::ConstBool, Value.Bool ? 1 : 0);
+						}
+						else
+						{
+							const EOpcode Opcode =
+							    (Value.Kind == EConstantKind::Str || Value.Kind == EConstantKind::WStr)
+							    ? EOpcode::ConstStr
+							    : (Value.Kind == EConstantKind::F32 || Value.Kind == EConstantKind::F64)
+							    ? EOpcode::ConstF64
+							    : EOpcode::ConstI32;
+							Emitter.EmitU16Operand(Opcode, AddConstant(Value));
+						}
+					}
+					else
+					{
+						std::uint16_t HelperIndex = static_cast<std::uint16_t>(-1);
+						if (!EnsureAggregateFieldDefaultHelper(TypeLinkageName, TypeIndex, Info, I, Location, HelperIndex))
+						{
+							return false;
+						}
+						Emitter.Emit(EOpcode::Dup);
+						Emitter.EmitCallBoundMethod(HelperIndex, 0);
+					}
+				}
+				else if (Field.bIsConst)
+				{
+					ReportError(
+					    "const field '" + Field.Name + "' in aggregate '" + DisplayTypeName(TypeLinkageName) + "' must be initialized",
+					    Location);
+					return false;
+				}
+				else
+				{
+					if (!EmitDefaultInitializedValue(Emitter, FieldType, Location))
+					{
+						return false;
+					}
+				}
+			}
+			Emitter.EmitU16Operand(EOpcode::StoreField, AddString(Field.Name));
+			Emitter.Emit(EOpcode::Pop);
+		}
+
+		return true;
+	}
+
+	bool VeroScriptCompiler::CompileBraceListInit(
+	    const std::string& TargetTypeName,
+	    const FArrayInitExpr& Init,
+	    const bool bDirectInit,
+	    FEmitter& Emitter,
+	    const FSourceLocation& Location)
+	{
+		const std::string EffectiveType = NormalizeTypeAlias(SubstituteTypeName(TargetTypeName));
+		const std::string BareType(Runtime::StripAllConstQualifiers(EffectiveType));
+		if (BareType.empty())
+		{
+			ReportError("braced-init-list requires a target type", Location);
+			return false;
+		}
+
+		// 1. Native array T[N]
+		if (Runtime::IsNativeArrayTypeName(BareType))
+		{
+			if (Init.bIsDesignated)
+			{
+				ReportError("designated initializers are not supported for native arrays", Location);
+				return false;
+			}
+			return CompileNativeArrayInit(BareType, Init, Emitter, Location);
+		}
+
+		// 2. Containers & maps
+		if (Runtime::IsDynamicArrayTypeName(BareType) || Runtime::IsSetTypeName(BareType) ||
+		    Runtime::IsMultiSetTypeName(BareType) || Runtime::IsOrderedMultiSetTypeName(BareType) ||
+		    Runtime::IsDequeTypeName(BareType) || Runtime::IsQueueTypeName(BareType) ||
+		    Runtime::IsStackTypeName(BareType))
+		{
+			if (Init.bIsDesignated)
+			{
+				ReportError("designated initializers are not supported for container '" + DisplayTypeName(BareType) + "'", Location);
+				return false;
+			}
+			return CompileContainerListInit(BareType, Init, Emitter, Location);
+		}
+		if (Runtime::IsMapTypeName(BareType) || Runtime::IsOrderedMapTypeName(BareType))
+		{
+			if (Init.bIsDesignated || !Init.Elements.empty())
+			{
+				ReportError("map initializer requires key:value entries", Location);
+				return false;
+			}
+			Emitter.EmitU16Operand(
+			    Runtime::IsOrderedMapTypeName(BareType) ? EOpcode::NewOrderedMap : EOpcode::NewMap,
+			    AddString(BareType));
+			return true;
+		}
+
+		// 3. Scalars & enums
+		if (IsScalarInitializableTypeName(BareType))
+		{
+			if (Init.bIsDesignated)
+			{
+				ReportError("designated initializers are not supported for scalar type '" + DisplayTypeName(BareType) + "'", Location);
+				return false;
+			}
+			std::vector<const FExpr*> Args;
+			Args.reserve(Init.Elements.size());
+			for (const auto& Elem : Init.Elements)
+			{
+				Args.push_back(Elem.get());
+			}
+			return CompileScalarTypeConstruction(BareType, Args, true, Emitter, Location);
+		}
+
+		// 4. Host types
+		if (ActiveBindings && ActiveBindings->FindType(BareType) != nullptr)
+		{
+			if (Init.bIsDesignated)
+			{
+				ReportError("designated initializers are not supported for host type '" + DisplayTypeName(BareType) + "'", Location);
+				return false;
+			}
+			FCallExpr HostCall(BareType, {});
+			HostCall.Location = Location;
+			HostCall.bIsBraceInit = true;
+			HostCall.BorrowArgumentsFrom(Init.Elements);
+			return CompileExpression(HostCall);
+		}
+
+		// 5. Script struct / class
+		std::string ResolvedLinkage;
+		std::uint16_t TypeIndex = static_cast<std::uint16_t>(-1);
+		if (!EnsureStructTypeResolved(BareType, ResolvedLinkage, &TypeIndex, Location))
+		{
+			const std::string LookupLinkage = ResolveTypeLinkageName(BareType, CurrentModulePath);
+			if (!LookupLinkage.empty() && !IsInterfaceTypeName(LookupLinkage))
+			{
+				TypeIndex = FindOrAddType(LookupLinkage);
+				if (TypeIndex != static_cast<std::uint16_t>(-1))
+				{
+					ResolvedLinkage = LookupLinkage;
+				}
+			}
+		}
+		if (ResolvedLinkage.empty() || TypeIndex == static_cast<std::uint16_t>(-1))
+		{
+			if (!bHasError)
+			{
+				ReportError("brace list initializer is not supported for " + DisplayTypeName(BareType), Location);
+			}
+			return false;
+		}
+		if (IsInterfaceTypeName(ResolvedLinkage))
+		{
+			ReportError("cannot construct interface type: " + DisplayTypeName(BareType), Location);
+			return false;
+		}
+
+		// Designated initializer: must be an eligible script struct aggregate (not builtin pair).
+		if (Init.bIsDesignated)
+		{
+			FAggregateStructInfo AggInfo;
+			if (!TryGetAggregateStructInfo(ResolvedLinkage, AggInfo, true, Location))
+			{
+				ReportError(
+				    "designated initializers require a qualifying aggregate struct: " + DisplayTypeName(BareType),
+				    Location);
+				return false;
+			}
+			return EmitAggregateConstruction(
+			    ResolvedLinkage, TypeIndex, AggInfo, {}, &Init.DesignatedEntries, true, Emitter, Location);
+		}
+
+		std::vector<const FExpr*> PositionalArgs;
+		PositionalArgs.reserve(Init.Elements.size());
+		for (const auto& Elem : Init.Elements)
+		{
+			PositionalArgs.push_back(Elem.get());
+		}
+
+		// Single-argument same-type copy when no user constructors exist.
+		if (PositionalArgs.size() == 1 && PositionalArgs[0] && PositionalArgs[0]->Kind != EExprKind::Ref &&
+		    !TypeHasUserConstructors(ResolvedLinkage))
+		{
+			std::string SingleArgType;
+			if (TryResolveExprTypeName(*PositionalArgs[0], SingleArgType) &&
+			    CanonicalTypeNameForCoercion(SingleArgType) == CanonicalTypeNameForCoercion(ResolvedLinkage))
+			{
+				if (!CompileExpression(*PositionalArgs[0]))
+				{
+					return false;
+				}
+				if (NeedsPassByValueCopy(ResolvedLinkage) && !CanTransferCoercedValue(*PositionalArgs[0], ResolvedLinkage))
+				{
+					EmitValueCopy(Emitter, ResolvedLinkage);
+				}
+				return true;
+			}
+		}
+
+		// User-defined constructors (struct or class).
+		if (TypeHasUserConstructors(ResolvedLinkage))
+		{
+			std::vector<std::string> CtorArgTypes;
+			CtorArgTypes.reserve(PositionalArgs.size());
+			for (const FExpr* ArgExpr : PositionalArgs)
+			{
+				if (!ArgExpr)
+				{
+					CtorArgTypes.emplace_back();
+					continue;
+				}
+				std::string ArgType;
+				const std::string PreviousExpected = ExpressionExpectedType;
+				ExpressionExpectedType.clear();
+				const bool bResolved = TryResolveExprTypeName(*ArgExpr, ArgType);
+				const std::string Encoded = bResolved ? EncodeOperatorArgType(*ArgExpr) : std::string{};
+				ExpressionExpectedType = PreviousExpected;
+				CtorArgTypes.push_back(Encoded);
+			}
+
+			const FConstructorDecl* MatchingCtor = nullptr;
+			std::string CtorKey;
+			if (!ResolveConstructorForCall(
+			        ResolvedLinkage,
+			        CtorArgTypes,
+			        MatchingCtor,
+			        CtorKey,
+			        Location,
+			        true,
+			        nullptr,
+			        bDirectInit,
+			        true,
+			        !bDirectInit) ||
+			    !MatchingCtor)
+			{
+				return false;
+			}
+			std::uint16_t CtorIndex = FindFunctionIndex(CtorKey);
+			if (CtorIndex == static_cast<std::uint16_t>(-1) &&
+			    EnsureFunctionStub(CtorKey, "void", static_cast<std::uint8_t>(MatchingCtor->Parameters.size()),
+			        true, TypeIndex, false, Location))
+			{
+				CtorIndex = FindFunctionIndex(CtorKey);
+			}
+			if (CtorIndex == static_cast<std::uint16_t>(-1))
+			{
+				ReportErrorId("diag.no_matching_constructor_for_type", Location, {DisplayTypeName(BareType)});
+				return false;
+			}
+			std::unordered_map<std::string, std::string> OwnerSubst;
+			if (!TryBuildGenericOwnerSubst(ResolvedLinkage, OwnerSubst, Location))
+			{
+				ReportError("failed to resolve type arguments for constructor: " + DisplayTypeName(BareType), Location);
+				return false;
+			}
+			if (!RequireConcreteType(ResolvedLinkage, Location))
+			{
+				return false;
+			}
+
+			Emitter.EmitU16Operand(EOpcode::NewUninitializedObject, TypeIndex);
+			const std::uint16_t CtorTemp = Module->Types[TypeIndex].Kind == EScriptObjectKind::Class
+			    ? static_cast<std::uint16_t>(-1)
+			    : AllocateAssignTemp();
+			Emitter.Emit(EOpcode::Dup);
+			if (CtorTemp != static_cast<std::uint16_t>(-1))
+			{
+				Emitter.EmitU16Operand(EOpcode::StoreLocal, CtorTemp);
+			}
+			const bool bCtorVariadic = IsVariadicParamList(MatchingCtor->Parameters);
+			const std::size_t CtorFixedCount = FixedParamCount(MatchingCtor->Parameters);
+			const std::size_t FixedArgsToEmit = bCtorVariadic
+			    ? (std::min)(PositionalArgs.size(), CtorFixedCount)
+			    : PositionalArgs.size();
+			for (std::size_t ArgIndex = 0; ArgIndex < FixedArgsToEmit; ++ArgIndex)
+			{
+				const FExpr& Argument = *PositionalArgs[ArgIndex];
+				const auto& Parameter = MatchingCtor->Parameters[ArgIndex];
+				const std::string ParamType = OwnerSubst.empty()
+				    ? SubstituteTypeName(Parameter.TypeName)
+				    : SubstituteTypeNameWith(Parameter.TypeName, OwnerSubst);
+				const std::string PreviousExpected = ExpressionExpectedType;
+				const bool PreviousBraceDirect = bCurrentBraceInitIsDirect;
+				ExpressionExpectedType = ParamType;
+				bCurrentBraceInitIsDirect = false;
+				const auto ParamNorm = NormalizeTypeQualifiers(
+				    QualifyTypeName(NormalizeTypeAlias(ParamType, CurrentModulePath), CurrentModulePath),
+				    Parameter.bIsConst, CurrentModulePath);
+				const std::string BoundType = Parameter.bIsRef
+				    ? (ParamNorm.bSlotConst ? "const ref " : "ref ") + ParamNorm.ValueType()
+				    : ParamNorm.ValueType();
+				const bool bCoerced = CompileOperatorArgument(Emitter, Argument, BoundType, Location);
+				ExpressionExpectedType = PreviousExpected;
+				bCurrentBraceInitIsDirect = PreviousBraceDirect;
+				if (!bCoerced)
+				{
+					return false;
+				}
+			}
+			if (bCtorVariadic && PositionalArgs.size() > CtorFixedCount)
+			{
+				if (!EmitVariadicRestArgument(Emitter, MatchingCtor->Parameters, FExprArgumentView(&PositionalArgs),
+				        CtorFixedCount, ResolveOwnerModulePath(ResolvedLinkage), OwnerSubst, Location))
+				{
+					return false;
+				}
+			}
+			else if (!EmitTrailingDefaultArguments(Emitter, MatchingCtor->Parameters, FixedArgsToEmit,
+			        ResolveOwnerModulePath(ResolvedLinkage), OwnerSubst, Location))
+			{
+				return false;
+			}
+			Emitter.EmitCallBoundMethod(CtorIndex, static_cast<std::uint8_t>(MatchingCtor->Parameters.size()));
+			Emitter.Emit(EOpcode::Pop);
+			if (CtorTemp != static_cast<std::uint16_t>(-1))
+			{
+				Emitter.EmitU16Operand(EOpcode::TakeLocal, CtorTemp);
+			}
+			if (PositionalArgs.empty())
+			{
+				EmitReflectionScopeBinding(Emitter, TypeIndex);
+			}
+			return true;
+		}
+
+		// Empty brace `{}` on type without user constructors -> default construction.
+		if (PositionalArgs.empty())
+		{
+			return EmitDefaultTypeConstruction(Emitter, ResolvedLinkage, TypeIndex, Location);
+		}
+
+		// Non-empty positional brace list on type without user constructors -> restricted struct aggregate.
+		FAggregateStructInfo AggInfo;
+		if (TryGetAggregateStructInfo(ResolvedLinkage, AggInfo, false, Location))
+		{
+			return EmitAggregateConstruction(
+			    ResolvedLinkage, TypeIndex, AggInfo, PositionalArgs, nullptr, true, Emitter, Location);
+		}
+
+		ReportError(
+		    "type '" + DisplayTypeName(BareType) + "' is not an aggregate and has no matching constructor",
+		    Location);
+		return false;
+	}
+
+	bool VeroScriptCompiler::TryDeduceClassTemplateArgs(
+	    const std::string& TemplateName,
+	    const std::vector<const FExpr*>& PositionalArgs,
+	    const std::vector<FDesignatedInitEntry>* DesignatedEntries,
+	    const bool bIsBraceInit,
+	    const bool bDirectInit,
+	    std::string& OutConcreteTypeName,
+	    const FSourceLocation& Location,
+	    const bool bReportErrors) const
+	{
+		(void)bIsBraceInit;
+		(void)bDirectInit;
+		OutConcreteTypeName.clear();
+		if (!ActiveProgram || TemplateName.empty())
+		{
+			return false;
+		}
+		// Never trigger CTAD if there is an explicit `<...>` already or if an arity-0 type exists.
+		if (TemplateName.find('<') != std::string::npos)
+		{
+			return false;
+		}
+		if (FindGenericStructDecl(TemplateName, CurrentModulePath, 0) != nullptr ||
+		    FindGenericClassDecl(TemplateName, CurrentModulePath, 0) != nullptr)
+		{
+			return false;
+		}
+
+		// Helper to unify a pattern type against a concrete argument type.
+		std::function<bool(
+		    const std::string&,
+		    const std::string&,
+		    const std::unordered_set<std::string>&,
+		    const std::unordered_set<std::string>&,
+		    std::unordered_map<std::string, std::string>&,
+		    const std::string&)>
+		    UnifyPattern = [&](
+		                       const std::string& RawPattern,
+		                       const std::string& RawArgType,
+		                       const std::unordered_set<std::string>& OwnerTypeParams,
+		                       const std::unordered_set<std::string>& OwnerValueParams,
+		                       std::unordered_map<std::string, std::string>& Bindings,
+		                       const std::string& DeclModule) -> bool
+		{
+			std::string Pattern = StripArgQualifiersForCTAD(RawPattern);
+			std::string ArgType = StripArgQualifiersForCTAD(RawArgType);
+			if (Pattern.empty() || ArgType.empty() || ArgType == "nullptr" || ArgType == "void")
+			{
+				return false;
+			}
+			if (OwnerTypeParams.count(Pattern) != 0)
+			{
+				const std::string CanonArg = CanonicalTypeNameForCoercion(NormalizeTypeAlias(ArgType, CurrentModulePath));
+				const auto Existing = Bindings.find(Pattern);
+				if (Existing != Bindings.end())
+				{
+					return CanonicalTypeNameForCoercion(Existing->second) == CanonArg;
+				}
+				Bindings.emplace(Pattern, ArgType);
+				return true;
+			}
+			// Native array pattern `Elem[N]`
+			if (Runtime::IsNativeArrayTypeName(Pattern))
+			{
+				if (!Runtime::IsNativeArrayTypeName(ArgType))
+				{
+					return false;
+				}
+				const auto OpenP = Pattern.find('[');
+				const auto CloseP = Pattern.rfind(']');
+				std::string ArgElem;
+				std::uint32_t ArgLen = 0;
+				if (OpenP == std::string::npos || CloseP == std::string::npos || CloseP <= OpenP + 1 ||
+				    !Runtime::ParseNativeArrayType(ArgType, ArgElem, ArgLen))
+				{
+					return false;
+				}
+				const std::string PatElem = Pattern.substr(0, OpenP);
+				const std::string PatLen = Pattern.substr(OpenP + 1, CloseP - OpenP - 1);
+				if (OwnerValueParams.count(PatLen) != 0)
+				{
+					const std::string LenStr = std::to_string(ArgLen);
+					const auto Existing = Bindings.find(PatLen);
+					if (Existing != Bindings.end() && Existing->second != LenStr)
+					{
+						return false;
+					}
+					Bindings.emplace(PatLen, LenStr);
+				}
+				return UnifyPattern(PatElem, ArgElem, OwnerTypeParams, OwnerValueParams, Bindings, DeclModule);
+			}
+			// Generic application `Base<P1, P2, ...>`
+			std::string PatBase;
+			std::vector<std::string> PatArgs;
+			if (SplitUserGenericTypeApp(Pattern, PatBase, PatArgs))
+			{
+				std::string ArgBase;
+				std::vector<std::string> ArgArgs;
+				if (!SplitUserGenericTypeApp(ArgType, ArgBase, ArgArgs))
+				{
+					// Try demangling internal generic name if needed.
+					const std::string ArgTemplateBase = GenericTemplateBaseLinkage(ArgType);
+					if (ArgTemplateBase.empty())
+					{
+						return false;
+					}
+					std::unordered_map<std::string, std::string> ArgSubst;
+					if (!TryBuildGenericOwnerSubst(ArgType, ArgSubst, Location))
+					{
+						return false;
+					}
+					const std::string PatLinkage = ResolveTypeLinkageName(PatBase, DeclModule, PatArgs.size());
+					if (PatLinkage != ArgTemplateBase)
+					{
+						return false;
+					}
+					// Match using template parameter order of the target template.
+					const FStructDecl* SD = FindGenericStructDecl(PatBase, DeclModule, PatArgs.size());
+					const FClassDecl* CD = SD ? nullptr : FindGenericClassDecl(PatBase, DeclModule, PatArgs.size());
+					const std::vector<std::string> Names = SD ? TemplateParameterNames(*SD) : (CD ? TemplateParameterNames(*CD) : std::vector<std::string>{});
+					if (Names.size() != PatArgs.size())
+					{
+						return false;
+					}
+					for (std::size_t I = 0; I < PatArgs.size(); ++I)
+					{
+						const auto It = ArgSubst.find(Names[I]);
+						if (It == ArgSubst.end())
+						{
+							return false;
+						}
+						if (!UnifyPattern(PatArgs[I], It->second, OwnerTypeParams, OwnerValueParams, Bindings, DeclModule))
+						{
+							return false;
+						}
+					}
+					return true;
+				}
+				if (PatArgs.size() != ArgArgs.size())
+				{
+					return false;
+				}
+				const std::string PatLink = ResolveTypeLinkageName(PatBase, DeclModule, PatArgs.size());
+				const std::string ArgLink = ResolveTypeLinkageName(ArgBase, CurrentModulePath, ArgArgs.size());
+				if (PatBase != ArgBase && (PatLink.empty() || PatLink != ArgLink))
+				{
+					return false;
+				}
+				for (std::size_t I = 0; I < PatArgs.size(); ++I)
+				{
+					if (!UnifyPattern(PatArgs[I], ArgArgs[I], OwnerTypeParams, OwnerValueParams, Bindings, DeclModule))
+					{
+						return false;
+					}
+				}
+				return true;
+			}
+			// Concrete pattern (doesn't mention any owner template param): accept (conversion checked later).
+			return true;
+		};
+
+		// Collect candidate generic structs & classes matching TemplateName.
+		struct FTemplateCandidate
+		{
+			const FStructDecl* StructDecl = nullptr;
+			const FClassDecl* ClassDecl = nullptr;
+			std::string DeclLinkage;
+			std::string DeclModulePath;
+			bool bIsBuiltin = false;
+			bool bIsBuiltinPair = false;
+		};
+		std::vector<FTemplateCandidate> Templates;
+
+		const auto MatchesLookupName = [&](const std::string& DeclName, const std::string& DeclModule, const bool bExported) -> bool
+		{
+			if (!CanAccessSymbol(DeclModule, bExported, CurrentModulePath))
+			{
+				return false;
+			}
+			if (DeclName == TemplateName)
+			{
+				return true;
+			}
+			for (const std::string& Candidate : BuildLexicalNamespaceLookupNames(TemplateName))
+			{
+				if (DeclName == Candidate)
+				{
+					return true;
+				}
+			}
+			for (const std::string& Candidate : BuildUsingNamespaceLookupNames(TemplateName, CurrentModulePath))
+			{
+				if (DeclName == Candidate)
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+
+		for (const FStructDecl& SD : ActiveProgram->Structs)
+		{
+			if (!TemplateParameterNames(SD).empty() && MatchesLookupName(SD.Name, SD.ModulePath, SD.bExported))
+			{
+				Templates.push_back({&SD, nullptr, GetSymbolLinkageName(SD.ModulePath, SD.bExported, SD.Name), SD.ModulePath, false, false});
+			}
+		}
+		for (const FClassDecl& CD : ActiveProgram->Classes)
+		{
+			if (!TemplateParameterNames(CD).empty() && MatchesLookupName(CD.Name, CD.ModulePath, CD.bExported))
+			{
+				Templates.push_back({nullptr, &CD, GetSymbolLinkageName(CD.ModulePath, CD.bExported, CD.Name), CD.ModulePath, false, false});
+			}
+		}
+		// Soft builtin `pair` / `std.pair` (only if no user template matched or explicit `std.pair`).
+		if (TemplateName == "pair" || TemplateName == "std.pair")
+		{
+			const bool bExplicitStd = (TemplateName == "std.pair");
+			if (bExplicitStd || Templates.empty())
+			{
+				for (const FStructDecl& SD : BuiltinStructTemplates)
+				{
+					if ((bExplicitStd && (SD.Name == "pair" || SD.Name == "std.pair")) ||
+					    (!bExplicitStd && SD.Name == "pair"))
+					{
+						Templates.push_back({&SD, nullptr, GetSymbolLinkageName(SD.ModulePath, SD.bExported, SD.Name), SD.ModulePath, true, true});
+						break;
+					}
+				}
+			}
+		}
+
+		if (Templates.empty())
+		{
+			return false;
+		}
+
+		std::vector<std::string> DeducedInstances;
+		const auto AddDeduced = [&](const std::string& Mangled)
+		{
+			if (std::find(DeducedInstances.begin(), DeducedInstances.end(), Mangled) == DeducedInstances.end())
+			{
+				DeducedInstances.push_back(Mangled);
+			}
+		};
+
+		for (const FTemplateCandidate& Cand : Templates)
+		{
+			const std::vector<std::string> ParamNames = Cand.StructDecl
+			    ? TemplateParameterNames(*Cand.StructDecl)
+			    : TemplateParameterNames(*Cand.ClassDecl);
+			const auto& TemplateParams = Cand.StructDecl ? Cand.StructDecl->TemplateParameters : Cand.ClassDecl->TemplateParameters;
+			const auto& LegacyDefaults = Cand.StructDecl ? Cand.StructDecl->TypeParamDefaults : Cand.ClassDecl->TypeParamDefaults;
+
+			const auto& TemplateParamVec = TemplateParams.GetParameters();
+			std::unordered_set<std::string> OwnerTypeParams;
+			std::unordered_set<std::string> OwnerValueParams;
+			for (std::size_t I = 0; I < ParamNames.size(); ++I)
+			{
+				if (I < TemplateParamVec.size() && TemplateParamVec[I].Kind == ETemplateParameterKind::Value)
+				{
+					OwnerValueParams.insert(ParamNames[I]);
+				}
+				else
+				{
+					OwnerTypeParams.insert(ParamNames[I]);
+				}
+			}
+
+			// Same-type copy deduction: `Box(existingBox)` -> `Box<int>` (no double wrapping).
+			if (DesignatedEntries == nullptr && PositionalArgs.size() == 1 && PositionalArgs[0])
+			{
+				std::string SingleType;
+				if (TryResolveExprTypeName(*PositionalArgs[0], SingleType))
+				{
+					const std::string BareSingle = StripArgQualifiersForCTAD(SingleType);
+					const std::string SingleBase = GenericTemplateBaseLinkage(BareSingle);
+					if (!SingleBase.empty() && SingleBase == Cand.DeclLinkage &&
+					    TypeParamArityFromLinkage(BareSingle) == ParamNames.size())
+					{
+						AddDeduced(BareSingle);
+						continue;
+					}
+				}
+			}
+
+			const auto CompleteBindings = [&](std::unordered_map<std::string, std::string>& Bindings, std::vector<std::string>& OutArgs) -> bool
+			{
+				OutArgs.clear();
+				OutArgs.reserve(ParamNames.size());
+				for (std::size_t I = 0; I < ParamNames.size(); ++I)
+				{
+					const auto It = Bindings.find(ParamNames[I]);
+					if (It != Bindings.end() && !It->second.empty())
+					{
+						OutArgs.push_back(It->second);
+						continue;
+					}
+					// Try default template argument.
+					std::string DefaultArg;
+					if (I < TemplateParamVec.size() && TemplateParamVec[I].HasDefault())
+					{
+						DefaultArg = TemplateParamVec[I].Kind == ETemplateParameterKind::Type
+						    ? TemplateParamVec[I].DefaultTypeName
+						    : TemplateParamVec[I].DefaultSource;
+					}
+					else if (I < LegacyDefaults.size() && !LegacyDefaults[I].empty())
+					{
+						DefaultArg = LegacyDefaults[I];
+					}
+					if (DefaultArg.empty())
+					{
+						return false;
+					}
+					const std::string SubstDefault = SubstituteTypeNameWith(DefaultArg, Bindings);
+					Bindings.emplace(ParamNames[I], SubstDefault);
+					OutArgs.push_back(SubstDefault);
+				}
+				return true;
+			};
+
+			const auto& Ctors = Cand.StructDecl ? Cand.StructDecl->Constructors : Cand.ClassDecl->Constructors;
+			if (!Ctors.empty())
+			{
+				if (DesignatedEntries != nullptr)
+				{
+					// Types with user constructors do not support designated initializers.
+					continue;
+				}
+				for (const FConstructorDecl& Ctor : Ctors)
+				{
+					if (!ParamsAcceptArgCount(Ctor.Parameters, PositionalArgs.size()))
+					{
+						continue;
+					}
+					// Exclude constructor-own template parameters from owner deduction set.
+					std::unordered_set<std::string> CtorOwnParams;
+					for (const auto& P : Ctor.TemplateParameters.GetParameters())
+					{
+						CtorOwnParams.insert(P.Name);
+					}
+					for (const auto& P : Ctor.TypeParams)
+					{
+						CtorOwnParams.insert(P);
+					}
+					std::unordered_set<std::string> EffTypeParams = OwnerTypeParams;
+					std::unordered_set<std::string> EffValueParams = OwnerValueParams;
+					for (const auto& Own : CtorOwnParams)
+					{
+						EffTypeParams.erase(Own);
+						EffValueParams.erase(Own);
+					}
+
+					std::unordered_map<std::string, std::string> Bindings;
+					bool bOk = true;
+					const std::size_t FixedCount = FixedParamCount(Ctor.Parameters);
+					for (std::size_t I = 0; I < PositionalArgs.size(); ++I)
+					{
+						const FExpr* Arg = PositionalArgs[I];
+						if (!Arg || IsBareArrayInitExpr(Arg))
+						{
+							// Bare list cannot deduce template parameters.
+							continue;
+						}
+						std::string ArgType;
+						if (!TryResolveExprTypeName(*Arg, ArgType) || ArgType.empty())
+						{
+							bOk = false;
+							break;
+						}
+						const std::string& ParamPat = (I < FixedCount)
+						    ? Ctor.Parameters[I].TypeName
+						    : Ctor.Parameters.back().TypeName;
+						if (!UnifyPattern(ParamPat, ArgType, EffTypeParams, EffValueParams, Bindings, Cand.DeclModulePath))
+						{
+							bOk = false;
+							break;
+						}
+					}
+					if (!bOk)
+					{
+						continue;
+					}
+					std::vector<std::string> FinalArgs;
+					if (!CompleteBindings(Bindings, FinalArgs))
+					{
+						continue;
+					}
+					const std::string Mangled = MangleGenericInstanceName(Cand.DeclLinkage, FinalArgs);
+					AddDeduced(Mangled);
+				}
+			}
+			else if (Cand.StructDecl &&
+			    Cand.StructDecl->Destructor == nullptr &&
+			    Cand.StructDecl->BaseTypeName.empty() &&
+			    Cand.StructDecl->InterfaceTypeNames.empty())
+			{
+				// Generic aggregate CTAD (including builtin pair<T,U>!).
+				if (DesignatedEntries != nullptr && Cand.bIsBuiltinPair)
+				{
+					continue;
+				}
+				std::vector<const FFieldDecl*> InstanceFields;
+				bool bAllPublic = true;
+				for (const FFieldDecl& Field : Cand.StructDecl->Fields)
+				{
+					if (Field.bIsStatic) continue;
+					if (Field.Access != EMemberAccess::Public || Runtime::IsReferenceTypeName(Field.TypeName))
+					{
+						bAllPublic = false;
+						break;
+					}
+					InstanceFields.push_back(&Field);
+				}
+				if (!bAllPublic)
+				{
+					continue;
+				}
+
+				std::unordered_map<std::string, std::string> Bindings;
+				bool bOk = true;
+				if (DesignatedEntries != nullptr)
+				{
+					int LastIdx = -1;
+					for (const FDesignatedInitEntry& Entry : *DesignatedEntries)
+					{
+						int FoundIdx = -1;
+						for (std::size_t I = 0; I < InstanceFields.size(); ++I)
+						{
+							if (InstanceFields[I]->Name == Entry.FieldName)
+							{
+								FoundIdx = static_cast<int>(I);
+								break;
+							}
+						}
+						if (FoundIdx < 0 || FoundIdx <= LastIdx)
+						{
+							bOk = false;
+							break;
+						}
+						LastIdx = FoundIdx;
+						if (!Entry.Value || IsBareArrayInitExpr(Entry.Value.get()))
+						{
+							continue;
+						}
+						std::string ArgType;
+						if (!TryResolveExprTypeName(*Entry.Value, ArgType) || ArgType.empty())
+						{
+							bOk = false;
+							break;
+						}
+						if (!UnifyPattern(InstanceFields[static_cast<std::size_t>(FoundIdx)]->TypeName, ArgType, OwnerTypeParams, OwnerValueParams, Bindings, Cand.DeclModulePath))
+						{
+							bOk = false;
+							break;
+						}
+					}
+				}
+				else
+				{
+					if (PositionalArgs.size() > InstanceFields.size())
+					{
+						continue;
+					}
+					for (std::size_t I = 0; I < PositionalArgs.size(); ++I)
+					{
+						const FExpr* Arg = PositionalArgs[I];
+						if (!Arg || IsBareArrayInitExpr(Arg))
+						{
+							continue;
+						}
+						std::string ArgType;
+						if (!TryResolveExprTypeName(*Arg, ArgType) || ArgType.empty())
+						{
+							bOk = false;
+							break;
+						}
+						if (!UnifyPattern(InstanceFields[I]->TypeName, ArgType, OwnerTypeParams, OwnerValueParams, Bindings, Cand.DeclModulePath))
+						{
+							bOk = false;
+							break;
+						}
+					}
+				}
+				if (!bOk)
+				{
+					continue;
+				}
+				std::vector<std::string> FinalArgs;
+				if (!CompleteBindings(Bindings, FinalArgs))
+				{
+					continue;
+				}
+				const std::string Mangled = MangleGenericInstanceName(Cand.DeclLinkage, FinalArgs);
+				AddDeduced(Mangled);
+			}
+		}
+
+		if (DeducedInstances.size() == 1)
+		{
+			OutConcreteTypeName = DeducedInstances.front();
+			return true;
+		}
+		if (bReportErrors)
+		{
+			if (DeducedInstances.size() > 1)
+			{
+				ReportError("ambiguous class template argument deduction for '" + TemplateName + "'", Location);
+			}
+			else
+			{
+				ReportError("could not deduce template arguments for '" + TemplateName + "'", Location);
+			}
+		}
+		return false;
+	}
+
+	bool VeroScriptCompiler::ResolveFunctionForCallWithBraceLists(
+	    const FCallExpr& Call,
+	    const std::vector<std::string>& CallArgTypeNames,
+	    const FFunctionDecl*& OutFunction,
+	    std::string& OutLinkageName,
+	    const FSourceLocation& Location) const
+	{
+		OutFunction = nullptr;
+		OutLinkageName.clear();
+		if (!ActiveProgram)
+		{
+			return false;
+		}
+		SyncReturnDeductionCacheOwner();
+
+		const std::vector<std::string> LookupNames =
+		    BuildFreeFunctionLookupNames(Call.Callee, CurrentModulePath);
+		std::vector<std::size_t> MergedIndices;
+		std::vector<const FFunctionDecl*> AllCandidates;
+		std::unordered_set<const FFunctionDecl*> SeenFuncs;
+		for (const auto Index : FindDeclarationCandidates(SourceFunctionNames, LookupNames, MergedIndices))
+		{
+			const auto& Func = ActiveProgram->Functions[Index];
+			if (!SeenFuncs.insert(&Func).second)
+			{
+				continue;
+			}
+			if (!TemplateParameterNames(Func).empty())
+			{
+				continue;
+			}
+			if (!CanAccessSymbol(Func.ModulePath, Func.bExported, CurrentModulePath))
+			{
+				continue;
+			}
+			if (!ParamsAcceptArgCount(Func.Parameters, Call.GetArguments().size()))
+			{
+				continue;
+			}
+			AllCandidates.push_back(&Func);
+		}
+		if (AllCandidates.empty())
+		{
+			return false;
+		}
+
+		struct FArgEval
+		{
+			bool bFeasible = false;
+			bool bIsList = false;
+			bool bRejectedExplicit = false;
+			int ConvRank = 0;      // for non-list arg
+			int PassingRank = 4;   // 4=ByValue, 3=DirectMutRef, 2=DirectConstRef, 1=TempBorrow
+			std::vector<int> ElemRanks; // for list arg (empty for `{}`)
+			std::string TargetType;
+		};
+
+		const auto ComputePassingRank = [&](const std::string& EncodedArg, const std::string& Param) -> int
+		{
+			if (!Runtime::IsReferenceTypeName(Param))
+			{
+				return 4;
+			}
+			if (!Runtime::IsConstReferenceTypeName(Param))
+			{
+				return 3;
+			}
+			if (EncodedArg.rfind("rvalue ", 0) == 0)
+			{
+				return 1;
+			}
+			std::string ArgBase = EncodedArg;
+			if (ArgBase.rfind("const lvalue ", 0) == 0) ArgBase.erase(0, 13);
+			else if (ArgBase.rfind("lvalue ", 0) == 0) ArgBase.erase(0, 7);
+			else if (ArgBase.rfind("const ref ", 0) == 0) ArgBase.erase(0, 10);
+			else if (ArgBase.rfind("ref ", 0) == 0) ArgBase.erase(0, 4);
+			ArgBase.assign(Runtime::StripTrailingConstQualifier(CanonicalTypeNameForCoercion(NormalizeTypeAlias(ArgBase))));
+			std::string ParamBase(Runtime::StripTrailingConstQualifier(
+			    CanonicalTypeNameForCoercion(NormalizeTypeAlias(std::string(Runtime::StripReferenceTypeName(Param))))));
+			return ArgBase == ParamBase ? 2 : 1;
+		};
+
+		const auto EvaluateListArg = [&](const FArrayInitExpr& List, const std::string& ParamType) -> FArgEval
+		{
+			FArgEval Res;
+			Res.bIsList = true;
+			const bool bIsRef = Runtime::IsReferenceTypeName(ParamType);
+			const bool bIsConstRef = Runtime::IsConstReferenceTypeName(ParamType);
+			const std::string ValueType(Runtime::StripReferenceTypeName(ParamType));
+			const std::string BareTarget(Runtime::StripAllConstQualifiers(NormalizeTypeAlias(ValueType)));
+			Res.TargetType = BareTarget;
+
+			// Mutable ref parameter: only feasible for `{lvalue}` of exact type.
+			if (bIsRef && !bIsConstRef)
+			{
+				if (!List.bIsDesignated && List.Elements.size() == 1 && List.Elements[0])
+				{
+					const FExpr& Elem = *List.Elements[0];
+					std::string ElemType;
+					if (TryResolveExprTypeName(Elem, ElemType) &&
+					    CanBindImplicitRefArgument(Elem, true) &&
+					    CanonicalTypeNameForCoercion(NormalizeTypeAlias(ElemType)) == CanonicalTypeNameForCoercion(BareTarget))
+					{
+						Res.bFeasible = true;
+						Res.PassingRank = 3;
+						Res.ElemRanks = {2};
+					}
+				}
+				return Res;
+			}
+
+			// Const ref parameter: direct borrow if `{exact_lvalue}`, else temp borrow.
+			if (bIsConstRef)
+			{
+				if (!List.bIsDesignated && List.Elements.size() == 1 && List.Elements[0])
+				{
+					const FExpr& Elem = *List.Elements[0];
+					std::string ElemType;
+					if (TryResolveExprTypeName(Elem, ElemType) &&
+					    CanBindImplicitRefArgument(Elem, false) &&
+					    CanonicalTypeNameForCoercion(NormalizeTypeAlias(ElemType)) == CanonicalTypeNameForCoercion(BareTarget))
+					{
+						Res.bFeasible = true;
+						Res.PassingRank = 2;
+						Res.ElemRanks = {2};
+						return Res;
+					}
+				}
+				Res.PassingRank = 1;
+			}
+			else
+			{
+				Res.PassingRank = 4;
+			}
+
+			// Check if ValueType can be implicitly list-initialized from List.
+			if (IsScalarInitializableTypeName(BareTarget))
+			{
+				if (List.bIsDesignated || List.Elements.size() > 1)
+				{
+					return Res;
+				}
+				if (List.Elements.empty())
+				{
+					Res.bFeasible = true;
+					return Res;
+				}
+				const FExpr* Elem = List.Elements[0].get();
+				if (!Elem || IsBareArrayInitExpr(Elem))
+				{
+					return Res;
+				}
+				std::string ElemType;
+				if (!TryResolveExprTypeName(*Elem, ElemType))
+				{
+					return Res;
+				}
+				if (!CheckListNarrowingConversion(BareTarget, ElemType, Elem, Location, false))
+				{
+					return Res;
+				}
+				int Score = 0;
+				if (!TryScoreArgParamTypes(EncodeOperatorArgType(*Elem), BareTarget, Score, true))
+				{
+					return Res;
+				}
+				Res.bFeasible = true;
+				Res.ElemRanks = {Score};
+				return Res;
+			}
+
+			if (Runtime::IsDynamicArrayTypeName(BareTarget) || Runtime::IsNativeArrayTypeName(BareTarget))
+			{
+				if (List.bIsDesignated)
+				{
+					return Res;
+				}
+				std::string ElemTarget;
+				std::uint32_t NativeLen = 0;
+				if (Runtime::IsNativeArrayTypeName(BareTarget))
+				{
+					if (!Runtime::ParseNativeArrayType(BareTarget, ElemTarget, NativeLen) || List.Elements.size() > NativeLen)
+					{
+						return Res;
+					}
+				}
+				else if (!Runtime::ParseDynamicArrayElementType(BareTarget, ElemTarget))
+				{
+					return Res;
+				}
+				for (const auto& Elem : List.Elements)
+				{
+					if (!Elem) return Res;
+					if (IsBareArrayInitExpr(Elem.get()))
+					{
+						Res.ElemRanks.push_back(1);
+						continue;
+					}
+					int Score = 0;
+					if (!TryScoreArgParamTypes(EncodeOperatorArgType(*Elem), ElemTarget, Score, true))
+					{
+						return Res;
+					}
+					Res.ElemRanks.push_back(Score);
+				}
+				Res.bFeasible = true;
+				return Res;
+			}
+
+			// Script struct / class target
+			std::string TargetLinkage = ResolveTypeLinkageName(BareTarget, CurrentModulePath);
+			if (TargetLinkage.empty())
+			{
+				TargetLinkage = BareTarget;
+			}
+			if (List.bIsDesignated)
+			{
+				FAggregateStructInfo AggInfo;
+				if (!TryGetAggregateStructInfo(TargetLinkage, AggInfo, true, Location))
+				{
+					return Res;
+				}
+				int LastIdx = -1;
+				std::vector<bool> Provided(AggInfo.Fields.size(), false);
+				for (const FDesignatedInitEntry& Entry : List.DesignatedEntries)
+				{
+					int FoundIdx = -1;
+					for (std::size_t I = 0; I < AggInfo.Fields.size(); ++I)
+					{
+						if (AggInfo.Fields[I]->Name == Entry.FieldName)
+						{
+							FoundIdx = static_cast<int>(I);
+							break;
+						}
+					}
+					if (FoundIdx < 0 || FoundIdx <= LastIdx)
+					{
+						return Res;
+					}
+					LastIdx = FoundIdx;
+					Provided[static_cast<std::size_t>(FoundIdx)] = true;
+					const FFieldDecl& Field = *AggInfo.Fields[static_cast<std::size_t>(FoundIdx)];
+					const std::string FieldType = QualifyTypeName(
+					    NormalizeTypeAlias(
+					        AggInfo.OwnerSubst.empty() ? Field.TypeName : SubstituteTypeNameWith(Field.TypeName, AggInfo.OwnerSubst),
+					        AggInfo.DeclModulePath),
+					    AggInfo.DeclModulePath);
+					const std::string BareField(Runtime::StripAllConstQualifiers(FieldType));
+					if (!Entry.Value) return Res;
+					if (IsBareArrayInitExpr(Entry.Value.get()))
+					{
+						Res.ElemRanks.push_back(1);
+						continue;
+					}
+					std::string ValType;
+					if (!TryResolveExprTypeName(*Entry.Value, ValType)) return Res;
+					if (!CheckListNarrowingConversion(BareField, ValType, Entry.Value.get(), Location, false)) return Res;
+					int Score = 0;
+					if (!TryScoreArgParamTypes(EncodeOperatorArgType(*Entry.Value), BareField, Score, true)) return Res;
+					Res.ElemRanks.push_back(Score);
+				}
+				for (std::size_t I = 0; I < AggInfo.Fields.size(); ++I)
+				{
+					if (!Provided[I] && AggInfo.Fields[I]->bIsConst && !AggInfo.Fields[I]->DefaultValue)
+					{
+						return Res;
+					}
+				}
+				Res.bFeasible = true;
+				return Res;
+			}
+
+			if (TypeHasUserConstructors(TargetLinkage))
+			{
+				std::vector<std::string> CtorArgs;
+				CtorArgs.reserve(List.Elements.size());
+				for (const auto& Elem : List.Elements)
+				{
+					CtorArgs.push_back(Elem && !IsBareArrayInitExpr(Elem.get()) ? EncodeOperatorArgType(*Elem) : std::string{});
+				}
+				// First check with explicit allowed so we know if best ctor is explicit!
+				const FConstructorDecl* BestCtor = nullptr;
+				std::string BestKey;
+				bool bAmbig = false;
+				if (!ResolveConstructorForCall(TargetLinkage, CtorArgs, BestCtor, BestKey, Location, false, &bAmbig, true, true, false) || !BestCtor)
+				{
+					return Res;
+				}
+				if (BestCtor->bExplicit)
+				{
+					Res.bRejectedExplicit = true;
+					return Res;
+				}
+				std::unordered_map<std::string, std::string> Subst;
+				TryBuildGenericOwnerSubst(TargetLinkage, Subst, Location);
+				const auto ParamTypes = CanonicalParamTypeNames(BestCtor->Parameters, ResolveOwnerModulePath(TargetLinkage), Subst);
+				for (std::size_t I = 0; I < List.Elements.size(); ++I)
+				{
+					if (I >= ParamTypes.size()) break;
+					if (CtorArgs[I].empty())
+					{
+						Res.ElemRanks.push_back(1);
+						continue;
+					}
+					int Score = 0;
+					TryScoreArgParamTypes(CtorArgs[I], ParamTypes[I], Score, true);
+					Res.ElemRanks.push_back(Score);
+				}
+				Res.bFeasible = true;
+				return Res;
+			}
+
+			if (List.Elements.empty())
+			{
+				if (IsClassOrStructType(TargetLinkage))
+				{
+					Res.bFeasible = true;
+				}
+				return Res;
+			}
+
+			FAggregateStructInfo AggInfo;
+			if (TryGetAggregateStructInfo(TargetLinkage, AggInfo, false, Location))
+			{
+				if (List.Elements.size() > AggInfo.Fields.size())
+				{
+					return Res;
+				}
+				for (std::size_t I = 0; I < List.Elements.size(); ++I)
+				{
+					const FFieldDecl& Field = *AggInfo.Fields[I];
+					const std::string FieldType = QualifyTypeName(
+					    NormalizeTypeAlias(
+					        AggInfo.OwnerSubst.empty() ? Field.TypeName : SubstituteTypeNameWith(Field.TypeName, AggInfo.OwnerSubst),
+					        AggInfo.DeclModulePath),
+					    AggInfo.DeclModulePath);
+					const std::string BareField(Runtime::StripAllConstQualifiers(FieldType));
+					const FExpr* Elem = List.Elements[I].get();
+					if (!Elem) return Res;
+					if (IsBareArrayInitExpr(Elem))
+					{
+						Res.ElemRanks.push_back(1);
+						continue;
+					}
+					std::string ValType;
+					if (!TryResolveExprTypeName(*Elem, ValType)) return Res;
+					if (!CheckListNarrowingConversion(BareField, ValType, Elem, Location, false)) return Res;
+					int Score = 0;
+					if (!TryScoreArgParamTypes(EncodeOperatorArgType(*Elem), BareField, Score, true)) return Res;
+					Res.ElemRanks.push_back(Score);
+				}
+				Res.bFeasible = true;
+				return Res;
+			}
+			return Res;
+		};
+
+		struct FScoredFunc
+		{
+			const FFunctionDecl* Func = nullptr;
+			std::vector<FArgEval> Evals;
+		};
+		std::vector<FScoredFunc> Viable;
+		bool bAnyExplicitRejected = false;
+
+		for (const FFunctionDecl* Func : AllCandidates)
+		{
+			const std::vector<std::string> ParamTypes = CanonicalParamTypeNames(Func->Parameters, Func->ModulePath, {});
+			FScoredFunc Entry;
+			Entry.Func = Func;
+			Entry.Evals.reserve(Call.GetArguments().size());
+			bool bAllOk = true;
+			for (std::size_t I = 0; I < Call.GetArguments().size(); ++I)
+			{
+				const FExpr* Arg = Call.GetArguments()[I];
+				const std::string& Param = (I < ParamTypes.size()) ? ParamTypes[I] : ParamTypes.back();
+				if (IsBareArrayInitExpr(Arg))
+				{
+					FArgEval Ev = EvaluateListArg(static_cast<const FArrayInitExpr&>(*Arg), Param);
+					if (Ev.bRejectedExplicit)
+					{
+						bAnyExplicitRejected = true;
+					}
+					if (!Ev.bFeasible)
+					{
+						bAllOk = false;
+						break;
+					}
+					Entry.Evals.push_back(std::move(Ev));
+				}
+				else
+				{
+					FArgEval Ev;
+					int Score = 0;
+					if (!CallArgTypeNames[I].empty() && TryScoreArgParamTypes(CallArgTypeNames[I], Param, Score, true))
+					{
+						Ev.bFeasible = true;
+						Ev.ConvRank = Score;
+						Ev.PassingRank = ComputePassingRank(CallArgTypeNames[I], Param);
+					}
+					else
+					{
+						bAllOk = false;
+						break;
+					}
+					Entry.Evals.push_back(std::move(Ev));
+				}
+			}
+			if (bAllOk)
+			{
+				Viable.push_back(std::move(Entry));
+			}
+		}
+
+		if (Viable.empty())
+		{
+			if (bAnyExplicitRejected)
+			{
+				ReportError("cannot use explicit constructor in implicit list-initialization for call to '" + Call.Callee + "'", Location);
+			}
+			else
+			{
+				ReportErrorId("diag.no_matching_overload_for_function", Location, {Call.Callee});
+			}
+			return false;
+		}
+
+		// Strict Pareto comparison between two viable candidates.
+		// Returns +1 if Left > Right, -1 if Right > Left, 0 if equal, 2 if incomparable.
+		const auto CompareArg = [](const FArgEval& L, const FArgEval& R) -> int
+		{
+			if (!L.bIsList)
+			{
+				if (L.ConvRank != R.ConvRank) return L.ConvRank > R.ConvRank ? 1 : -1;
+				if (L.PassingRank != R.PassingRank) return L.PassingRank > R.PassingRank ? 1 : -1;
+				return 0;
+			}
+			// Bare list: empty list gives no conversion preference!
+			if (L.ElemRanks.empty() && R.ElemRanks.empty())
+			{
+				if (L.TargetType == R.TargetType && L.PassingRank != R.PassingRank)
+				{
+					return L.PassingRank > R.PassingRank ? 1 : -1;
+				}
+				return 0;
+			}
+			if (L.ElemRanks.size() != R.ElemRanks.size())
+			{
+				return 2; // incomparable
+			}
+			bool bLBetter = false;
+			bool bRBetter = false;
+			for (std::size_t K = 0; K < L.ElemRanks.size(); ++K)
+			{
+				if (L.ElemRanks[K] > R.ElemRanks[K]) bLBetter = true;
+				else if (L.ElemRanks[K] < R.ElemRanks[K]) bRBetter = true;
+			}
+			if (bLBetter && bRBetter) return 2; // incomparable -> ambiguity
+			if (bLBetter) return 1;
+			if (bRBetter) return -1;
+			// All element ranks equal: break tie by passing rank (e.g. ByValue > DirectMutRef for f({x})).
+			if (L.TargetType == R.TargetType && L.PassingRank != R.PassingRank)
+			{
+				return L.PassingRank > R.PassingRank ? 1 : -1;
+			}
+			return 0;
+		};
+
+		const auto Dominates = [&](const FScoredFunc& L, const FScoredFunc& R) -> bool
+		{
+			bool bAnyBetter = false;
+			for (std::size_t I = 0; I < L.Evals.size(); ++I)
+			{
+				const int Cmp = CompareArg(L.Evals[I], R.Evals[I]);
+				if (Cmp == -1 || Cmp == 2)
+				{
+					return false;
+				}
+				if (Cmp == 1)
+				{
+					bAnyBetter = true;
+				}
+			}
+			return bAnyBetter;
+		};
+
+		std::vector<const FScoredFunc*> Undominated;
+		for (std::size_t I = 0; I < Viable.size(); ++I)
+		{
+			bool bBeaten = false;
+			for (std::size_t J = 0; J < Viable.size(); ++J)
+			{
+				if (I != J && Dominates(Viable[J], Viable[I]))
+				{
+					bBeaten = true;
+					break;
+				}
+			}
+			if (!bBeaten)
+			{
+				Undominated.push_back(&Viable[I]);
+			}
+		}
+
+		if (Undominated.size() != 1)
+		{
+			ReportErrorId("diag.ambiguous_overload_for_method", Location, {Call.Callee});
+			return false;
+		}
+		OutFunction = Undominated.front()->Func;
+		OutLinkageName = MakeFreeFunctionLinkageName(*OutFunction);
 		return true;
 	}
 }

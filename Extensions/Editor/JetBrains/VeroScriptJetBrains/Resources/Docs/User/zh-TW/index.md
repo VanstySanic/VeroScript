@@ -76,7 +76,7 @@ attach/domain 可填預期執行域 ID，不需本機 Runtime 或目前檔案。
 
 ## 編譯擴充與產生的原始碼
 
-目前工具支援公共巨集（`#define_export`、`export import`）及原始碼編譯擴充（`import compiler "extension.vs";`）。請使用配套的 CLI/LSP/DAP 工具並保持匯入路徑一致。產生的方法與虛擬模組提供 DAP `sourceReference` 時，會以唯讀偵錯快照開啟。快照不是專案原始碼，不能 Run、Check、設定中斷點或同步至 LSP。讀取原始碼失敗會顯示錯誤，但不會結束暫停的偵錯工作階段。原生宿主的處理器登錄表與模組環境仍由宿主設定，外掛不將其作為額外的語意 JSON 欄位公開。
+目前工具支援公共巨集（`#export define`、`export import`）及原始碼編譯擴充（`import compiler "extension.vs";`）。請使用配套的 CLI/LSP/DAP 工具並保持匯入路徑一致。產生的方法與虛擬模組提供 DAP `sourceReference` 時，會以唯讀偵錯快照開啟。快照不是專案原始碼，不能 Run、Check、設定中斷點或同步至 LSP。讀取原始碼失敗會顯示錯誤，但不會結束暫停的偵錯工作階段。原生宿主的處理器登錄表與模組環境仍由宿主設定，外掛不將其作為額外的語意 JSON 欄位公開。
 
 ## 宿主預備目標偵錯
 

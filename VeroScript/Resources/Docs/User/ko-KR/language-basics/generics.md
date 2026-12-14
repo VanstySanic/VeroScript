@@ -24,7 +24,7 @@ Duo<string> text_pair = Duo<string>("score", 10);
 Duo<int, string> number_pair = Duo<int, string>(10, "points");
 ```
 
-후행 유형 매개변수는 기본 유형을 가질 수 있으며 기본값은 이전 유형 매개변수를 참조할 수 있습니다. 명시적 유형 인수는 접두사를 형성합니다. 이후의 인수는 컨텍스트 또는 호출 인수에서 추론될 수 있습니다.
+후행 유형 매개변수는 기본 유형을 가질 수 있으며 기본값은 이전 유형 매개변수를 참조할 수 있습니다. 명시적 유형 인수는 접두사를 형성합니다. 이후의 인수는 컨텍스트 또는 호출 인수에서 추론될 수 있습니다. 제네릭 클래스, 구조체 및 내장 `pair`는 생성자 또는 집계 인수로부터의 **클래스 템플릿 인수 추론(CTAD)**도 지원합니다(예: `Duo("score", 10)`은 `Duo<string, int>`로 추론되고, `pair(1, "x")` / `pair{1, "x"}`는 `pair<int, string>`으로 추론됨).
 
 ## 일반 함수
 
@@ -131,7 +131,7 @@ int main()
 - 조건식은 컴파일 타임 `bool`로 평가되어야 합니다(정수는 암묵적으로 변환되지 않습니다). 표준 단락 평가(`&&`, `||`, `!`)가 적용되므로 `requires (N != 0 && 64 / N > 0)`는 `N == 0`일 때 안전하게 `false`로 평가됩니다.
 - 조건 전체가 단일 컨셉 참조일 때는 바깥 괄호를 생략할 수 있습니다(`requires Readable<T>`).
 - 제약은 `where` 먼저, 그다음 매개변수 목록의 컨셉 단축 구문을 왼쪽에서 오른쪽으로, 마지막으로 후행 `requires` 순서로 검사합니다. 제약이 `false`이면 본문을 인스턴스화하지 않고 후보에서 제외하므로 다른 유효한 오버로드가 선택될 수 있습니다.
-- **v1 범위 경계**: 독립형 전위 `requires` 절, 별칭 템플릿 제약, 비템플릿 선언의 제약, 그리고 다른 `requires` 절로만 구분되는 동일한 시그니처의 두 오버로드 선언은 0.7.1에서 지원되지 않습니다.
+- **v1 범위 경계**: 독립형 전위 `requires` 절, 별칭 템플릿 제약, 비템플릿 선언의 제약, 그리고 다른 `requires` 절로만 구분되는 동일한 시그니처의 두 오버로드 선언은 현재 지원되지 않습니다.
 
 ### `concept` 선언과 `requires(T x) { ... }` 검사
 
@@ -170,7 +170,49 @@ int main()
 - `template<T> concept Name = ...;`와 `concept Name<T> = ...;` 모두 지원됩니다.
 - `concept`와 `requires`는 문맥적 키워드입니다. 제약 위치 밖에서는 `concept`나 `requires`라는 이름의 일반 함수, 변수, 타입이 계속 유효합니다.
 - 컨셉 프로브는 생성자, 메서드 또는 호스트 콜백을 실행하지 않고 식의 유효성과 접근성만 검사합니다.
-- 내장 컨테이너 키 컨셉(`std::Equatable<T>` 및 `std::Hashable<K>`)은 [컨테이너](containers.md)를 참조하세요.
+- 내장 컨테이너 키 컨셉(`std::Equatable<T>` 및 `std::Hashable<K>`)은 [컨테이너](containers.md)를 참조하세요. 컴파일 타임 타입 조회 및 변환(`std::traits`)은 [컴파일 타임 타입 특성](../standard-library/traits.md)을 참조하세요.
+
+## 가변 매개변수 팩 및 폴드 식
+
+템플릿 선언은 타입(`typename... Ts`, `class... Ts`, `Concept... Ts` 또는 이름 뒤 `<Ts...>`), 컴파일 타임 값(`int... Ns`), 함수 매개변수(`Ts... args`, `Ts&... refs`)에 대한 후행 **매개변수 팩**을 지원합니다.
+
+- **팩 크기 및 확장**: `sizeof...(Ts)`와 `sizeof...(args)`는 컴파일 타임 요소 개수로 평가됩니다. 뒤에 `...`가 붙은 패턴은 요소별로 확장됩니다(예: `forward(args...)`, `array<int>{args...}`, `Point{xs, ys}...`).
+- **4가지 폴드 식 형식**(항상 괄호로 감싸야 함):
+  - 단항 왼쪽 폴드: `(... op pack)` — 예: `10, 3, 2`에 대한 `(... - xs)`는 `((10 - 3) - 2) == 5`.
+  - 단항 오른쪽 폴드: `(pack op ...)` — 예: `10, 3, 2`에 대한 `(xs - ...)`는 `(10 - (3 - 2)) == 9`.
+  - 이항 왼쪽 폴드: `(init op ... op pack)` — 예: `(20 - ... - xs)`는 `(((20 - 10) - 3) - 2) == 5`.
+  - 이항 오른쪽 폴드: `(pack op ... op init)` — 예: `(xs - ... - 20)`은 `(10 - (3 - (2 - 20))) == -11`.
+- **빈 팩**: 단항 `&&`는 `true`로, 단항 `||`는 `false`로 폴드되며, 이항 폴드는 `init`을 한 번 평가합니다. 빈 단항 산술 폴드는 거부됩니다.
+- **타입 지정 가변 매개변수와의 구분**: 동종 타입 지정 가변 매개변수 `int... xs`는 인수를 `array<int>`로 수집하며(`xs...`와 `sizeof...(xs)` 미지원), 템플릿 매개변수 팩 `Ts... xs`는 각 이기종 인수를 독립적으로 확장합니다.
+
+```VeroScript
+template<typename... Ts>
+auto left_sub(Ts... xs)
+{
+	return (... - xs);
+}
+
+template<typename... Ts>
+auto right_sub(Ts... xs)
+{
+	return (xs - ...);
+}
+
+template<typename... Ts>
+int count_args(Ts... xs)
+{
+	return sizeof...(xs);
+}
+
+int main()
+{
+	assert(left_sub(10, 3, 2) == 5);
+	assert(right_sub(10, 3, 2) == 9);
+	assert(count_args(1, "a", true) == 3);
+	assert(count_args() == 0);
+	return 0;
+}
+```
 
 ## 일반 멤버 및 인터페이스
 

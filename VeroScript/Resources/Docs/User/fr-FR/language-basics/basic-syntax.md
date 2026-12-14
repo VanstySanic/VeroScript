@@ -94,7 +94,7 @@ for (int index = 0, end = 3; index < end; index++)
 }
 ```
 
-Chaque élément conserve son propre initialiseur et les vérifications habituelles de déclaration. En particulier, `auto first = 1, second = 2;` est volontairement refusé, et un suffixe de tableau après un nom ne permet pas de déclarer des formes différentes ; placez une dimension de tableau partagée dans le préfixe du type.
+Chaque élément conserve son propre initialiseur et les vérifications habituelles de déclaration. Les groupes de déclarations `auto` de même type (par exemple `auto a = 1, b = a + 1;` ou `auto x(1), y{2}, z = x + y;`) sont pris en charge lorsque chaque élément déduit le même type canonique ; les groupes `auto` hétérogènes (tels que `auto a = 1, b = 2.0;`), les initialiseurs manquants, les qualificatifs de référence mixtes et le mélange de liaisons structurées dans un groupe sont rejetés. Un suffixe de tableau après un nom ne permet pas de déclarer des formes différentes ; placez une dimension de tableau partagée dans le préfixe du type.
 
 Les chaînes brutes UTF-8 utilisent la forme fixe `r"..."`. Elles conservent les barres obliques inverses et les retours à la ligne sans traiter les échappements :
 
@@ -122,7 +122,7 @@ VeroScript préserve intentionnellement un petit ensemble d'écritures source é
 
 ## Limites syntaxiques volontaires
 
-VeroScript refuse l'instruction vide isolée `;` ; utilisez `{}` pour un corps volontairement vide. Il ne prend pas en charge les expressions virgule générales, les arguments nommés comme `f(value: 1)`, les types de retour `auto` déduits, les liaisons structurées ni les opérateurs de disposition C++ comme `sizeof` et `alignof`. Utilisez les groupes uniquement pour les déclarations de même type, des retours explicites et les API du langage ou des conteneurs.
+VeroScript refuse l'instruction vide isolée `;` ; utilisez `{}` pour un corps volontairement vide. Il ne prend pas en charge les expressions virgule générales, les arguments nommés comme `f(value: 1)`, les opérateurs de disposition C++ comme `sizeof` et `alignof`, les liaisons structurées imbriquées sur plusieurs niveaux, `-> auto`, les paquets de paramètres `auto...`, `array<auto>`, ni les paramètres `auto` abrégés sur les méthodes virtuelles, `main` ou les constructeurs. Utilisez des types explicites, des liaisons structurées à un seul niveau et les API du langage ou des conteneurs dans ces positions.
 
 ## Limites de sécurité de l'analyseur
 

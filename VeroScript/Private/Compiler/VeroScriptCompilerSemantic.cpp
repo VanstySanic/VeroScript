@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptCompiler.h"
+#include "VeroScriptCompilerPackSupport.h"
 #include "VeroScriptCompilerVariantInternal.h"
 #include "VeroScriptCompilerTemplateOrdering.h"
 #include "VeroScriptCompilerTemplateBinding.h"
@@ -253,6 +254,8 @@ namespace VeroScript
 		{
 			return false;
 		}
+		ContainerTypeName = NormalizeTypeAlias(
+		    std::string(Runtime::StripAllConstQualifiers(ContainerTypeName)));
 		if (Runtime::IsDynamicArrayTypeName(ContainerTypeName))
 		{
 			return Runtime::ParseDynamicArrayElementType(ContainerTypeName, OutElementTypeName);
@@ -278,6 +281,62 @@ namespace VeroScript
 		}
 		std::uint32_t Length = 0;
 		return Runtime::ParseNativeArrayType(ContainerTypeName, OutElementTypeName, Length);
+	}
+
+	bool VeroScriptValidateBuiltinSubscript(
+	    const std::string& ContainerDisplayName,
+	    const bool bIsLinearContainer,
+	    const bool bIsMapContainer,
+	    const std::string& MapKeyDisplayName,
+	    const std::string& CanonicalMapKeyType,
+	    const bool bIndexTypeKnown,
+	    const std::string& IndexTypeName,
+	    const std::string& IndexDisplayName,
+	    const std::string& CanonicalIndexType,
+	    const bool bIndexSignedInt,
+	    std::string& OutDiagId,
+	    std::vector<std::string>& OutDiagArgs,
+	    bool& OutErrorOnObject)
+	{
+		OutDiagId.clear();
+		OutDiagArgs.clear();
+		OutErrorOnObject = false;
+
+		if (!bIsLinearContainer && !bIsMapContainer)
+		{
+			OutDiagId = "diag.type_is_not_subscriptable";
+			OutDiagArgs = {ContainerDisplayName};
+			OutErrorOnObject = true;
+			return false;
+		}
+
+		if (!bIndexTypeKnown)
+		{
+			return true;
+		}
+
+		if (bIsLinearContainer)
+		{
+			const std::string IndexUnconst(VeroScript::Runtime::StripAllConstQualifiers(IndexTypeName));
+			const bool bIsInteger = bIndexSignedInt || VeroScript::Runtime::IsUnsignedTypeName(IndexUnconst);
+			if (!bIsInteger)
+			{
+				OutDiagId = "diag.subscript_index_must_be_integer";
+				OutDiagArgs = {ContainerDisplayName, IndexDisplayName};
+				OutErrorOnObject = false;
+				return false;
+			}
+			return true;
+		}
+
+		if (CanonicalMapKeyType != CanonicalIndexType)
+		{
+			OutDiagId = "diag.subscript_key_type_mismatch";
+			OutDiagArgs = {ContainerDisplayName, MapKeyDisplayName, IndexDisplayName};
+			OutErrorOnObject = false;
+			return false;
+		}
+		return true;
 	}
 
 	const FMethodDecl* VeroScriptCompiler::FindMethodDeclForReference(
@@ -1605,16 +1664,71 @@ namespace VeroScript
 		    NormalizeTypeAlias(SubstituteTypeNameWith(TypeName, Subst), DeclModulePath), DeclModulePath);
 	}
 
+	std::string VeroScriptCompiler::EffectiveParamTypeName(const FFunctionParam& Param)
+	{
+		if (!Param.bIsShorthandAuto || Param.ShorthandParamName.empty())
+		{
+			return Param.TypeName;
+		}
+		std::string Result = Param.TypeName;
+		const bool bLeadingConst = Runtime::HasLeadingConstQualifier(Result);
+		if (bLeadingConst)
+		{
+			Result.assign(Runtime::StripLeadingConstQualifier(Result));
+		}
+		const bool bTrailingConst = Runtime::HasTrailingConstQualifier(Result);
+		if (bTrailingConst)
+		{
+			Result.assign(Runtime::StripTrailingConstQualifier(Result));
+		}
+		if (Result == "auto")
+		{
+			Result = Param.ShorthandParamName;
+			if (bLeadingConst)
+			{
+				Result = "const " + Result;
+			}
+			if (bTrailingConst)
+			{
+				Result += " const";
+			}
+			return Result;
+		}
+		return Param.TypeName;
+	}
+
 	std::vector<std::string> VeroScriptCompiler::CanonicalMethodParamTypeNames(
 	    const FMethodDecl& Method,
 	    const std::string& DeclModulePath,
 	    const std::unordered_map<std::string, std::string>& Subst) const
 	{
+		if (!Subst.empty() || !ActiveTypeSubst.empty())
+		{
+			++LayoutAndMethodIndexStats.MethodMetadataNonEmptyBindingBypasses;
+		}
+		else if (bEnableMethodMetadataCache &&
+		         LocalTypeAliasScopes.empty() &&
+		         MethodSpecializationKeys.find(&Method) == MethodSpecializationKeys.end())
+		{
+			if (const auto It = ValidatedMethodMetadataCache.find(&Method);
+			    It != ValidatedMethodMetadataCache.end() &&
+			    It->second.ModulePath == DeclModulePath)
+			{
+				++LayoutAndMethodIndexStats.MethodParamCanonHits;
+				return It->second.CanonicalParamTypes;
+			}
+			++LayoutAndMethodIndexStats.MethodParamCanonMisses;
+		}
+		else
+		{
+			++LayoutAndMethodIndexStats.MethodParamCanonMisses;
+		}
+
 		std::vector<std::string> Out;
 		Out.reserve(Method.Parameters.size());
 		for (const auto& Param : Method.Parameters)
 		{
-			auto Type = QualifyMethodTypeName(Method, Param.TypeName, DeclModulePath, Subst);
+			auto Type = QualifyMethodTypeName(Method, EffectiveParamTypeName(Param), DeclModulePath, Subst);
 			const auto Norm = NormalizeTypeQualifiers(Type, Param.bIsConst, DeclModulePath);
 			if (Param.bIsVariadic)
 			{
@@ -1640,11 +1754,28 @@ namespace VeroScript
 	{
 		std::vector<std::string> Out;
 		Out.reserve(Parameters.size());
-		for (const FFunctionParam& Param : Parameters)
+		std::vector<FFunctionParam> ExpandedBuffer;
+		const std::vector<FFunctionParam>* EffectiveParams = &Parameters;
+		if (CompilerDetail::HasParameterPackInParams(Parameters) && CompilerDetail::HasAnyPackInBindings(Subst))
+		{
+			auto LocalSubst = Subst;
+			std::string PackErr;
+			if (CompilerDetail::ExpandFunctionParameterList(
+			        Parameters, Subst,
+			        [this](const std::string& T, const std::unordered_map<std::string, std::string>& S)
+			        {
+				        return SubstituteTypeNameWith(T, S);
+			        },
+			        ExpandedBuffer, LocalSubst, PackErr))
+			{
+				EffectiveParams = &ExpandedBuffer;
+			}
+		}
+		for (const FFunctionParam& Param : *EffectiveParams)
 		{
 			std::string TypeName = QualifyTypeName(
 			    NormalizeTypeAlias(
-			        SubstituteTypeNameWith(Param.TypeName, Subst),
+			        SubstituteTypeNameWith(EffectiveParamTypeName(Param), Subst),
 			        DeclModulePath),
 			    DeclModulePath);
 			const auto Norm = NormalizeTypeQualifiers(TypeName, Param.bIsConst, DeclModulePath);

@@ -19,7 +19,8 @@ param(
 	[string[]]$RequireBusiness = @(),
 	[switch]$RequireAllOptional,
 	[switch]$RequireQualified,
-	[switch]$CheckSource
+	[switch]$CheckSource,
+	[int]$Jobs = 0
 )
 $ErrorActionPreference = 'Stop'
 $RepoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
@@ -118,6 +119,14 @@ if ($CheckSource)
 if ($Version)
 {
 	$AuditArguments += @('--version', $Version)
+}
+if ($PSBoundParameters.ContainsKey('Jobs'))
+{
+	if ($Jobs -lt 1)
+	{
+		throw '-Jobs must be a positive integer.'
+	}
+	$AuditArguments += @('--jobs', [string]$Jobs)
 }
 # Validate schemas, paths and references before using their contents in PowerShell.
 & $PythonExecutable (Join-Path $PSScriptRoot 'verify-veroscript-release.py') @AuditArguments

@@ -122,8 +122,71 @@ namespace VeroScript
 		}
 		if (bReference)
 		{
+			if (Argument.Kind == EExprKind::ArrayInit &&
+			    static_cast<const FArrayInitExpr&>(Argument).TypeName.empty())
+			{
+				const FArrayInitExpr& List = static_cast<const FArrayInitExpr&>(Argument);
+				if (RawArgument.Kind == EExprKind::Ref)
+				{
+					ReportError("ref argument expects addressable storage", Location);
+					return false;
+				}
+				if (!List.bIsDesignated && List.Elements.size() == 1 && List.Elements[0])
+				{
+					const FExpr& Elem = *List.Elements[0];
+					std::string ElemType;
+					if (TryResolveExprTypeName(Elem, ElemType))
+					{
+						const std::string ArgCanonical(Runtime::StripTrailingConstQualifier(
+						    CanonicalTypeNameForCoercion(std::string(Runtime::StripTrailingConstQualifier(ElemType)))));
+						const std::string ParamCanonical(Runtime::StripTrailingConstQualifier(
+						    CanonicalTypeNameForCoercion(std::string(Runtime::StripTrailingConstQualifier(ValueType)))));
+						if (ArgCanonical == ParamCanonical && CanBindImplicitRefArgument(Elem, !bConstReference))
+						{
+							return CompileRefArgument(Emitter, Elem, Location, !bConstReference);
+						}
+					}
+				}
+				if (!bConstReference)
+				{
+					ReportError("mutable reference cannot bind to a temporary value", Location);
+					return false;
+				}
+				// Const-ref temp borrow from braced-init-list: compile into temp local and bind ref.
+				const std::string PreviousExpected = ExpressionExpectedType;
+				const bool PreviousBraceDirect = bCurrentBraceInitIsDirect;
+				ExpressionExpectedType = ValueType;
+				bCurrentBraceInitIsDirect = false;
+				const bool bCompiled = CompileExpression(Argument);
+				ExpressionExpectedType = PreviousExpected;
+				bCurrentBraceInitIsDirect = PreviousBraceDirect;
+				if (!bCompiled)
+				{
+					return false;
+				}
+				const std::uint16_t Slot = AllocateAssignTemp();
+				Emitter.EmitU16Operand(EOpcode::StoreLocal, Slot);
+				Emitter.EmitU16Operand(EOpcode::MakeLocalRef, Slot);
+				return true;
+			}
 			std::string ArgumentType;
-			if (!TryResolveExprTypeName(Argument, ArgumentType)) return false;
+			if (!TryResolveExprTypeName(Argument, ArgumentType))
+			{
+				if (!bHasError)
+				{
+					const std::string PreviousExpected = ExpressionExpectedType;
+					ExpressionExpectedType.clear();
+					(void)CompileExpression(Argument);
+					ExpressionExpectedType = PreviousExpected;
+				}
+				if (!bHasError)
+				{
+					ReportError(
+					    "cannot resolve type of reference argument",
+					    Argument.Location.Line > 0 ? Argument.Location : Location);
+				}
+				return false;
+			}
 			const std::string ArgCanonical(Runtime::StripTrailingConstQualifier(
 			    CanonicalTypeNameForCoercion(std::string(Runtime::StripTrailingConstQualifier(ArgumentType)))));
 			const std::string ParamCanonical(Runtime::StripTrailingConstQualifier(
@@ -340,7 +403,7 @@ namespace VeroScript
 						ValidateMemberAccess(Location, Type, "operator=", true, 1, Assignment);
 					}
 				}
-				else if (Ambiguous && !HasError())
+				else if (Ambiguous && !bHasError)
 				{
 					ReportErrorId("diag.ambiguous_overload_for_method", Location, {"operator="});
 				}
@@ -371,7 +434,7 @@ namespace VeroScript
 		{
 			ReportErrorId("diag.ambiguous_overload_for_method", Location, {Name});
 		}
-		if (HasError()) return false;
+		if (bHasError) return false;
 		if (!Assign.bIsCompound && !Assign.bFromPrefixIncDec && !Assign.bFromPostfixIncDec && IsStructType(Type) && !(ActiveBindings && ActiveBindings->FindType(Type)))
 		{
 			std::string SourceType;

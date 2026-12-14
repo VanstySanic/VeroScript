@@ -20,6 +20,7 @@ Verwenden Sie beim Aufruf modulzugehöriger Funktionen den vollständigen öffen
 - [Verwalteter Speicher](memory.md): `std::memory` Referenzidentität, Binärpuffer, Byte-Reihenfolge und gemeinsam genutzte Ansichten.
 - [Attribute und Methoden-Callables](attribute.md): Beobachtbare Werte `std::attribute<T>` und Methoden-Callables `std::bind_method<F>`.
 - [Anwendungs-Internationalisierung — std::i18n](i18n.md): `std::i18n` Gebietsschema-Kataloge, Nachrichtensuche und Formatierung.
+- [Kompilierzeit-Typ-Traits — std::traits](traits.md): `std::traits` Kompilierzeit-Typabfragen und `*_t`-Transformationen (`traits.vs` / `core.vs`).
 - [Grundlagen der Standardbibliothek](foundation.md): Grundlegende Laufzeit-Hilfsfunktionen, gemeinsame Helfer und Kernkonventionen.
 - [variant — Dynamische Wertbox](variant.md): Dynamisch typisierte Wertcontainer und Typprüfung zur Laufzeit.
 - [Kompiliererweiterungen](compiler.md): APIs für Erweiterungen zur Kompilierzeit (erfordert ein explizites `import "compiler.vs";`; wird nicht von `core.vs` re-exportiert).

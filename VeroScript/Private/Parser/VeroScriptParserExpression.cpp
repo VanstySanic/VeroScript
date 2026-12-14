@@ -886,6 +886,11 @@ namespace VeroScript
 			const FSourceLocation Location = Peek().Location;
 			const std::string FunctionKeyword(Peek().Lexeme);
 			Advance();
+			if (CheckSymbol("<"))
+			{
+				ReportErrorAt(Peek(), "explicit template parameter list is only allowed on '[...]<...>(...)' lambdas, not '" + FunctionKeyword + "'");
+				return nullptr;
+			}
 			if (!MatchSymbol("("))
 			{
 				ReportErrorAt(Peek(), "expected '(' after '" + FunctionKeyword + "'");
@@ -897,9 +902,21 @@ namespace VeroScript
 			return FinishExpressionRange(ParseLambdaAfterOpenParen(std::move(Lambda), Location), Begin);
 		}
 
+		if (Check(ETokenKind::Identifier) && Peek().Lexeme == "sizeof" &&
+		    Current + 1 < Tokens.size() && Tokens[Current + 1].Lexeme == "...")
+		{
+			return FinishExpressionRange(ParseSizeofPackExpr(Peek().Location), Begin);
+		}
+
 		if (Check(ETokenKind::Identifier) && Peek().Lexeme == "requires" && LooksLikeRequiresExpr())
 		{
 			return FinishExpressionRange(ParseRequiresExpr(), Begin);
+		}
+
+		if (CheckSymbol("..."))
+		{
+			ReportErrorAt(Peek(), "fold expression must be enclosed in parentheses");
+			return nullptr;
 		}
 
 		if (MatchName())
@@ -913,6 +930,15 @@ namespace VeroScript
 
 		if (MatchSymbol("("))
 		{
+			const FSourceLocation OpenParenLoc = Previous().Location;
+			if (auto Fold = TryParseFoldExprAfterOpenParen(Begin, OpenParenLoc))
+			{
+				return Fold;
+			}
+			if (bHasError)
+			{
+				return nullptr;
+			}
 			std::unique_ptr<FExpr> Inner = ParseExpression();
 			if (!Inner)
 			{
@@ -1189,21 +1215,118 @@ namespace VeroScript
 	    std::string Callee,
 	    const FSourceLocation& Location)
 	{
+		const std::size_t Begin = Current;
 		Advance();
 
 		std::vector<std::unique_ptr<FExpr>> Arguments;
+		std::vector<FDesignatedInitEntry> DesignatedEntries;
+		std::unordered_set<std::string> SeenDesignatedFields;
+		bool bHasTrailingComma = false;
+		bool bSawPositional = false;
+		bool bSawDesignated = false;
+
+		if (CheckSymbol(","))
+		{
+			ReportErrorAt(Peek(), "unexpected ',' in initializer list");
+			return nullptr;
+		}
 		if (!CheckSymbol("}"))
 		{
-			do
+			for (;;)
 			{
-				std::unique_ptr<FExpr> Argument = ParseCallArgument();
-				if (!Argument)
+				if (CheckSymbol(","))
 				{
+					ReportErrorAt(Peek(), "empty element in initializer list");
 					return nullptr;
 				}
-				Arguments.push_back(std::move(Argument));
+				if (CheckSymbol("."))
+				{
+					if (bSawPositional)
+					{
+						ReportErrorAt(Peek(), "cannot mix positional and designated initializers in the same initializer list");
+						return nullptr;
+					}
+					bSawDesignated = true;
+					Advance(); // consume '.'
+					const std::size_t FieldBegin = Current;
+					if (!MatchName())
+					{
+						ReportErrorAt(Peek(), "expected field name after '.' in designated initializer");
+						return nullptr;
+					}
+					FDesignatedInitEntry Entry;
+					Entry.FieldName.assign(Previous().Lexeme);
+					Entry.FieldLocation = Previous().Location;
+					if (!SourceText.empty() && Current > FieldBegin)
+					{
+						Entry.FieldRange = CaptureSourceRange(FieldBegin, Current);
+					}
+					if (CheckSymbol(".") || CheckSymbol("["))
+					{
+						ReportErrorAt(Peek(), "nested or indexed designated initializers are not supported");
+						return nullptr;
+					}
+					if (!MatchSymbol("="))
+					{
+						ReportErrorAt(Peek(), "expected '=' after designated field name '." + Entry.FieldName + "'");
+						return nullptr;
+					}
+					if (!SeenDesignatedFields.insert(Entry.FieldName).second)
+					{
+						ReportErrorAt(Entry.FieldLocation, "duplicate designated initializer for field '" + Entry.FieldName + "'");
+						return nullptr;
+					}
+					if (CheckSymbol("{"))
+					{
+						Entry.bIsBraceValue = true;
+						Entry.Value = ParseArrayInitializer({}, false);
+					}
+					else
+					{
+						Entry.Value = ParseExpression();
+					}
+					if (!Entry.Value)
+					{
+						return nullptr;
+					}
+					if (CheckSymbol("..."))
+					{
+						ReportErrorAt(Peek(), "pack expansion cannot produce designated initializers");
+						return nullptr;
+					}
+					DesignatedEntries.push_back(std::move(Entry));
+				}
+				else
+				{
+					if (bSawDesignated)
+					{
+						ReportErrorAt(Peek(), "cannot mix designated and positional initializers in the same initializer list");
+						return nullptr;
+					}
+					bSawPositional = true;
+					std::unique_ptr<FExpr> Argument = ParseCallArgument();
+					if (!Argument)
+					{
+						return nullptr;
+					}
+					Arguments.push_back(std::move(Argument));
+				}
+				if (MatchSymbol(","))
+				{
+					if (CheckSymbol("}"))
+					{
+						bHasTrailingComma = true;
+						break;
+					}
+					if (CheckSymbol(","))
+					{
+						ReportErrorAt(Peek(), "unexpected ',' in initializer list");
+						return nullptr;
+					}
+					continue;
+				}
+				break;
 			}
-			while (MatchSymbol(","));
 		}
 
 		if (!MatchSymbol("}"))
@@ -1216,7 +1339,11 @@ namespace VeroScript
 		    std::move(Callee),
 		    std::move(Arguments));
 		Call->Location = Location;
-		return Call;
+		Call->bIsBraceInit = true;
+		Call->bHasTrailingComma = bHasTrailingComma;
+		Call->bIsDesignated = bSawDesignated;
+		Call->DesignatedEntries = std::move(DesignatedEntries);
+		return FinishExpressionRange(std::move(Call), Begin);
 	}
 
 	std::unique_ptr<FExpr> VeroScriptParser::FinishCallExpr(
@@ -1256,5 +1383,270 @@ namespace VeroScript
 		Call->CalleeExpr = std::move(CalleeExpr);
 		Call->Location = Location;
 		return Call;
+	}
+
+	std::unique_ptr<FExpr> VeroScriptParser::ParseSizeofPackExpr(const FSourceLocation& Location)
+	{
+		Advance(); // sizeof
+		Advance(); // ...
+		if (!MatchSymbol("("))
+		{
+			ReportErrorAt(Peek(), "expected '(' after 'sizeof...'");
+			return nullptr;
+		}
+		if (CheckSymbol(")"))
+		{
+			ReportErrorAt(Peek(), "sizeof...(...) requires a parameter pack name");
+			return nullptr;
+		}
+		const std::size_t NameBegin = Current;
+		if (!Match(ETokenKind::Identifier))
+		{
+			ReportErrorAt(Peek(), "sizeof...(...) expects a single parameter pack identifier");
+			return nullptr;
+		}
+		std::string PackName(Previous().Lexeme);
+		const FSourceLocation NameLoc = Previous().Location;
+		const FSourceRange NameRange = !SourceText.empty() ? CaptureSourceRange(NameBegin, Current) : FSourceRange{};
+		if (!MatchSymbol(")"))
+		{
+			ReportErrorAt(Peek(), "expected ')' after parameter pack name in sizeof...(...)");
+			return nullptr;
+		}
+		auto Expr = std::make_unique<FSizeofPackExpr>(std::move(PackName));
+		Expr->Location = Location;
+		Expr->PackNameLocation = NameLoc;
+		Expr->PackNameRange = NameRange;
+		return Expr;
+	}
+
+	std::unique_ptr<FExpr> VeroScriptParser::TryParseFoldExprAfterOpenParen(
+	    const std::size_t Begin,
+	    const FSourceLocation& OpenParenLocation)
+	{
+		// Scan ahead inside the matching `(...)` at depth 0 for a top-level `...`.
+		// If none exists, this is a regular parenthesized expression.
+		bool bHasTopLevelEllipsis = false;
+		{
+			int ParenDepth = 0;
+			int BracketDepth = 0;
+			int BraceDepth = 0;
+			for (std::size_t Scan = Current; Scan < Tokens.size(); ++Scan)
+			{
+				const auto Lex = Tokens[Scan].Lexeme;
+				if (Lex == "(") ++ParenDepth;
+				else if (Lex == ")")
+				{
+					if (ParenDepth == 0) break;
+					--ParenDepth;
+				}
+				else if (Lex == "[") ++BracketDepth;
+				else if (Lex == "]" && BracketDepth > 0) --BracketDepth;
+				else if (Lex == "{") ++BraceDepth;
+				else if (Lex == "}" && BraceDepth > 0) --BraceDepth;
+				else if (ParenDepth == 0 && BracketDepth == 0 && BraceDepth == 0 && Lex == "...")
+				{
+					bHasTopLevelEllipsis = true;
+					break;
+				}
+				else if (Tokens[Scan].Kind == ETokenKind::EndOfFile)
+				{
+					break;
+				}
+			}
+		}
+		if (!bHasTopLevelEllipsis)
+		{
+			return nullptr;
+		}
+
+		const auto TryMatchFoldOp = [this](EBinaryOp& OutOp, FSourceLocation& OutLoc) -> bool
+		{
+			if (IsAtEnd() || Peek().Kind != ETokenKind::Symbol)
+			{
+				return false;
+			}
+			const auto Lex = Peek().Lexeme;
+			if (Lex == "+") OutOp = EBinaryOp::Add;
+			else if (Lex == "-") OutOp = EBinaryOp::Subtract;
+			else if (Lex == "*") OutOp = EBinaryOp::Multiply;
+			else if (Lex == "/") OutOp = EBinaryOp::Divide;
+			else if (Lex == "%") OutOp = EBinaryOp::Modulo;
+			else if (Lex == "&") OutOp = EBinaryOp::BitAnd;
+			else if (Lex == "|") OutOp = EBinaryOp::BitOr;
+			else if (Lex == "^") OutOp = EBinaryOp::BitXor;
+			else if (Lex == "<<") OutOp = EBinaryOp::ShiftLeft;
+			else if (Lex == ">>") OutOp = EBinaryOp::ShiftRight;
+			else if (Lex == "==") OutOp = EBinaryOp::Equal;
+			else if (Lex == "!=") OutOp = EBinaryOp::NotEqual;
+			else if (Lex == "<") OutOp = EBinaryOp::Less;
+			else if (Lex == "<=") OutOp = EBinaryOp::LessEqual;
+			else if (Lex == ">") OutOp = EBinaryOp::Greater;
+			else if (Lex == ">=") OutOp = EBinaryOp::GreaterEqual;
+			else if (Lex == "&&") OutOp = EBinaryOp::LogicalAnd;
+			else if (Lex == "||") OutOp = EBinaryOp::LogicalOr;
+			else return false;
+			OutLoc = Peek().Location;
+			Advance();
+			return true;
+		};
+
+		const auto ExprMentionsActivePack = [this](const FExpr& Expr) -> bool
+		{
+			const auto CheckImpl = [this](auto&& Self, const FExpr* Node) -> bool
+			{
+				if (!Node) return false;
+				switch (Node->Kind)
+				{
+				case EExprKind::Identifier:
+					{
+						const auto& Id = static_cast<const FIdentifierExpr&>(*Node);
+						return ActiveParamPackNames.count(Id.Name) != 0 ||
+						    ActiveValuePackParams.count(Id.Name) != 0 ||
+						    ActiveTypePackParams.count(Id.Name) != 0;
+					}
+				case EExprKind::Unary:
+					return Self(Self, static_cast<const FUnaryExpr&>(*Node).Operand.get());
+				case EExprKind::Binary:
+					{
+						const auto& B = static_cast<const FBinaryExpr&>(*Node);
+						return Self(Self, B.Left.get()) || Self(Self, B.Right.get());
+					}
+				case EExprKind::MemberAccess:
+					return Self(Self, static_cast<const FMemberAccessExpr&>(*Node).Object.get());
+				case EExprKind::IndexAccess:
+					{
+						const auto& I = static_cast<const FIndexAccessExpr&>(*Node);
+						return Self(Self, I.Object.get()) || Self(Self, I.Index.get());
+					}
+				case EExprKind::Call:
+					{
+						const auto& C = static_cast<const FCallExpr&>(*Node);
+						if (Self(Self, C.CalleeExpr.get())) return true;
+						for (const auto& A : C.Arguments)
+						{
+							if (Self(Self, A.get())) return true;
+						}
+						return false;
+					}
+				case EExprKind::MethodCall:
+					{
+						const auto& M = static_cast<const FMethodCallExpr&>(*Node);
+						if (Self(Self, M.Object.get())) return true;
+						for (const auto& A : M.Arguments)
+						{
+							if (Self(Self, A.get())) return true;
+						}
+						return false;
+					}
+				case EExprKind::Conditional:
+					{
+						const auto& C = static_cast<const FConditionalExpr&>(*Node);
+						return Self(Self, C.Condition.get()) || Self(Self, C.ThenExpr.get()) || Self(Self, C.ElseExpr.get());
+					}
+				case EExprKind::Ref:
+					return Self(Self, static_cast<const FRefExpr&>(*Node).Operand.get());
+				default:
+					return false;
+				}
+			};
+			return CheckImpl(CheckImpl, &Expr);
+		};
+
+		// Case 1: Unary left fold `(... op E)`
+		if (MatchSymbol("..."))
+		{
+			const FSourceLocation EllipsisLoc = Previous().Location;
+			EBinaryOp Op = EBinaryOp::Add;
+			FSourceLocation OpLoc;
+			if (!TryMatchFoldOp(Op, OpLoc))
+			{
+				ReportErrorAt(Peek(), "unsupported or missing binary operator in fold expression");
+				return nullptr;
+			}
+			std::unique_ptr<FExpr> Right = ParseUnary();
+			if (!Right)
+			{
+				return nullptr;
+			}
+			if (!MatchSymbol(")"))
+			{
+				ReportErrorAt(Peek(), "expected ')' after fold expression (unparenthesized or mixed operators are not allowed)");
+				return nullptr;
+			}
+			auto Fold = std::make_unique<FFoldExpr>(EFoldKind::UnaryLeft, Op, std::move(Right));
+			Fold->Location = OpenParenLocation;
+			Fold->OperatorLocation = OpLoc;
+			Fold->EllipsisLocation = EllipsisLoc;
+			return FinishExpressionRange(std::move(Fold), Begin);
+		}
+
+		// Case 2: Unary right fold `(E op ...)` or binary fold `(init op ... op E)` / `(E op ... op init)`
+		std::unique_ptr<FExpr> Left = ParseUnary();
+		if (!Left)
+		{
+			return nullptr;
+		}
+		EBinaryOp Op1 = EBinaryOp::Add;
+		FSourceLocation Op1Loc;
+		if (!TryMatchFoldOp(Op1, Op1Loc))
+		{
+			ReportErrorAt(Peek(), "unsupported or missing binary operator in fold expression");
+			return nullptr;
+		}
+		if (!MatchSymbol("..."))
+		{
+			ReportErrorAt(Peek(), "expected '...' after operator in fold expression");
+			return nullptr;
+		}
+		const FSourceLocation EllipsisLoc = Previous().Location;
+		if (MatchSymbol(")"))
+		{
+			auto Fold = std::make_unique<FFoldExpr>(EFoldKind::UnaryRight, Op1, std::move(Left));
+			Fold->Location = OpenParenLocation;
+			Fold->OperatorLocation = Op1Loc;
+			Fold->EllipsisLocation = EllipsisLoc;
+			return FinishExpressionRange(std::move(Fold), Begin);
+		}
+
+		// Binary fold: second operator must match first operator.
+		EBinaryOp Op2 = EBinaryOp::Add;
+		FSourceLocation Op2Loc;
+		if (!TryMatchFoldOp(Op2, Op2Loc))
+		{
+			ReportErrorAt(Peek(), "unsupported or missing second binary operator in fold expression");
+			return nullptr;
+		}
+		if (Op2 != Op1)
+		{
+			ReportErrorAt(Op2Loc, "binary fold expression requires the same operator on both sides of '...'");
+			return nullptr;
+		}
+		std::unique_ptr<FExpr> Right = ParseUnary();
+		if (!Right)
+		{
+			return nullptr;
+		}
+		if (!MatchSymbol(")"))
+		{
+			ReportErrorAt(Peek(), "expected ')' after binary fold expression");
+			return nullptr;
+		}
+
+		const bool bLeftHasPack = ExprMentionsActivePack(*Left);
+		const bool bRightHasPack = ExprMentionsActivePack(*Right);
+		if (bLeftHasPack && bRightHasPack)
+		{
+			ReportErrorAt(EllipsisLoc, "both sides of a binary fold expression contain unexpanded parameter packs");
+			return nullptr;
+		}
+		const bool bIsBinaryRight = bLeftHasPack && !bRightHasPack;
+		auto Fold = bIsBinaryRight
+		    ? std::make_unique<FFoldExpr>(EFoldKind::BinaryRight, Op1, std::move(Left), std::move(Right))
+		    : std::make_unique<FFoldExpr>(EFoldKind::BinaryLeft, Op1, std::move(Right), std::move(Left));
+		Fold->Location = OpenParenLocation;
+		Fold->OperatorLocation = Op1Loc;
+		Fold->EllipsisLocation = EllipsisLoc;
+		return FinishExpressionRange(std::move(Fold), Begin);
 	}
 }

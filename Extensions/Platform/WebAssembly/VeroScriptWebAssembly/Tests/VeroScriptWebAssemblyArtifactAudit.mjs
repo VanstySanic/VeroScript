@@ -35,10 +35,11 @@ const sizeBudgets = new Map([
 	// Includes Core reference ownership, bounded reentry/cleanup, updated VM dispatch,
 	// 0.5.1 CFG definite assignment / generic type aliases / two-level const, and
 	// 0.6.1 incremental compilation / relocatable emission / fine-grained proofs / 6-locale diagnostics, and
-	// 0.7.1 concepts/requires / script struct value keys / unified T& refs / 11-locale diagnostics.
-	["veroscript-engine.wasm", 20 * 1024 * 1024 + 512 * 1024],
-	// Per-query indexed-type reuse plus 0.5.1/0.6.1/0.7.1 Core compiler/VM and 11-locale updates.
-	["veroscript-engine-fast.wasm", 14 * 1024 * 1024],
+	// 0.7.1 concepts/requires / script struct value keys / unified T& refs / 11-locale diagnostics, and
+	// 0.8.1 macros / compile-time evaluation / type traits / generic capturing lambdas / structured bindings.
+	["veroscript-engine.wasm", 22 * 1024 * 1024 + 512 * 1024],
+	// Per-query indexed-type reuse plus 0.5.1/0.6.1/0.7.1/0.8.1 Core compiler/VM and 11-locale updates.
+	["veroscript-engine-fast.wasm", 15 * 1024 * 1024 + 512 * 1024],
 ]);
 
 const sizes = {};

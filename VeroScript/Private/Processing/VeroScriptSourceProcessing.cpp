@@ -731,6 +731,52 @@ namespace VeroScript
 
 			bool& V;
 		} Guard(Active);
+		const auto& Descs = Options.Registry->GetProcessors();
+		const auto PhaseMask = CompilePhaseMask(Phase);
+		std::uint32_t SubscribedEventMask = 0;
+		for (const auto& D : Descs)
+		{
+			if (!(D.Phases & PhaseMask))
+			{
+				continue;
+			}
+			for (const auto& S : D.Subscriptions)
+			{
+				if (S.Phases && !(S.Phases & PhaseMask))
+				{
+					continue;
+				}
+				SubscribedEventMask |= (1u << static_cast<unsigned>(S.Event));
+			}
+		}
+		const auto WantsEvent = [&](ECompileProcessingEvent Kind) -> bool
+		{
+			return (SubscribedEventMask & (1u << static_cast<unsigned>(Kind))) != 0;
+		};
+		const auto IsWritableModule = [&](const std::string& Module) -> bool
+		{
+			return !ReadOnlyModules.count(Module) ||
+				std::find(Options.WritableModules.begin(), Options.WritableModules.end(), Module) !=
+					Options.WritableModules.end();
+		};
+		std::size_t SkippedUnsubscribedEvents = 0;
+		const auto CountSkippedEvent = [&](const std::string& Module)
+		{
+			if (!IsWritableModule(Module))
+			{
+				return;
+			}
+			if ((SkippedUnsubscribedEvents & 255u) == 0u)
+			{
+				Check();
+			}
+			++SkippedUnsubscribedEvents;
+			if (EventCount + SkippedUnsubscribedEvents > Options.MaxEvents)
+			{
+				Check();
+				throw std::runtime_error("compile event budget exceeded");
+			}
+		};
 		struct FEvent
 		{
 			ECompileProcessingEvent Kind;
@@ -744,16 +790,37 @@ namespace VeroScript
 		std::vector<FEvent> Events;
 		if (Source)
 		{
-			Events.push_back({ECompileProcessingEvent::Module, Source->Id, Source->ModuleId});
-			for (const auto& C : Source->Comments)
+			if (WantsEvent(ECompileProcessingEvent::Module))
 			{
-				Events.push_back({ECompileProcessingEvent::Comment, C.Id, C.ModuleId, C.Range.Begin, nullptr,
-					nullptr, &C});
+				Events.push_back({ECompileProcessingEvent::Module, Source->Id, Source->ModuleId});
 			}
-
+			else
+			{
+				CountSkippedEvent(Source->ModuleId);
+			}
+			if (WantsEvent(ECompileProcessingEvent::Comment))
+			{
+				for (const auto& C : Source->Comments)
+				{
+					Events.push_back({ECompileProcessingEvent::Comment, C.Id, C.ModuleId, C.Range.Begin, nullptr,
+						nullptr, &C});
+				}
+			}
+			else
+			{
+				for (const auto& C : Source->Comments)
+				{
+					CountSkippedEvent(C.ModuleId);
+				}
+			}
 		}
 		else
 		{
+			const bool bWantsModule = WantsEvent(ECompileProcessingEvent::Module);
+			const bool bWantsDecl = WantsEvent(ECompileProcessingEvent::Declaration);
+			const bool bWantsAnn = WantsEvent(ECompileProcessingEvent::Annotation);
+			const bool bWantsComment = WantsEvent(ECompileProcessingEvent::Comment);
+			const bool bWantsSyntax = WantsEvent(ECompileProcessingEvent::Syntax);
 			std::set<std::string> Modules;
 			for (const auto& D : Decls)
 			{
@@ -773,21 +840,35 @@ namespace VeroScript
 					continue;
 				}
 
-				Events.push_back({ECompileProcessingEvent::Declaration, D.Id, D.ModulePath,
-					D.Metadata.SourceRange.Begin, &D});
+				if (bWantsDecl)
+				{
+					Events.push_back({ECompileProcessingEvent::Declaration, D.Id, D.ModulePath,
+						D.Metadata.SourceRange.Begin, &D});
+				}
+				else
+				{
+					CountSkippedEvent(D.ModulePath);
+				}
 				for (const auto& A : D.Metadata.Annotations)
 				{
 					if (OriginalAnnotations.count(D.Id + ":" + A.Name + ":" + std::to_string(A.Ordinal)))
 					{
-						std::size_t Offset = D.Metadata.SourceRange.Begin;
-						if (const auto* Doc = Metadata->FindDocument(A.NamePosition.FileLabel);
-							Doc && A.NamePosition.Line && A.NamePosition.Line <= Doc->LineOffsets.size())
+						if (bWantsAnn)
 						{
-							Offset = Doc->LineOffsets[A.NamePosition.Line - 1] + A.NamePosition.Column - 1;
-						}
+							std::size_t Offset = D.Metadata.SourceRange.Begin;
+							if (const auto* Doc = Metadata->FindDocument(A.NamePosition.FileLabel);
+								Doc && A.NamePosition.Line && A.NamePosition.Line <= Doc->LineOffsets.size())
+							{
+								Offset = Doc->LineOffsets[A.NamePosition.Line - 1] + A.NamePosition.Column - 1;
+							}
 
-						Events.push_back({ECompileProcessingEvent::Annotation,
-							D.Id + ":annotation:" + std::to_string(A.Ordinal), D.ModulePath, Offset, &D, &A});
+							Events.push_back({ECompileProcessingEvent::Annotation,
+								D.Id + ":annotation:" + std::to_string(A.Ordinal), D.ModulePath, Offset, &D, &A});
+						}
+						else
+						{
+							CountSkippedEvent(D.ModulePath);
+						}
 					}
 				}
 			}
@@ -809,9 +890,19 @@ namespace VeroScript
 				}
 			}
 
-			for (const auto& M : Modules)
+			if (bWantsModule)
 			{
-				Events.push_back({ECompileProcessingEvent::Module, M, M});
+				for (const auto& M : Modules)
+				{
+					Events.push_back({ECompileProcessingEvent::Module, M, M});
+				}
+			}
+			else
+			{
+				for (const auto& M : Modules)
+				{
+					CountSkippedEvent(M);
+				}
 			}
 
 			for (const auto& D : Metadata->Documents)
@@ -824,8 +915,15 @@ namespace VeroScript
 					{
 						if (C.Activity == ESourceActivity::Active && OriginalComments.count(C.Id))
 						{
-							Events.push_back({ECompileProcessingEvent::Comment, C.Id, C.ModuleId,
-								C.Range.Begin, nullptr, nullptr, &C});
+							if (bWantsComment)
+							{
+								Events.push_back({ECompileProcessingEvent::Comment, C.Id, C.ModuleId,
+									C.Range.Begin, nullptr, nullptr, &C});
+							}
+							else
+							{
+								CountSkippedEvent(C.ModuleId);
+							}
 						}
 					}
 				}
@@ -839,11 +937,23 @@ namespace VeroScript
 						(N.Kind.rfind("statement:", 0) == 0 || N.Kind.rfind("expression:", 0) == 0) &&
 						N.Range.SourceId.rfind("veroscript-generated:", 0) != 0)
 					{
-						Events.push_back({ECompileProcessingEvent::Syntax, N.Id, N.ModuleId, N.Range.Begin,
-							nullptr, nullptr, nullptr, &N});
+						if (bWantsSyntax)
+						{
+							Events.push_back({ECompileProcessingEvent::Syntax, N.Id, N.ModuleId, N.Range.Begin,
+								nullptr, nullptr, nullptr, &N});
+						}
+						else
+						{
+							CountSkippedEvent(N.ModuleId);
+						}
 					}
 				}
 			}
+		}
+		if (SkippedUnsubscribedEvents)
+		{
+			Check();
+			EventCount += SkippedUnsubscribedEvents;
 		}
 		std::sort(Events.begin(), Events.end(),
 			[](const auto& A, const auto& B)
@@ -851,7 +961,6 @@ namespace VeroScript
 				return std::tie(A.Module, A.Ordinal, A.Kind, A.Id) <
 					std::tie(B.Module, B.Ordinal, B.Kind, B.Id);
 			});
-		const auto& Descs = Options.Registry->GetProcessors();
 		std::map<std::string, std::string> SourceOwners;
 		// Keep the producer owner captured by package/overlay preparation. A
 		// physical-path lookup alone can assign a linked source to its consumer.

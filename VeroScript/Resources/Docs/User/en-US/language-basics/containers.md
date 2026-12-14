@@ -4,17 +4,19 @@ VeroScript container types use generic arguments to describe their element or ke
 
 ## Common rules
 
-Container types use angle brackets for type arguments, and `len` returns their element or entry count:
+Container types use angle brackets for type arguments, support both copy-list (`= {...}`) and direct braced initialization (`array<int> values{1, 2, 3};`, evaluated strictly left to right), and `len` returns their element or entry count:
 
 ```VeroScript
-array<int> values = array<int>{1, 2, 3};
+array<int> values{1, 2, 3};
 map<string, int> counts = map<string, int>();
+auto item = pair(1, "x");
 
 print(len(values));
 print(len(counts));
+print(item.first);
 ```
 
-Inserted elements must match the declared element type. Value types such as structs are copied on insertion; classes and other handle types retain their handle semantics.
+Built-in `pair<A, B>` supports two-value construction and CTAD (`pair(1, "x")` / `pair{1, "x"}`), and unpacks cleanly with local structured bindings (`auto [k, v] = item;`). Inserted elements must match the declared element type; wrong index or map-key types (such as indexing `map<int, int>` with `string` or `int64`) are rejected at compile time. Value types such as structs are copied on insertion; classes and other handle types retain their handle semantics.
 
 Most containers support range iteration. A value loop variable receives an element copy; a `T&` loop variable can modify the element in the container. Maps also support value, key, and key/value-entry iteration.
 

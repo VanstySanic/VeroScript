@@ -340,90 +340,6 @@
 					break;
 				}
 			}
-			if (Binary.Op == EBinaryOp::Add)
-			{
-				std::string LeftType;
-				std::string RightType;
-				const bool bLeftKnown = TryResolveExprTypeName(*Binary.Left, LeftType);
-				const bool bRightKnown = TryResolveExprTypeName(*Binary.Right, RightType);
-				if (bLeftKnown && bRightKnown)
-				{
-					const bool bLeftWString = LeftType == "wstring";
-					const bool bRightWString = RightType == "wstring";
-					const bool bLeftString = LeftType == "string";
-					const bool bRightString = RightType == "string";
-					const bool bLeftText = bLeftString || bLeftWString;
-					const bool bRightText = bRightString || bRightWString;
-					if (bLeftText || bRightText)
-					{
-						if (bLeftWString && bRightWString)
-						{
-							// wstring concatenation
-						}
-						else if (bLeftString && bRightString)
-						{
-							// string concatenation
-						}
-						else if ((bLeftWString || bRightWString) && (bLeftString || bRightString))
-						{
-							ReportError("cannot mix string and wstring concatenation", Expression.Location);
-							return false;
-						}
-						else if (bLeftWString || bRightWString)
-						{
-							ReportError("wstring concatenation requires wstring operands", Expression.Location);
-							return false;
-						}
-						else
-						{
-							const auto IsConcatScalar = [](const std::string& TypeName) -> bool
-							{
-								return TypeName == "bool"
-										|| TypeName == "float"
-										|| TypeName == "double"
-										|| TypeName == "int"
-										|| TypeName == "char"
-										|| TypeName == "short"
-										|| TypeName == "long"
-										|| TypeName == "int64"
-										|| Runtime::IsUnsignedTypeName(TypeName);
-							};
-							const bool bLeftScalar = IsConcatScalar(LeftType);
-							const bool bRightScalar = IsConcatScalar(RightType);
-							if ((bLeftString && bRightScalar) || (bRightString && bLeftScalar))
-							{
-								// string + scalar → coerce scalar via to_string
-							}
-							else
-							{
-								ReportError(
-										"string concatenation requires string operands",
-										Expression.Location);
-								return false;
-							}
-						}
-					}
-					const bool bLeftUnsigned = Runtime::IsUnsignedTypeName(LeftType);
-					const bool bRightUnsigned = Runtime::IsUnsignedTypeName(RightType);
-					const bool bLeftSignedInt = IsSignedIntegerTypeName(LeftType);
-					const bool bRightSignedInt = IsSignedIntegerTypeName(RightType);
-					if ((bLeftUnsigned && bRightSignedInt) || (bRightUnsigned && bLeftSignedInt))
-					{
-						ReportError("cannot mix signed and unsigned", Expression.Location);
-						return false;
-					}
-				}
-			}
-			else if (Binary.Op == EBinaryOp::Subtract
-					|| Binary.Op == EBinaryOp::Multiply
-					|| Binary.Op == EBinaryOp::Divide
-					|| Binary.Op == EBinaryOp::Modulo
-					|| Binary.Op == EBinaryOp::Less
-					|| Binary.Op == EBinaryOp::LessEqual
-					|| Binary.Op == EBinaryOp::Greater
-					|| Binary.Op == EBinaryOp::GreaterEqual
-					|| Binary.Op == EBinaryOp::Equal
-					|| Binary.Op == EBinaryOp::NotEqual)
 			{
 				std::string LeftType;
 				std::string RightType;
@@ -432,147 +348,50 @@
 				{
 					LeftType = NormalizeTypeAlias(LeftType);
 					RightType = NormalizeTypeAlias(RightType);
-					const bool bLeftScopedEnum = IsScopedEnumTypeName(LeftType);
-					const bool bRightScopedEnum = IsScopedEnumTypeName(RightType);
-					if (bLeftScopedEnum || bRightScopedEnum)
+					const std::string LeftUnconst(Runtime::StripAllConstQualifiers(LeftType));
+					const std::string RightUnconst(Runtime::StripAllConstQualifiers(RightType));
+					const bool bLeftScopedEnum = IsScopedEnumTypeName(LeftUnconst);
+					const bool bRightScopedEnum = IsScopedEnumTypeName(RightUnconst);
+					const bool bSameScopedEnum = bLeftScopedEnum && bRightScopedEnum
+					    && CanonicalTypeNameForCoercion(LeftUnconst) == CanonicalTypeNameForCoercion(RightUnconst);
+					std::string DiagId;
+					std::string RawMessage;
+					std::vector<std::string> DiagArgs;
+					if (!VeroScriptValidateBuiltinBinaryOp(
+					        Binary.Op,
+					        LeftType,
+					        RightType,
+					        DisplayTypeName(LeftType),
+					        DisplayTypeName(RightType),
+					        IsSignedIntegerTypeName(LeftUnconst),
+					        IsSignedIntegerTypeName(RightUnconst),
+					        bLeftScopedEnum,
+					        bRightScopedEnum,
+					        bSameScopedEnum,
+					        false,
+					        DiagId,
+					        RawMessage,
+					        DiagArgs))
 					{
-						const bool bEquality = Binary.Op == EBinaryOp::Equal
-								|| Binary.Op == EBinaryOp::NotEqual;
-						if (!bEquality || !bLeftScopedEnum || !bRightScopedEnum
-								|| CanonicalTypeNameForCoercion(LeftType) != CanonicalTypeNameForCoercion(RightType))
+						if (!DiagId.empty())
 						{
-							ReportErrorId(
-									"diag.cannot_compare_and",
-									Expression.Location,
-								{LeftType, RightType});
-							return false;
-						}
-					}
-					const bool bLeftUnsigned = Runtime::IsUnsignedTypeName(LeftType);
-					const bool bRightUnsigned = Runtime::IsUnsignedTypeName(RightType);
-					const bool bLeftSignedInt = IsSignedIntegerTypeName(LeftType);
-					const bool bRightSignedInt = IsSignedIntegerTypeName(RightType);
-					if ((bLeftUnsigned && bRightSignedInt) || (bRightUnsigned && bLeftSignedInt))
-					{
-						ReportError("cannot mix signed and unsigned", Expression.Location);
-						return false;
-					}
-
-					const bool bLeftString = LeftType == "string";
-					const bool bRightString = RightType == "string";
-					const bool bLeftWString = LeftType == "wstring";
-					const bool bRightWString = RightType == "wstring";
-					const bool bLeftText = bLeftString || bLeftWString;
-					const bool bRightText = bRightString || bRightWString;
-					const bool bEquality = Binary.Op == EBinaryOp::Equal
-							|| Binary.Op == EBinaryOp::NotEqual;
-					const bool bOrdering = Binary.Op == EBinaryOp::Less
-							|| Binary.Op == EBinaryOp::LessEqual
-							|| Binary.Op == EBinaryOp::Greater
-							|| Binary.Op == EBinaryOp::GreaterEqual;
-					const bool bArithmetic = Binary.Op == EBinaryOp::Subtract
-							|| Binary.Op == EBinaryOp::Multiply
-							|| Binary.Op == EBinaryOp::Divide
-							|| Binary.Op == EBinaryOp::Modulo;
-
-					if (bLeftText || bRightText)
-					{
-						if (bArithmetic)
-						{
-							ReportError("arithmetic operands must be numeric", Expression.Location);
-							return false;
-						}
-						if (bLeftText && bRightText)
-						{
-							if (bLeftWString != bRightWString)
+							if (DiagArgs.size() == 2)
 							{
-								ReportError(
-										"cannot mix string and wstring comparison",
-										Expression.Location);
-								return false;
+								ReportErrorId(DiagId, Expression.Location, {DiagArgs[0], DiagArgs[1]});
 							}
-							if (bOrdering && bLeftString)
+							else if (DiagArgs.size() == 3)
 							{
-								ReportError(
-										"comparison operands must be numeric",
-										Expression.Location);
-								return false;
+								ReportErrorId(DiagId, Expression.Location, {DiagArgs[0], DiagArgs[1], DiagArgs[2]});
+							}
+							else
+							{
+								ReportErrorId(DiagId, Expression.Location);
 							}
 						}
-						else if (bEquality)
+						else
 						{
-							ReportErrorId(
-									"diag.cannot_compare_and",
-									Expression.Location,
-								{LeftType, RightType});
-							return false;
+							ReportError(RawMessage, Expression.Location);
 						}
-						else if (bOrdering)
-						{
-							ReportError(
-									"comparison operands must be numeric",
-									Expression.Location);
-							return false;
-						}
-					}
-					else if (bEquality
-							&& ((LeftType == "nullptr"
-								&& (RightType == "bool"
-									|| RightType == "float"
-									|| RightType == "double"
-									|| bRightSignedInt
-									|| bRightUnsigned))
-									|| (RightType == "nullptr"
-										&& (LeftType == "bool"
-											|| LeftType == "float"
-											|| LeftType == "double"
-											|| bLeftSignedInt
-											|| bLeftUnsigned))))
-					{
-						ReportErrorId(
-								"diag.cannot_compare_and",
-								Expression.Location,
-							{LeftType, RightType});
-						return false;
-					}
-					else if ((bEquality || bOrdering)
-							&& ((LeftType == "bool" && RightType != "bool")
-								|| (RightType == "bool" && LeftType != "bool")))
-					{
-						ReportErrorId(
-								"diag.cannot_compare_and",
-								Expression.Location,
-							{LeftType, RightType});
-						return false;
-					}
-				}
-			}
-			else if (Binary.Op == EBinaryOp::BitAnd
-					|| Binary.Op == EBinaryOp::BitOr
-					|| Binary.Op == EBinaryOp::BitXor
-					|| Binary.Op == EBinaryOp::ShiftLeft
-					|| Binary.Op == EBinaryOp::ShiftRight)
-			{
-				std::string LeftType;
-				std::string RightType;
-				if (TryResolveExprTypeName(*Binary.Left, LeftType)
-						&& TryResolveExprTypeName(*Binary.Right, RightType))
-				{
-					const bool bLeftUnsigned = Runtime::IsUnsignedTypeName(LeftType);
-					const bool bRightUnsigned = Runtime::IsUnsignedTypeName(RightType);
-					const bool bLeftSignedInt = IsSignedIntegerTypeName(LeftType);
-					const bool bRightSignedInt = IsSignedIntegerTypeName(RightType);
-					const bool bIsShift = Binary.Op == EBinaryOp::ShiftLeft
-							|| Binary.Op == EBinaryOp::ShiftRight;
-					if (!bIsShift
-							&& ((bLeftUnsigned && bRightSignedInt) || (bRightUnsigned && bLeftSignedInt)))
-					{
-						ReportError("cannot mix signed and unsigned", Expression.Location);
-						return false;
-					}
-					if (!(bLeftSignedInt || bLeftUnsigned) || !(bRightSignedInt || bRightUnsigned))
-					{
-						ReportError("bitwise operands must be integers", Expression.Location);
 						return false;
 					}
 				}
@@ -715,4 +534,47 @@
 					return false;
 				}
 			}
+		}
+	case EExprKind::SizeofPack:
+		{
+			const auto& SizeofPack = static_cast<const FSizeofPackExpr&>(Expression);
+			std::size_t PackCount = 0;
+			if (!CompilerDetail::TryGetPackSizeFromBindings(SizeofPack.PackName, ActiveTypeSubst, PackCount))
+			{
+				ReportError("'sizeof...' requires a parameter pack: " + SizeofPack.PackName,
+				    SizeofPack.PackNameLocation.Line > 0 ? SizeofPack.PackNameLocation : SizeofPack.Location);
+				return false;
+			}
+			FBytecodeConstant Constant;
+			Constant.Kind = EConstantKind::I64;
+			Constant.I64 = static_cast<std::int64_t>(PackCount);
+			Emitter.EmitU16Operand(EOpcode::ConstI32, AddConstant(Constant));
+			return true;
+		}
+	case EExprKind::PackExpansion:
+		{
+			const auto& PackExp = static_cast<const FPackExpansionExpr&>(Expression);
+			ReportError("pack expansion is not allowed in this context",
+			    PackExp.EllipsisLocation.Line > 0 ? PackExp.EllipsisLocation : PackExp.Location);
+			return false;
+		}
+	case EExprKind::Fold:
+		{
+			const auto& Fold = static_cast<const FFoldExpr&>(Expression);
+			CompilerDetail::FPackExpansionCallbacks Callbacks;
+			Callbacks.SubstituteType = [this](const std::string& T, const std::unordered_map<std::string, std::string>& S)
+			{
+				return SubstituteTypeNameWith(T, S);
+			};
+			Callbacks.ReportError = [this](const std::string& Message, const FSourceLocation& Loc)
+			{
+				ReportError(Message, Loc);
+			};
+			bool bFoldOk = true;
+			auto Expanded = CompilerDetail::ExpandFoldExprToAst(Fold, ActiveTypeSubst, Callbacks, bFoldOk);
+			if (!bFoldOk || !Expanded)
+			{
+				return false;
+			}
+			return CompileExpression(*Expanded);
 		}

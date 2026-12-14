@@ -3,6 +3,7 @@
 
 #include "VeroScriptCompiler.h"
 #include "VeroScriptAnalysisControl.h"
+#include "Compiler/VeroScriptEmissionCache.h"
 #include "VeroScriptCompilerDeclarationLookup.h"
 #include "VeroScriptCompilerVariantInternal.h"
 
@@ -114,7 +115,7 @@ namespace VeroScript
 		{
 			std::string ParamType = QualifyTypeName(
 			    NormalizeTypeAlias(
-			        SubstituteTypeName(Parameter.TypeName),
+			        SubstituteTypeName(EffectiveParamTypeName(Parameter)),
 			        Function.ModulePath),
 			    Function.ModulePath);
 			if (Parameter.bIsVariadic)
@@ -129,11 +130,15 @@ namespace VeroScript
 			}
 			ParamTypes.push_back(std::move(ParamType));
 		}
-		const std::string ReturnType = QualifyTypeName(
-		    NormalizeTypeAlias(
-		        SubstituteTypeName(Function.ReturnType),
-		        Function.ModulePath),
-		    Function.ModulePath);
+		std::string ReturnType;
+		if (!ResolveFunctionReturnType(Function, ActiveTypeSubst, ReturnType, true))
+		{
+			ReturnType = QualifyTypeName(
+			    NormalizeTypeAlias(
+			        SubstituteTypeName(Function.ReturnType),
+			        Function.ModulePath),
+			    Function.ModulePath);
+		}
 		return Runtime::MakeFunctionTypeName(ParamTypes, ReturnType);
 	}
 
@@ -286,8 +291,16 @@ namespace VeroScript
 		FBytecodeFunction Function;
 		Function.Name = Name;
 		Function.ModulePath = std::string(Location.FileLabel);
-		Function.bReturnsVoid = SubstituteTypeName(ReturnType) == "void";
-		Function.bReturnsRef = Runtime::IsReferenceTypeName(SubstituteTypeName(ReturnType));
+		const std::string SubstReturn = SubstituteTypeName(ReturnType);
+		FPlaceholderSpec Placeholder;
+		const bool bPlaceholder = ParsePlaceholderSpecFromTypeName(SubstReturn, Placeholder);
+		std::string SettledReturn;
+		const bool bHasSettled = bPlaceholder && TryGetSettledDeducedReturnType(Name, SettledReturn);
+		const std::string& EffectiveStubReturn = bHasSettled ? SettledReturn : SubstReturn;
+		Function.bReturnsVoid = EffectiveStubReturn == "void";
+		Function.bReturnsRef = !bPlaceholder || bHasSettled
+		    ? Runtime::IsReferenceTypeName(EffectiveStubReturn)
+		    : Placeholder.bIsRef;
 		Function.bIsMethod = bIsMethod;
 		Function.bIsVirtual = bIsVirtual;
 		Function.bIsConstMethod = bIsConstMethod;
@@ -298,9 +311,21 @@ namespace VeroScript
 		Function.LocalCount = ParamCount;
 		Function.Location = Location;
 		Module->Functions.push_back(std::move(Function));
-		Module->FunctionIndices.emplace(
-		    Name,
-		    static_cast<std::uint16_t>(Module->Functions.size() - 1));
+		const std::uint16_t NewFunctionIndex = static_cast<std::uint16_t>(Module->Functions.size() - 1);
+		Module->FunctionIndices.emplace(Name, NewFunctionIndex);
+		if (auto* Scope = FCompileEmissionScope::Current; Scope && Scope->ActiveTransaction.bActive)
+		{
+			ECaptureSideEffectCategory Cat = ECaptureSideEffectCategory::Unclassified;
+			if (!InstantiatingGenerics.empty())
+			{
+				Cat = ECaptureSideEffectCategory::GenericInstantiation;
+			}
+			Scope->RecordSideEffectRegistration(
+			    FCompileEmissionScope::FSideEffectRegistration::EKind::Function,
+			    Cat,
+			    Name,
+			    NewFunctionIndex);
+		}
 		return true;
 	}
 
@@ -323,7 +348,7 @@ namespace VeroScript
 			Function.LocalNames.push_back(Parameter.Name);
 			const std::string RawParamType = QualifyTypeName(
 			    NormalizeTypeAlias(
-			        SubstituteTypeName(Parameter.TypeName), OwnerModulePath),
+			        SubstituteTypeName(EffectiveParamTypeName(Parameter)), OwnerModulePath),
 			    OwnerModulePath);
 			const auto Norm = NormalizeTypeQualifiers(RawParamType, Parameter.bIsConst, OwnerModulePath);
 			std::uint8_t Flags = 0;
@@ -354,12 +379,31 @@ namespace VeroScript
 			}
 			ParamTypes.push_back(std::move(ParamType));
 		}
-		Function.ClosureTypeName = Runtime::MakeFunctionTypeName(
-		    ParamTypes,
-		    QualifyTypeName(
-		        NormalizeTypeAlias(SubstituteTypeName(ReturnType), OwnerModulePath),
-		        OwnerModulePath));
-		Function.bReturnsRef = Runtime::IsReferenceTypeName(ReturnType);
+		const std::string SubstReturn = SubstituteTypeName(ReturnType);
+		FPlaceholderSpec Placeholder;
+		const bool bPlaceholder = ParsePlaceholderSpecFromTypeName(SubstReturn, Placeholder);
+		std::string SettledReturn;
+		if (bPlaceholder && TryGetSettledDeducedReturnType(Function.Name, SettledReturn))
+		{
+			Function.ClosureTypeName = Runtime::MakeFunctionTypeName(ParamTypes, SettledReturn);
+			Function.bReturnsVoid = SettledReturn == "void";
+			Function.bReturnsRef = Runtime::IsReferenceTypeName(SettledReturn);
+		}
+		else if (bPlaceholder || SubstReturn.find("decltype(") != std::string::npos)
+		{
+			Function.ClosureTypeName = Runtime::MakeFunctionTypeName(ParamTypes, SubstReturn);
+			Function.bReturnsVoid = false;
+			Function.bReturnsRef = Placeholder.bIsRef;
+		}
+		else
+		{
+			Function.ClosureTypeName = Runtime::MakeFunctionTypeName(
+			    ParamTypes,
+			    QualifyTypeName(
+			        NormalizeTypeAlias(SubstReturn, OwnerModulePath),
+			        OwnerModulePath));
+			Function.bReturnsRef = Runtime::IsReferenceTypeName(ReturnType);
+		}
 	}
 
 	bool VeroScriptCompiler::EnsureMethodDeclarationStub(
@@ -530,6 +574,11 @@ namespace VeroScript
 	    const std::string& OwnerModulePath,
 	    const FSourceLocation& Location)
 	{
+		if (!TemplateParameterNames(Constructor).empty())
+		{
+			// Open constructor templates are specialized and compiled on demand at call sites.
+			return true;
+		}
 		const bool bStruct = OwnerTypeIndex < Module->Types.size() && Module->Types[OwnerTypeIndex].Kind == EScriptObjectKind::Struct;
 		const bool bCopy = bStruct && IsCopyConstructor(Constructor, TypeLinkageName, OwnerModulePath);
 		if (bStruct && Constructor.Parameters.size() == 1 && !Constructor.Parameters[0].bIsRef)
@@ -685,16 +734,35 @@ namespace VeroScript
 			Module->Functions.push_back(Function);
 			FunctionIndex = static_cast<std::uint16_t>(Module->Functions.size() - 1);
 			Module->FunctionIndices.emplace(CtorName, FunctionIndex);
+			if (auto* Scope = FCompileEmissionScope::Current; Scope && Scope->ActiveTransaction.bActive)
+			{
+				const ECaptureSideEffectCategory Cat =
+				    (Constructor.bDefaulted)
+				    ? ECaptureSideEffectCategory::ImplicitSpecialMember
+				    : (!InstantiatingGenerics.empty()
+				            ? ECaptureSideEffectCategory::GenericInstantiation
+				            : ECaptureSideEffectCategory::Unclassified);
+				Scope->RecordSideEffectRegistration(
+				    FCompileEmissionScope::FSideEffectRegistration::EKind::Function,
+				    Cat,
+				    CtorName,
+				    FunctionIndex);
+			}
 		}
 		else
 		{
 			FBytecodeFunction& Function = Module->Functions[FunctionIndex];
+			const bool bWasVirtual = Function.bIsVirtual;
 			Function.Name = CtorName;
 			Function.ModulePath = OwnerModulePath;
 			Function.bReturnsVoid = true;
 			Function.bIsMethod = true;
 			Function.bIsVirtual = false;
 			Function.OwnerTypeIndex = OwnerTypeIndex;
+			if (bWasVirtual)
+			{
+				NotifyFunctionLayoutMutated(FunctionIndex);
+			}
 			Function.ParamCount = static_cast<std::uint8_t>(Constructor.Parameters.size());
 			Function.Location = Location;
 			Function.DeclMeta = Constructor.DeclMeta;
@@ -760,11 +828,14 @@ namespace VeroScript
 			for (const FFunctionParam& Parameter : Constructor.Parameters)
 			{
 				const std::string RawParamType = QualifyTypeName(
-				    NormalizeTypeAlias(SubstituteTypeName(Parameter.TypeName)),
+				    NormalizeTypeAlias(SubstituteTypeName(EffectiveParamTypeName(Parameter))),
 				    CurrentModulePath);
 				const auto Norm = NormalizeTypeQualifiers(RawParamType, Parameter.bIsConst, CurrentModulePath);
-				Scopes.back().LocalTypes.emplace(Parameter.Name, Norm.ValueType());
-				if (Norm.bSlotConst)
+				std::string LocalType = Parameter.bIsVariadic
+				    ? MakeDynamicArrayTypeName(Norm.CanonicalElementType())
+				    : Norm.ValueType();
+				Scopes.back().LocalTypes.emplace(Parameter.Name, std::move(LocalType));
+				if (!Parameter.bIsVariadic && Norm.bSlotConst)
 				{
 					Scopes.back().LocalConsts.insert(Parameter.Name);
 				}
@@ -870,14 +941,6 @@ namespace VeroScript
 			{
 				ReportErrorId(
 				    "diag.constructor_initializer_cannot_target_static_field",
-				    FieldInit.Location,
-				    {FieldInit.FieldName});
-				return FailConstructorCompilation();
-			}
-			if (FieldIt->DefaultValue)
-			{
-				ReportErrorId(
-				    "diag.field_already_has_declaration_initializer",
 				    FieldInit.Location,
 				    {FieldInit.FieldName});
 				return FailConstructorCompilation();
@@ -1245,6 +1308,11 @@ namespace VeroScript
 					return false;
 				}
 				const std::string NormalizedSourceType = NormalizeTypeAlias(SourceType);
+				if (bScalarField && InitIt->Delimiter == EBraceInitDelimiter::Brace &&
+				    !CheckListNarrowingConversion(NormalizedFieldType, NormalizedSourceType, &Value, InitIt->Location, true))
+				{
+					return false;
+				}
 				FEmitter Emitter = MakeEmitter();
 				if (!EmitValueCoercionBetweenTypes(
 				        Emitter,
@@ -1265,6 +1333,7 @@ namespace VeroScript
 				FCallExpr FieldConstruction(FieldType, {});
 				FieldConstruction.BorrowArgumentsFrom(InitIt->Args);
 				FieldConstruction.Location = InitIt->Location;
+				FieldConstruction.bIsBraceInit = (InitIt->Delimiter == EBraceInitDelimiter::Brace);
 				if (!CompileExpression(FieldConstruction))
 				{
 					return false;

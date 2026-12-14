@@ -88,6 +88,67 @@ namespace VeroScript
 				}
 			}
 		}
+		const auto SavedTypeParams = ActiveTypeParams;
+		const auto SavedValueParams = ActiveValueParams;
+		const auto SavedTypePacks = ActiveTypePackParams;
+		const auto SavedValuePacks = ActiveValuePackParams;
+		struct FLambdaTemplateScopeGuard
+		{
+			std::unordered_set<std::string>& Types;
+			std::unordered_map<std::string, FTemplateParameter>& Values;
+			std::unordered_set<std::string>& TypePacks;
+			std::unordered_set<std::string>& ValuePacks;
+			std::unordered_set<std::string> SavedTypes;
+			std::unordered_map<std::string, FTemplateParameter> SavedValues;
+			std::unordered_set<std::string> SavedTypePacks;
+			std::unordered_set<std::string> SavedValuePacks;
+			~FLambdaTemplateScopeGuard()
+			{
+				Types = std::move(SavedTypes);
+				Values = std::move(SavedValues);
+				TypePacks = std::move(SavedTypePacks);
+				ValuePacks = std::move(SavedValuePacks);
+			}
+		} ScopeGuard{ActiveTypeParams, ActiveValueParams, ActiveTypePackParams, ActiveValuePackParams,
+		    SavedTypeParams, SavedValueParams, SavedTypePacks, SavedValuePacks};
+
+		// 0.8.1 LAM-03: optional explicit template parameter list `[]<typename T, ...>(...)`.
+		if (MatchSymbol("<"))
+		{
+			Lambda->bHasExplicitTemplateHeader = true;
+			if (!ParseTypeParameterList(Lambda->TypeParams, Lambda->TypeParamDefaults, &Lambda->TemplateParameters))
+			{
+				return nullptr;
+			}
+			for (const auto& Param : Lambda->TemplateParameters.GetParameters())
+			{
+				for (const auto& Capture : Lambda->Captures)
+				{
+					if (Capture.Name == Param.Name)
+					{
+						ReportErrorAt(Param.Location, "lambda template parameter '" + Param.Name + "' conflicts with capture name");
+						return nullptr;
+					}
+				}
+				if (Param.Kind == ETemplateParameterKind::Type)
+				{
+					ActiveTypeParams.insert(Param.Name);
+					if (Param.bIsParameterPack)
+					{
+						ActiveTypePackParams.insert(Param.Name);
+					}
+				}
+				else
+				{
+					ActiveValueParams[Param.Name] = Param;
+					if (Param.bIsParameterPack)
+					{
+						ActiveValuePackParams.insert(Param.Name);
+					}
+				}
+			}
+		}
+
 		if (!MatchSymbol("("))
 		{
 			ReportErrorAt(Peek(), "expected '(' after lambda capture list");

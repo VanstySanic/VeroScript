@@ -157,9 +157,34 @@ Las reglas de llamada para parámetros por referencia, retornos por referencia y
 
 Consulta la entrada de Lambda en el [Índice de ejemplos](../examples.md) para ver un ejemplo completo.
 
+## Deducción de retorno, lambdas genéricas y lambdas de plantilla explícita
+
+Las lambdas pueden omitir el `-> ReturnType` explícito tanto en la forma de cuerpo de expresión como en la de cuerpo de bloque, incluso sin un tipo destino `function` esperado:
+
+- **Deducción de retorno**: Sin un tipo de función destino, el tipo de retorno se deduce por valor a partir del cuerpo (por ejemplo `auto inc = [](int x) { return x + 1; };`, o `void` cuando no se devuelve ningún valor). Usa `-> T&` o `-> decltype(auto)` explícito cuando se requiera un retorno por referencia; `-> auto` se rechaza.
+- **Lambdas variádicas tipadas**: Las lambdas aceptan un parámetro variádico homogéneo final como `auto count = [](int... xs) { return len(xs); };`, y también pueden convertirse a `fn(array<int>) -> int`.
+- **Lambdas genéricas**: Usa parámetros `auto` (`[](auto x, auto y) { return x + y; }`) para aceptar diferentes tipos de argumentos en cada llamada.
+- **Lambdas de plantilla explícita**: Las lambdas con corchetes admiten un encabezado de plantilla explícito `[]<typename T>(T a, T b) { return a + b; }` (así como `[]<class T>`, `[]<T>`, parámetros de valor, `requires` y paquetes de parámetros con expresiones de plegado). Las lambdas `fn(...)` y `function(...)` no aceptan encabezados de plantilla `<...>`.
+
+```VeroScript
+int main()
+{
+	auto inc = [](int x) { return x + 1; };
+	auto same_add = []<typename T>(T a, T b) { return a + b; };
+	auto sum_all = []<typename... Ts>(Ts... xs) { return (0 + ... + xs); };
+	auto count_ints = [](int... xs) { return len(xs); };
+
+	assert(inc(2) == 3);
+	assert(same_add(1, 2) == 3);
+	assert(sum_all(1, 2, 3) == 6);
+	assert(count_ints(4, 5) == 2);
+	return 0;
+}
+```
+
 ## Capturas inicializadas, `mutable` y estáticas locales
 
-Con `auto`, escribe un tipo de retorno de lambda explícito, como `() mutable -> void { ... }`. Un tipo de función esperado como `function() -> void` permite omitir la flecha de retorno de la lambda. Esto sigue la regla existente de tipado contextual; `mutable` no infiere un tipo de retorno a partir del cuerpo.
+`mutable` permite modificar el estado capturado por valor entre llamadas y funciona tanto con tipos de retorno deducidos como explícitos (por ejemplo `[count = 0]() mutable { return ++count; }` o `[count = 0]() mutable -> int { return ++count; }`).
 
 Para constantes estáticas locales, `static const int value = 42;` y `const static int value = 42;` son equivalentes. Prefiere `static const` para mantener una escritura coherente.
 

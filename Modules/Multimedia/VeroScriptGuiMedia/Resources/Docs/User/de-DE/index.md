@@ -9,7 +9,7 @@ Erstellen Sie Instanzen mit `FMediaPlayerWidget::Create(Host, Options, Error)`, 
 ## SDK und Integration
 
 ```cmake
-find_package(VeroScriptGuiMedia 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptGuiMedia 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::GuiMedia)
 ```
 

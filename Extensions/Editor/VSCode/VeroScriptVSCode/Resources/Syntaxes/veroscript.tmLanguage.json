@@ -34,7 +34,28 @@
     },
     {
       "name": "meta.preprocessor.veroscript",
-      "match": "^\\s*#\\s*[A-Za-z_]\\w*",
+      "begin": "^[ \\t]*#[ \\t]*export[ \\t]+\\\\$",
+      "beginCaptures": {
+        "0": {
+          "name": "keyword.control.directive.veroscript"
+        }
+      },
+      "end": "^[ \\t]*(define)\\b|^(?![ \\t]*\\\\$)",
+      "endCaptures": {
+        "1": {
+          "name": "keyword.control.directive.veroscript"
+        }
+      },
+      "patterns": [
+        {
+          "name": "keyword.control.directive.veroscript",
+          "match": "^[ \\t]*\\\\$"
+        }
+      ]
+    },
+    {
+      "name": "meta.preprocessor.veroscript",
+      "match": "^[ \\t]*#[ \\t]*(?:export[ \\t]+define\\b|[A-Za-z_]\\w*)",
       "captures": {
         "0": {
           "name": "keyword.control.directive.veroscript"
@@ -50,16 +71,6 @@
       "match": "(?<![\\w.])(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|(?:[0-9][0-9_]*(?:\\.[0-9_]*)?|\\.[0-9][0-9_]*)(?:[eE][+-]?[0-9][0-9_]*)?)(?:[iIuU](?:8|16|32|64)|[uU][lL]?|[lL][uU]?|[fFdD])?(?!\\w)"
     },
     {
-      "include": "#qualifiedNames"
-    },
-    {
-      "include": "#types"
-    },
-    {
-      "name": "constant.language.veroscript",
-      "match": "\\b(?:true|false|nullptr|null)\\b"
-    },
-    {
       "name": "keyword.control.veroscript",
       "match": "\\bconcept\\b(?=\\s+[A-Za-z_]\\w*\\s*(?:<[^;{}]*>\\s*)?=)"
     },
@@ -68,7 +79,52 @@
       "match": "\\brequires\\b(?=\\s+(?:[A-Za-z_]\\w*|::))"
     },
     {
-      "match": "((?:=|&&|\\|\\||!|\\)|>|\\b(?:const|override|final)\\b)\\s*)\\b(requires)\\b(?=\\s*(?:\\(|\\{))",
+      "match": "(\\bwhere\\b[^;{}\"]*?)\\b(requires)\\b(?=(?:[ \\t]|/\\*.*?\\*/)*(?:\\(|\\{))",
+      "captures": {
+        "1": {
+          "patterns": [
+            {
+              "include": "$self"
+            }
+          ]
+        },
+        "2": {
+          "name": "keyword.control.veroscript"
+        }
+      }
+    },
+    {
+      "match": "(\\btemplate\\b(?:[ \\t]|/\\*.*?\\*/)*<[^;{}]*>(?:[ \\t]|/\\*.*?\\*/)*)\\b(requires)\\b(?=(?:[ \\t]|/\\*.*?\\*/)*(?:\\(|\\{))",
+      "captures": {
+        "1": {
+          "patterns": [
+            {
+              "include": "$self"
+            }
+          ]
+        },
+        "2": {
+          "name": "keyword.control.veroscript"
+        }
+      }
+    },
+    {
+      "match": "((?:\\)|\\b(?:const|override|final)\\b)(?:[ \\t]|/\\*.*?\\*/)*)\\b(requires)\\b(?=(?:[ \\t]|/\\*.*?\\*/)*(?:\\(|\\{))",
+      "captures": {
+        "1": {
+          "patterns": [
+            {
+              "include": "$self"
+            }
+          ]
+        },
+        "2": {
+          "name": "keyword.control.veroscript"
+        }
+      }
+    },
+    {
+      "match": "((?:=|&&|\\|\\||!)(?:[ \\t]|/\\*.*?\\*/)*)\\b(requires)\\b(?=(?:[ \\t]|/\\*.*?\\*/)*(?:\\{|\\((?:[^();{}]|\\([^();{}]*\\))*\\)(?:[ \\t]|/\\*.*?\\*/)*(?:\\{|//|/\\*|$)))",
       "captures": {
         "1": {
           "patterns": [
@@ -84,7 +140,17 @@
     },
     {
       "name": "keyword.control.veroscript",
-      "match": "(?<=^\\s*)\\brequires\\b(?=\\s*\\([^;{}]*\\)\\s*(?:\\{|$))"
+      "match": "(?<=^\\s*)\\brequires\\b(?=(?:[ \\t]|/\\*.*?\\*/)*(?:\\{|\\((?:[^();{}]|\\([^();{}]*\\))*\\)(?:[ \\t]|/\\*.*?\\*/)*(?:\\{|//|/\\*|$)))"
+    },
+    {
+      "include": "#qualifiedNames"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "name": "constant.language.veroscript",
+      "match": "\\b(?:true|false|nullptr|null)\\b"
     },
     {
       "name": "keyword.control.veroscript",

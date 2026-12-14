@@ -1837,9 +1837,9 @@ def main():
 			# Public macros use the core module timeline, including unsaved
 			# imports. Definition sites are physical even for type macros.
 			macro_library = ('#define PROLOGUE \\\nvoid unused() {}\nPROLOGUE\n'
-							 '/// Published macro.\n#define_export PUBLIC_VALUE 42\n'
-							 '#define PRIVATE_VALUE 7\n#define_export PUBLIC_TYPE int\n'
-							 '#define_export PUBLIC_TWICE(x) ((x)*2)\n')
+							 '/// Published macro.\n#export define PUBLIC_VALUE 42\n'
+							 '#define PRIVATE_VALUE 7\n#export define PUBLIC_TYPE int\n'
+							 '#export define PUBLIC_TWICE(x) ((x)*2)\n')
 			macro_library_uri = open_document("public_macro_library", macro_library)
 			facade = 'export import "public_macro_library.vs";\n'
 			facade_uri = open_document("public_macro_facade", facade)
@@ -1868,7 +1868,7 @@ def main():
 				assert {item["label"] for item in macros} == expected, (name, response)
 				assert len(macros) == len(expected), (name, macros)
 				for item in macros:
-					assert item["detail"].startswith("#define_export " + item["label"]), item
+					assert item["detail"].startswith("#export define " + item["label"]), item
 					assert item["textEdit"]["newText"] == item["insertText"], item
 					prefix_start = source.rfind("PUBLIC_", 0, utf16_offset(source, position))
 					if prefix_start < 0:
@@ -1905,7 +1905,7 @@ def main():
 						"contentChanges": [{"text": current_library}]}, notification=True)
 				response = send("textDocument/hover", params)
 				contents = response["result"]["contents"]["value"]
-				assert f"#define_export PUBLIC_VALUE {value}" in contents, response
+				assert f"#export define PUBLIC_VALUE {value}" in contents, response
 				assert "Published macro." in contents, response
 				full = send("textDocument/semanticTokens/full", {"textDocument": {"uri": uri}})
 				assert full["result"]["data"], full
@@ -1917,7 +1917,7 @@ def main():
 								"method": "textDocument/hover", "request": params, "response": response,
 								"semanticResponse": full, "cachedResponse": cached})
 
-			unrelated_macro = '#define_export PUBLIC_VALUE 7\nvoid main(){print(PUBLIC_VALUE);}'
+			unrelated_macro = '#export define PUBLIC_VALUE 7\nvoid main(){print(PUBLIC_VALUE);}'
 			unrelated_macro_uri = open_document("macro_unrelated_identity", unrelated_macro)
 			params = {"textDocument": {"uri": macro_library_uri},
 					  "position": {"line": 4, "character": 15},

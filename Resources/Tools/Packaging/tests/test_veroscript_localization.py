@@ -60,6 +60,24 @@ class LocalizationTests(unittest.TestCase):
 		self.assertTrue(used)
 		self.assertFalse(used - entries.keys(), sorted(used - entries.keys()))
 
+	def test_core_report_id_literal_diagnostic_ids_have_catalog_entries(self):
+		root = MODULE / 'VeroScript'
+		entries = {}
+		for path in (root / 'Resources/Localization/en-US').glob('*.json'):
+			entries.update(read_unique(path))
+
+		pattern = re.compile(r'\bReport\w*Id\s*\(\s*"(diag\.[a-z0-9_.-]+)"')
+		used = set()
+		for path in (root / 'Private').rglob('*'):
+			if path.suffix not in {'.h', '.hpp', '.cpp', '.inl'}:
+				continue
+			if 'Tests' in path.relative_to(root / 'Private').parts:
+				continue
+			used.update(pattern.findall(path.read_text(encoding='utf-8')))
+
+		self.assertTrue(used)
+		self.assertFalse(used - entries.keys(), sorted(used - entries.keys()))
+
 	def test_owned_catalogs_have_matching_translations_and_no_duplicate_ids(self):
 		# Discover module-owned diagnostics so adding an SDK or tool cannot
 		# silently leave its translations outside this validation gate.

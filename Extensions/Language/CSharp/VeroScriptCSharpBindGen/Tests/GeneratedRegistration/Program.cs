@@ -14,14 +14,14 @@ VeroScript.GeneratedBindings.VeroScriptCSharpBindings.Register(session);
 VeroScriptRunResult loaded = session.LoadSource("""
     int ExerciseGeneratedBinding()
     {
-        Demo::AbstractCounter abstractCounter = ::Demo::AbstractCounter.Create();
+        Demo::AbstractCounter abstractCounter = ::Demo::AbstractCounter::Create();
         if (abstractCounter.Read() != 42) return 0;
         Demo::Counter counter = Demo::Counter(5);
         counter.Value = 8;
         int bumped = 1;
         int assigned = 0;
-        counter.Bump(ref bumped);
-        counter.Assign(ref assigned);
+        counter.Bump(&bumped);
+        counter.Assign(&assigned);
         array<int> values = {2, 3};
         array<int> echoed = counter.EchoValues(values);
         array<int> arrayValues = {4};

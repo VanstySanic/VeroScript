@@ -7,7 +7,7 @@ TrySetJsonBody codifica completamente antes de substituir atomicamente o corpo e
 ## Exemplos
 
 ```cmake
-find_package(VeroScriptHttp 0.7.1 EXACT REQUIRED COMPONENTS Json)
+find_package(VeroScriptHttp 0.8.1 EXACT REQUIRED COMPONENTS Json)
 target_link_libraries(my_app PRIVATE VeroScript::HttpJson)
 ```
 

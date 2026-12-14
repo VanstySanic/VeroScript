@@ -102,7 +102,7 @@ class VeroScriptLexer : LexerBase() {
 				VeroScriptTokens.string
 			}
 			first == '#' -> {
-				while (position < end && (buffer[position].isLetter() || buffer[position] == '_')) position++
+				position = scanPreprocessorDirectiveEnd(position)
 				VeroScriptTokens.preprocessor
 			}
 			first.isDigit() || first == '.' && position < end && buffer[position].isDigit() -> {
@@ -130,33 +130,304 @@ class VeroScriptLexer : LexerBase() {
 
 	private fun peek(character: Char) = position < end && buffer[position] == character
 
+	private fun skipDirectiveHorizontalSpace(from: Int): Int {
+		var p = from
+		while (p < end) {
+			val c = buffer[p]
+			if (c == ' ' || c == '\t') {
+				p++
+			}
+			else if (c == '\\' && p + 1 < end &&
+				(buffer[p + 1] == '\n' || (buffer[p + 1] == '\r' && p + 2 < end && buffer[p + 2] == '\n'))) {
+				p += if (buffer[p + 1] == '\r') 3 else 2
+			}
+			else break
+		}
+		return p
+	}
+
+	private fun scanPreprocessorDirectiveEnd(afterHash: Int): Int {
+		var lineProbe = start - 1
+		while (lineProbe >= 0 && (buffer[lineProbe] == ' ' || buffer[lineProbe] == '\t')) lineProbe--
+		if (lineProbe >= 0 && buffer[lineProbe] != '\n' && buffer[lineProbe] != '\r') {
+			return afterHash
+		}
+		val wordStart = skipDirectiveHorizontalSpace(afterHash)
+		if (wordStart >= end || !(buffer[wordStart].isLetter() || buffer[wordStart] == '_')) {
+			return afterHash
+		}
+		var wordEnd = wordStart + 1
+		while (wordEnd < end && (buffer[wordEnd].isLetterOrDigit() || buffer[wordEnd] == '_')) wordEnd++
+		val directive = buffer.subSequence(wordStart, wordEnd).toString()
+		if (directive == "export") {
+			var sawHorizontalSpace = false
+			var p = wordEnd
+			while (p < end) {
+				val c = buffer[p]
+				if (c == ' ' || c == '\t') {
+					sawHorizontalSpace = true
+					p++
+				}
+				else if (c == '\\' && p + 1 < end &&
+					(buffer[p + 1] == '\n' || (buffer[p + 1] == '\r' && p + 2 < end && buffer[p + 2] == '\n'))) {
+					p += if (buffer[p + 1] == '\r') 3 else 2
+				}
+				else break
+			}
+			if (sawHorizontalSpace && p + 6 <= end && buffer.subSequence(p, p + 6).toString() == "define") {
+				val afterDefine = p + 6
+				if (afterDefine >= end || !(buffer[afterDefine].isLetterOrDigit() || buffer[afterDefine] == '_')) {
+					return afterDefine
+				}
+			}
+		}
+		return wordEnd
+	}
+
+	private fun skipForwardTrivia(from: Int): Int {
+		var p = from
+		while (p < end) {
+			val c = buffer[p]
+			if (c.isWhitespace()) {
+				p++
+			}
+			else if (c == '/' && p + 1 < end && buffer[p + 1] == '/') {
+				p += 2
+				while (p < end) {
+					if (buffer[p] == '\n' || buffer[p] == '\r') {
+						val crlf = buffer[p] == '\r' && p + 1 < end && buffer[p + 1] == '\n'
+						if (buffer[p - 1] != '\\' || (buffer[p] == '\r' && !crlf)) break
+						p += if (crlf) 2 else 1
+					}
+					else p++
+				}
+			}
+			else if (c == '/' && p + 1 < end && buffer[p + 1] == '*') {
+				p += 2
+				while (p < end) {
+					if (buffer[p++] == '*' && p < end && buffer[p] == '/') {
+						p++
+						break
+					}
+				}
+			}
+			else break
+		}
+		return p
+	}
+
+	private fun findLineCommentStart(lineStart: Int, lineEnd: Int): Int {
+		var p = lineStart
+		while (p + 1 < lineEnd) {
+			val c = buffer[p]
+			if (c == '"' || c == '\'') {
+				val quote = c
+				p++
+				while (p < lineEnd) {
+					val ch = buffer[p++]
+					if (ch == '\\' && p < lineEnd) p++
+					else if (ch == quote) break
+				}
+			}
+			else if (c == '/' && buffer[p + 1] == '/') {
+				return p
+			}
+			else if (c == '/' && buffer[p + 1] == '*') {
+				p += 2
+				while (p + 1 < lineEnd && !(buffer[p] == '*' && buffer[p + 1] == '/')) p++
+				if (p + 1 < lineEnd) p += 2
+			}
+			else p++
+		}
+		return -1
+	}
+
+	private fun skipBackwardTrivia(fromExclusive: Int): Int {
+		var p = fromExclusive
+		while (p > 0) {
+			if (buffer[p - 1].isWhitespace()) {
+				val crossedNewline = buffer[p - 1] == '\n' || buffer[p - 1] == '\r'
+				p--
+				while (p > 0 && buffer[p - 1].isWhitespace()) {
+					if (buffer[p - 1] == '\n' || buffer[p - 1] == '\r') {
+						// Stop at the first line boundary to inspect any trailing line comment.
+						break
+					}
+					p--
+				}
+				if (crossedNewline && p > 0) {
+					var lineStart = p - 1
+					while (lineStart > 0 && buffer[lineStart - 1] != '\n' && buffer[lineStart - 1] != '\r') lineStart--
+					val commentStart = findLineCommentStart(lineStart, p)
+					if (commentStart >= 0) {
+						p = commentStart
+					}
+				}
+			}
+			else if (p >= 2 && buffer[p - 1] == '/' && buffer[p - 2] == '*') {
+				p -= 2
+				while (p >= 2 && !(buffer[p - 2] == '/' && buffer[p - 1] == '*')) p--
+				if (p >= 2) p -= 2 else return 0
+			}
+			else break
+		}
+		return p
+	}
+
+	private fun followsBalancedParensWithBrace(openParen: Int): Boolean {
+		var p = openParen + 1
+		var depth = 1
+		while (p < end && depth > 0) {
+			val c = buffer[p]
+			when {
+				c == '/' && p + 1 < end && (buffer[p + 1] == '/' || buffer[p + 1] == '*') -> {
+					p = skipForwardTrivia(p)
+					continue
+				}
+				c == '(' -> depth++
+				c == ')' -> depth--
+				c == ';' || c == '{' || c == '}' -> return false
+			}
+			p++
+		}
+		if (depth != 0) return false
+		val after = skipForwardTrivia(p)
+		return after < end && buffer[after] == '{'
+	}
+
+	private fun isControlStatementParen(closeParen: Int): Boolean {
+		var p = closeParen - 1
+		var depth = 1
+		while (p >= 0 && depth > 0) {
+			when (buffer[p]) {
+				')' -> depth++
+				'(' -> depth--
+				';', '{', '}' -> return false
+			}
+			p--
+		}
+		if (depth != 0) return false
+		val wordEnd = skipBackwardTrivia(p + 1)
+		if (wordEnd <= 0 || !(buffer[wordEnd - 1].isLetterOrDigit() || buffer[wordEnd - 1] == '_')) return false
+		var wordStart = wordEnd - 1
+		while (wordStart > 0 && (buffer[wordStart - 1].isLetterOrDigit() || buffer[wordStart - 1] == '_')) wordStart--
+		val prevWord = buffer.subSequence(wordStart, wordEnd).toString()
+		return prevWord in setOf("if", "while", "for", "switch", "catch")
+	}
+
+	private fun isTemplateHeaderCloseAngle(closeAngle: Int): Boolean {
+		var p = closeAngle - 1
+		var depth = 1
+		while (p >= 0 && depth > 0) {
+			when (buffer[p]) {
+				'>' -> depth++
+				'<' -> depth--
+				';', '{', '}' -> return false
+			}
+			p--
+		}
+		if (depth != 0) return false
+		val wordEnd = skipBackwardTrivia(p + 1)
+		if (wordEnd <= 0 || !(buffer[wordEnd - 1].isLetterOrDigit() || buffer[wordEnd - 1] == '_')) return false
+		var wordStart = wordEnd - 1
+		while (wordStart > 0 && (buffer[wordStart - 1].isLetterOrDigit() || buffer[wordStart - 1] == '_')) wordStart--
+		return buffer.subSequence(wordStart, wordEnd).toString() == "template"
+	}
+
+	private fun isPrecededByWhereClause(beforeOffset: Int): Boolean {
+		var p = beforeOffset
+		var angleDepth = 0
+		var parenDepth = 0
+		while (p > 0) {
+			p = skipBackwardTrivia(p)
+			if (p <= 0) return false
+			val c = buffer[p - 1]
+			when {
+				c == '>' -> { angleDepth++; p-- }
+				c == '<' -> {
+					if (angleDepth > 0) angleDepth--
+					else return false
+					p--
+				}
+				c == ')' -> {
+					if (angleDepth == 0 && parenDepth == 0) return false
+					parenDepth++
+					p--
+				}
+				c == '(' -> {
+					if (parenDepth > 0) parenDepth--
+					else return false
+					p--
+				}
+				c == ';' || c == '{' || c == '}' -> return false
+				c.isLetterOrDigit() || c == '_' -> {
+					val wordEnd = p
+					while (p > 0 && (buffer[p - 1].isLetterOrDigit() || buffer[p - 1] == '_')) p--
+					if (angleDepth == 0 && parenDepth == 0 &&
+						buffer.subSequence(p, wordEnd).toString() == "where") {
+						return true
+					}
+				}
+				else -> p--
+			}
+		}
+		return false
+	}
+
 	private fun isContextualConstraintKeyword(word: String): Boolean {
 		if (word != "concept" && word != "requires") return false
-		var probe = position
-		while (probe < end && buffer[probe].isWhitespace()) probe++
+		val probe = skipForwardTrivia(position)
 		if (probe >= end) return false
 		if (word == "requires") {
 			val ch = buffer[probe]
-			return ch.isLetter() || ch == '_' || (ch == ':' && probe + 1 < end && buffer[probe + 1] == ':')
+			if (ch.isLetter() || ch == '_' || (ch == ':' && probe + 1 < end && buffer[probe + 1] == ':') || ch == '{') {
+				return true
+			}
+			if (ch != '(') return false
+			val prevEnd = skipBackwardTrivia(start)
+			if (prevEnd <= 0) return false
+			val prevChar = buffer[prevEnd - 1]
+			if (prevChar == ')') {
+				return !isControlStatementParen(prevEnd - 1)
+			}
+			if (prevChar == '>') {
+				return isTemplateHeaderCloseAngle(prevEnd - 1) || isPrecededByWhereClause(prevEnd)
+			}
+			if (prevChar == '=' || prevChar == '!' || prevChar == '(' ||
+				(prevChar == '&' && prevEnd >= 2 && buffer[prevEnd - 2] == '&') ||
+				(prevChar == '|' && prevEnd >= 2 && buffer[prevEnd - 2] == '|')) {
+				return followsBalancedParensWithBrace(probe)
+			}
+			if (prevChar.isLetterOrDigit() || prevChar == '_') {
+				var wordStart = prevEnd - 1
+				while (wordStart > 0 && (buffer[wordStart - 1].isLetterOrDigit() || buffer[wordStart - 1] == '_')) wordStart--
+				val prevWord = buffer.subSequence(wordStart, prevEnd).toString()
+				if (prevWord == "const" || prevWord == "override" || prevWord == "final") {
+					return true
+				}
+				return isPrecededByWhereClause(prevEnd)
+			}
+			return false
 		}
-		if (!buffer[probe].isLetter() && buffer[probe] != '_') return false
-		while (probe < end && (buffer[probe].isLetterOrDigit() || buffer[probe] == '_')) probe++
-		while (probe < end && buffer[probe].isWhitespace()) probe++
-		if (probe < end && buffer[probe] == '<') {
+		var conceptProbe = probe
+		if (!buffer[conceptProbe].isLetter() && buffer[conceptProbe] != '_') return false
+		while (conceptProbe < end && (buffer[conceptProbe].isLetterOrDigit() || buffer[conceptProbe] == '_')) conceptProbe++
+		conceptProbe = skipForwardTrivia(conceptProbe)
+		if (conceptProbe < end && buffer[conceptProbe] == '<') {
 			var depth = 1
-			probe++
-			while (probe < end && depth > 0) {
-				when (buffer[probe]) {
+			conceptProbe++
+			while (conceptProbe < end && depth > 0) {
+				when (buffer[conceptProbe]) {
 					'<' -> depth++
 					'>' -> depth--
 					';', '{', '}' -> return false
 				}
-				probe++
+				conceptProbe++
 			}
 			if (depth != 0) return false
-			while (probe < end && buffer[probe].isWhitespace()) probe++
+			conceptProbe = skipForwardTrivia(conceptProbe)
 		}
-		return probe < end && buffer[probe] == '='
+		return conceptProbe < end && buffer[conceptProbe] == '='
 	}
 
 	companion object {

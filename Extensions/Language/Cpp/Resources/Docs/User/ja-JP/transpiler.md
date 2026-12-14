@@ -66,8 +66,10 @@ source path、追加の既知 host/enum 型、既知の型 alias、明示的な 
 値ベースのコード、namespace、enum、class/struct、constructor、method、global、
 container、`this->member`、scalar `static_cast`、`typedef`/`using` alias、通常および
 `u8` raw string、typed `throw`、`try`/`catch`、catch-all、rethrow をサポートします。
-alias template は構造化された宣言型で展開されます。attribute は VeroScript annotation
-に変換され、parameter attribute は BindGen に保持されます。クラス外定義と static
+alias template は構造化された宣言型で展開されます。宣言の attribute は VeroScript
+annotation に変換されますが、C++ の parameter attribute は C++ トランスパイラーが
+VeroScript のパラメーターアノテーションへのマッピングに未対応のため拒否され、
+BindGen のカタログに保持されます。クラス外定義と static
 data 定義は project mode で照合されます。
 
 class、struct、free function の template は `typename`/`class` パラメーターだけを持つ

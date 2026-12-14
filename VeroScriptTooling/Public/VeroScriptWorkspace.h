@@ -55,13 +55,24 @@ namespace VeroScript::Tooling
 		std::vector<FDocumentOverlay> SnapshotDocuments() const;
 
 		FAnalyzeResult AnalyzeDocument(std::string_view Path) const;
+		FCancellableAnalyzeResult AnalyzeDocument(
+			std::string_view Path,
+			const FWorkspaceQueryControl& Control) const;
 		FAnalyzeResult AnalyzeAll() const;
+		FCancellableAnalyzeResult AnalyzeAll(
+			const FWorkspaceQueryControl& Control) const;
 		// Called synchronously once per entry with borrowed data valid only during
 		// the callback. The observer must not modify this workspace's documents.
 		FAnalyzeResult AnalyzeAll(
 			const std::function<void(std::string_view, const FAnalyzeResult&)>& OnDocument) const;
+		FCancellableAnalyzeResult AnalyzeAll(
+			const std::function<void(std::string_view, const FAnalyzeResult&)>& OnDocument,
+			const FWorkspaceQueryControl& Control) const;
 
 		FOutlineResult OutlineDocument(std::string_view Path) const;
+		FCancellableOutlineResult OutlineDocument(
+			std::string_view Path,
+			const FWorkspaceQueryControl& Control) const;
 		FSemanticTokensResult SemanticTokensDocument(std::string_view Path) const;
 		FSemanticTokensResult SemanticTokensDocument(
 			std::string_view Path, const FSemanticTokensOptions& QueryOptions) const;
@@ -102,6 +113,11 @@ namespace VeroScript::Tooling
 			bool bInsertSpaces) const;
 
 		FWorkspaceSymbolsResult WorkspaceSymbols(const FWorkspaceSymbolsOptions& Options = {}) const;
+
+		// Bounded prepared-query telemetry snapshot for observability without extra diagnostics.
+		FPreparedQueryStatsSnapshot GetPreparedQueryStats() const;
+		void ResetPreparedQueryStats() const;
+		void RecordQueryStaleVersion(EWorkspaceQueryKind Kind) const;
 
 		static std::vector<std::string> ResolveLoadedModulePaths(
 			std::string_view MainFilePath,

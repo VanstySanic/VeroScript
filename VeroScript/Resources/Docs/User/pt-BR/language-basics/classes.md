@@ -45,7 +45,9 @@ public:
 Counter counter = Counter(10);
 ```
 
-Uma lista de inicializadores de construtor pode chamar construtores de bases diretas e inicializar campos de instância diretos antes do corpo do construtor. As entradas de campo na lista são inicializadas na ordem de declaração dos campos. Um campo com inicializador na declaração não pode aparecer também nessa lista; consulte [Constantes](constants.md) para as regras de campos `const`.
+Uma lista de inicializadores de construtor pode chamar construtores de bases diretas e inicializar campos de instância diretos antes do corpo do construtor. As entradas de campo na lista são inicializadas na ordem de declaração dos campos. Uma lista de inicializadores de construtor pode sobrescrever o inicializador padrão na declaração de um campo (incluindo campos `const`), ignorando a avaliação do padrão sobrescrito; campos omitidos continuam usando seus padrões. Consulte [Constantes](constants.md) para as regras de campos `const`.
+
+Classes não são agregados (ao contrário de tipos `struct` qualificados), portanto são inicializadas por meio de seus construtores. Classes genéricas oferecem suporte à dedução de argumentos de template de classe (CTAD) quando os argumentos do construtor determinam os parâmetros de tipo (por exemplo, `Box b(42);` ou `Box{42}` deduzindo `Box<int>`), e construtores de classe podem declarar um parâmetro variádico tipado final (por exemplo, `Counter(int... values)`).
 
 Durante a construção ou destruição, chamadas virtuais no objeto usam a implementação pertencente ao tipo cujo construtor ou destrutor está em execução no momento, incluindo chamadas por meio de auxiliares ou métodos vinculados. Um construtor base não chama uma sobrescrita na parte derivada ainda não inicializada. Chamar um método virtual puro sem implementação nesse estágio produz um erro de tempo de execução. Assim que a construção é concluída, o despacho dinâmico normal usa o tipo derivado real.
 

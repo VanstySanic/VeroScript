@@ -11,6 +11,7 @@
 #include "VeroScriptHostBinding.h"
 #include "VeroScriptPreprocessor.h"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -792,5 +793,157 @@ namespace VeroScript::Tooling
 	{
 		FTextRange FormattedRange;
 		bool bHasFormattedRange = false;
+	};
+
+	/**
+	 * Cooperative cancellation and stage profiling callbacks for workspace queries.
+	 * Borrowed for one synchronous invocation; omitted callbacks inherit from the
+	 * active FAnalysisControlScope.
+	 */
+	struct FWorkspaceQueryControl
+	{
+		std::function<bool()> ShouldCancel;
+		std::function<void(std::string_view, double)> RecordStage;
+	};
+
+	/**
+	 * Versioned analysis result that explicitly distinguishes cooperative
+	 * cancellation from diagnostics/failure without changing FAnalyzeResult layout.
+	 */
+	struct FCancellableAnalyzeResult
+	{
+		FAnalyzeResult Result;
+		bool bCancelled = false;
+	};
+
+	/**
+	 * Versioned outline result that explicitly distinguishes cooperative
+	 * cancellation from parse/outline failure without changing FOutlineResult layout.
+	 */
+	struct FCancellableOutlineResult
+	{
+		FOutlineResult Result;
+		bool bCancelled = false;
+	};
+
+	/**
+	 * Bounded skip / rejection reasons for prepared-query sharing and cross-edit reuse.
+	 */
+	enum class EPreparedQuerySkipReason : std::uint8_t
+	{
+		None = 0,
+		NotEnteredNonExactSource,
+		NotEnteredFileCompile,
+		NotEnteredNativeFunctions,
+		NotEnteredProcessorReadObservation,
+		NoActiveSession,
+		DeclarationsAlreadyPrepared,
+		MissingSourceMetadata,
+		MissingProcessingSession,
+		PrecompiledModule,
+		ExistingAnnotationDependencies,
+		ExistingGeneratedOperations,
+		ActiveConstantEvaluation,
+		LegacyAnnotationOptions,
+		CustomProcessingCallbacks,
+		NonCacheableProcessingSession,
+		ProcessingSessionHasDiagnostics,
+		ProcessingSessionHasReplayOps,
+		EmptyPackageSourceModules,
+		IncompletePreprocessLineMaps,
+		NonCacheableExtensionTask,
+		UnfrozenOrUnversionedProcessor,
+		UnstableExternalHostBindings,
+		UnexpectedDependenciesWithoutThreadBound,
+		MissingRawDocument,
+		MetadataDepthExceeded,
+		BackgroundBusyDifferentKey,
+		WorkerThreadStartFailed,
+		ReentrantCaller,
+		ExactCacheMiss,
+		RevalidationRejected,
+		DeltaRejected,
+		Count
+	};
+
+	/**
+	 * Bounded terminal outcome recorded once per preparation attempt.
+	 */
+	enum class EPreparedQueryTerminalOutcome : std::uint8_t
+	{
+		ExactHit = 0,
+		CoalescedHit,
+		PreparedBackground,
+		PreparedCaller,
+		DeltaPrepared,
+		FallbackFullPrepare,
+		Failed,
+		Cancelled,
+		Retired,
+		Count
+	};
+
+	/**
+	 * Query categories tracked separately for wait, prepare, query, and stale counts.
+	 */
+	enum class EWorkspaceQueryKind : std::uint8_t
+	{
+		SemanticTokens = 0,
+		Outline,
+		Diagnostics,
+		Completion,
+		References,
+		Count
+	};
+
+	struct FWorkspaceQueryKindStats
+	{
+		std::uint64_t WaitCount = 0;
+		std::uint64_t PrepareCount = 0;
+		std::uint64_t QueryCount = 0;
+		std::uint64_t StaleVersionCount = 0;
+		double WaitMilliseconds = 0.0;
+		double PrepareMilliseconds = 0.0;
+		double QueryMilliseconds = 0.0;
+	};
+
+	/**
+	 * Bounded snapshot of prepared-query sharing, skip reasons, terminal outcomes,
+	 * and cross-edit candidate container telemetry. Observable even at 0 ms.
+	 */
+	struct FPreparedQueryStatsSnapshot
+	{
+		std::array<std::uint64_t, static_cast<std::size_t>(EPreparedQuerySkipReason::Count)> SkipCounts{};
+		std::array<std::uint64_t, static_cast<std::size_t>(EPreparedQueryTerminalOutcome::Count)> TerminalCounts{};
+		std::uint64_t CoalescedWaitCount = 0;
+		std::uint64_t CandidateStoredCount = 0;
+		std::uint64_t CandidateEvictedCount = 0;
+		std::uint64_t CandidateRevokedCount = 0;
+		std::uint64_t CandidateLookupHitCount = 0;
+		std::uint64_t CandidateLookupMissCount = 0;
+		std::array<FWorkspaceQueryKindStats, static_cast<std::size_t>(EWorkspaceQueryKind::Count)> QueryKindStats{};
+		// UP-05 (J17 / J18): cross-edit body-only delta telemetry
+		std::uint64_t DeltaBackgroundHitCount = 0;
+		std::uint64_t DeltaCallerHitCount = 0;
+		std::uint64_t DeltaBodiesReplacedCount = 0;
+		std::uint8_t LastDeltaRejectReason = 0;
+
+		std::uint64_t SkipCount(const EPreparedQuerySkipReason Reason) const
+		{
+			return SkipCounts[static_cast<std::size_t>(Reason)];
+		}
+		std::uint64_t TerminalCount(const EPreparedQueryTerminalOutcome Outcome) const
+		{
+			return TerminalCounts[static_cast<std::size_t>(Outcome)];
+		}
+		std::uint64_t TotalTerminalCount() const
+		{
+			std::uint64_t Total = 0;
+			for (const auto Value : TerminalCounts)
+			{
+				Total += Value;
+			}
+			return Total;
+		}
 	};
 }

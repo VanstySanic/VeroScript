@@ -86,7 +86,7 @@ Windows Runtime 清单会保留已暂存的 MSVC 运行库及授权说明；携�
 }
 ```
 
-- **归档资源增量刷新（`BUILD-01`）**：仅在完整三阶段编译输入证明（`CompileInputProofVersion = 2`）未变化且未启用 `Cacheable = false` 编译处理器时，`files` 中的纯归档资源才会直接复用 `program/entry.bin` 重新封存 `.vsapp`；双用途文件、未验证读取或不可缓存处理器均自动回退全量重编。
+- **归档资源增量刷新（`BUILD-01`）**：仅在完整三阶段编译输入证明（`CompileInputProofVersion = 3`，构建回执 `cacheRevision = 7`）未变化且未启用 `Cacheable = false` 编译处理器时，`files` 中的纯归档资源才会直接复用 `program/entry.bin` 重新封存 `.vsapp`；双用途文件、未验证读取或不可缓存处理器均自动回退全量重编。
 
 <!-- docs-navigation -->
 

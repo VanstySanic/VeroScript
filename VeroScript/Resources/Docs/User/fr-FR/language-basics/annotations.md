@@ -35,8 +35,25 @@ Les noms sont sensibles à la casse par défaut. Avec `annotation_definition.cas
 
 Les règles du préfixe `@` diffèrent selon la méthode de requête :
 
-- `has_annotation(name)` accepte un préfixe `@` facultatif (par exemple `has_annotation("@GuiWidget")` et `has_annotation("GuiWidget")` correspondent toutes deux à `@GuiWidget`).
-- `find_annotations(name)` et `annotation_info.matches_name(name)` exigent la même forme de préfixe `@` que le nom stocké : pour `@GuiWidget` (stocké avec `@`), `find_annotations("@guiwidget")` et `matches_name("@gUIwIDGET")` correspondent lorsque `case_sensitive = false`, tandis que `find_annotations("guiwidget")` retourne un tableau vide. Les annotations de style macro enregistrées sans `@` (comme `guimeta(...)`) se recherchent sans `@`.
+- `has_annotation(name)` accepte un préfixe `@` facultatif (par exemple `has_annotation("@Note")` et `has_annotation("Note")` correspondent toutes deux à `@Note`).
+- `find_annotations(name)` et `annotation_info.matches_name(name)` exigent la même forme de préfixe `@` que le nom stocké : pour `@Note` (stocké avec `@`), `find_annotations("@Note")` correspond tandis que `find_annotations("Note")` renvoie un tableau vide. Lorsque `case_sensitive = false`, `find_annotations("@guiwidget")` et `matches_name("@gUIwIDGET")` correspondent à `@GuiWidget`, tandis que `find_annotations("guiwidget")` renvoie un tableau vide. Les annotations de style macro enregistrées sans `@` (comme `guimeta(...)`) se recherchent sans `@`.
+
+```VeroScript
+@Note(text="example")
+class Marked
+{
+};
+
+int main()
+{
+	type<Marked> info = type<Marked>();
+	assert(info.has_annotation("@Note"));
+	assert(info.has_annotation("Note"));
+	assert(len(info.find_annotations("@Note")) == 1);
+	assert(len(info.find_annotations("Note")) == 0);
+	return 0;
+}
+```
 
 ## Annotations des membres d'énumération et paramètres
 

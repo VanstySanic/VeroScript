@@ -7,11 +7,6 @@
 			Context->ResolveCall = [&, ReferenceModule, ReferenceNamespace, ReferenceBindings, ReferenceOwner, ReferenceAccess, LocalEnvironment, WithLocals](const FExpr &Expression, const std::vector<FTemplateEvaluationResult> &Arguments)
 			{
 				FConstantFunction Result;
-				if (!AllowFunctionCalls)
-				{
-					Result.Reason = "ordinary const calls are evaluated only when a constant is required";
-					return Result;
-				}
 				auto &Compiler = *const_cast<VeroScriptCompiler *>(this);
 				FConstantLexicalScope LexicalScope(Compiler, WithLocals, LocalEnvironment);
 				if (!LexicalScope.bValid)
@@ -40,6 +35,19 @@
 				Compiler.CurrentOwnerTypeLinkage = ReferenceOwner;
 				Compiler.ActiveTypeSubst = ReferenceBindings;
 				Compiler.CurrentAccessFunctionLinkage = ReferenceAccess;
+				if (Expression.Kind == EExprKind::Call)
+				{
+					const auto& DirectCall = static_cast<const FCallExpr&>(Expression);
+					if (Compiler.TryResolveTypeTraitConstantCall(DirectCall, ReferenceModule, Result))
+					{
+						return Result;
+					}
+				}
+				if (!AllowFunctionCalls)
+				{
+					Result.Reason = "ordinary const calls are evaluated only when a constant is required";
+					return Result;
+				}
 				std::vector<std::string> ArgumentTypes;
 				for (const auto &Argument : Arguments)
 				{
@@ -88,8 +96,15 @@
 				}
 				const std::vector<FFunctionParam> *Parameters = nullptr;
 				const FBlockStmt *Body = nullptr;
-				std::string ReturnType, Module, Namespace, Owner;
+				std::string ReturnType, Module, Namespace, Owner, AccessLinkage;
 				FBindings Bindings;
+				const auto AppendIdentityPart = [](std::string &Out, std::string_view Part)
+				{
+					Out += std::to_string(Part.size());
+					Out += ':';
+					Out.append(Part.data(), Part.size());
+					Out += ';';
+				};
 				if (MethodCall)
 				{
 					std::string Receiver;
@@ -123,14 +138,41 @@
 					Parameters = &Method->Parameters;
 					Body = Method->Body.get();
 					ReturnType = Method->ReturnType;
+					if (Method->ReturnPlaceholder.IsPlaceholder() || Method->bHasTrailingReturn ||
+					    ReturnType.find("decltype(") != std::string::npos)
+					{
+						std::string ResolvedRet;
+						if (Compiler.ResolveMethodReturnType(*Method, Owner, Module, Bindings, ResolvedRet, false))
+						{
+							ReturnType = std::move(ResolvedRet);
+						}
+					}
+					const FMethodDecl *OriginalDecl = Method;
+					std::string SpecializationKey;
 					if (const auto Found = MethodSpecializationKeys.find(Method); Found != MethodSpecializationKeys.end())
 					{
 						const auto &Instance = MethodSpecializations.at(Found->second);
 						Bindings = Instance.Bindings;
+						OriginalDecl = Instance.Declaration;
 						Body = Instance.Declaration->Body.get();
+						SpecializationKey = Found->second;
 					}
 					Namespace = Compiler.NamespaceFromFunctionLinkage(Owner + "::" + Method->Name);
-					Result.Identity = Owner + "::" + Method->Name;
+					AccessLinkage = Owner + "::" + Method->Name;
+					Result.Identity = AccessLinkage + "|";
+					AppendIdentityPart(Result.Identity, Module);
+					AppendIdentityPart(Result.Identity, Namespace);
+					AppendIdentityPart(Result.Identity, Owner);
+					AppendIdentityPart(Result.Identity, std::to_string(reinterpret_cast<std::uintptr_t>(OriginalDecl)));
+					AppendIdentityPart(Result.Identity, std::to_string(reinterpret_cast<std::uintptr_t>(Body)));
+					AppendIdentityPart(Result.Identity, SpecializationKey);
+					std::vector<std::pair<std::string, std::string>> SortedBindings(Bindings.begin(), Bindings.end());
+					std::sort(SortedBindings.begin(), SortedBindings.end());
+					for (const auto &Entry : SortedBindings)
+					{
+						AppendIdentityPart(Result.Identity, Entry.first);
+						AppendIdentityPart(Result.Identity, Entry.second);
+					}
 				}
 				else
 				{
@@ -158,11 +200,42 @@
 						}
 					}
 					const FFunctionDecl *Function = nullptr;
-					Compiler.ResolveGenericFreeFunctionForCall(FreeCall->Callee, FreeCall->TypeArgs, ArgumentTypes, Function,
-					    Expression.Location, FreeCall->bExplicitTemplateArguments);
-					if (!Function && FreeCall->TypeArgs.empty() && !FreeCall->bExplicitTemplateArguments && !Compiler.HasError())
+					const bool SavedHasError = Compiler.bHasError;
+					const FScriptError SavedError = Compiler.Error;
+					const std::size_t SavedDiagSize = Compiler.Diagnostics.size();
+					Compiler.bHasError = false;
+					bool bAmbiguous = false;
+					if (!FreeCall->TypeArgs.empty() || FreeCall->bExplicitTemplateArguments)
 					{
-						Compiler.ResolveFunctionForCall(FreeCall->Callee, ArgumentTypes, Function, Expression.Location);
+						Function = Compiler.FindGenericFreeFunctionDecl(FreeCall->Callee, Compiler.CurrentModulePath,
+						    FreeCall->TypeArgs, ArgumentTypes, &bAmbiguous);
+					}
+					else
+					{
+						Function = Compiler.SelectFreeFunctionOverload(FreeCall->Callee, ArgumentTypes, &bAmbiguous, false);
+						if (!Function && !bAmbiguous && !Compiler.bHasError)
+						{
+							std::vector<std::string> DummyConcrete;
+							Function = Compiler.SelectGenericFreeFunctionOverload(
+							    FreeCall->Callee, ArgumentTypes, DummyConcrete, &bAmbiguous, false);
+						}
+					}
+					const bool bResolutionError = Compiler.bHasError;
+					const std::string ResolutionReason = bResolutionError ? Compiler.Error.Message : std::string{};
+					Compiler.bHasError = SavedHasError;
+					Compiler.Error = SavedError;
+					Compiler.Diagnostics.resize(SavedDiagSize);
+					if (bAmbiguous)
+					{
+						Result.Status = ETemplateEvaluationStatus::Invalid;
+						Result.Reason = "ambiguous constexpr call to '" + FreeCall->Callee + "'";
+						return Result;
+					}
+					if (bResolutionError)
+					{
+						Result.Status = ETemplateEvaluationStatus::Invalid;
+						Result.Reason = ResolutionReason.empty() ? "constexpr call resolution failed" : ResolutionReason;
+						return Result;
 					}
 					if (!Function || !Function->bConstexpr || Function->bDeleted)
 					{
@@ -170,11 +243,33 @@
 						return Result;
 					}
 					std::vector<std::string> Concrete;
-					if (!TemplateParameterNames(*Function).empty() && !Compiler.TryInferGenericFunctionTypeParams(*Function, ArgumentTypes, FreeCall->TypeArgs, Concrete))
+					if (!TemplateParameterNames(*Function).empty())
 					{
-						Result.Status = ETemplateEvaluationStatus::Invalid;
-						Result.Reason = "constexpr template deduction failed";
-						return Result;
+						if (!Compiler.TryInferGenericFunctionTypeParams(*Function, ArgumentTypes, FreeCall->TypeArgs, Concrete))
+						{
+							Result.Status = ETemplateEvaluationStatus::Invalid;
+							Result.Reason = "constexpr template deduction failed";
+							return Result;
+						}
+						const auto ConstraintCheck = Compiler.CheckDeclarationConstraints(
+						    Function->TemplateParameters,
+						    Function->TypeParams,
+						    Function->Bounds,
+						    Function->RequiresClause,
+						    Concrete,
+						    Function->ModulePath,
+						    Function->Name.rfind('.') == std::string::npos ? std::string{} : Function->Name.substr(0, Function->Name.rfind('.')),
+						    Function->Name,
+						    Function->Location,
+						    Expression.Location);
+						if (ConstraintCheck.Status != EConstraintCheckStatus::Satisfied)
+						{
+							Result.Status = ETemplateEvaluationStatus::Invalid;
+							Result.Reason = ConstraintCheck.Reason.empty()
+							    ? "constexpr template constraints not satisfied"
+							    : ConstraintCheck.Reason;
+							return Result;
+						}
 					}
 					const auto &Names = TemplateParameterNames(*Function);
 					for (std::size_t I = 0; I < Names.size(); ++I)
@@ -187,10 +282,24 @@
 					Parameters = &Function->Parameters;
 					Body = Function->Body.get();
 					ReturnType = Function->ReturnType;
-					Result.Identity = Compiler.MakeFreeFunctionLinkageName(*Function);
+					if (Function->ReturnPlaceholder.IsPlaceholder() || Function->bHasTrailingReturn ||
+					    ReturnType.find("decltype(") != std::string::npos)
+					{
+						std::string ResolvedRet;
+						if (Compiler.ResolveFunctionReturnType(*Function, Bindings, ResolvedRet, false, &Concrete))
+						{
+							ReturnType = std::move(ResolvedRet);
+						}
+					}
+					AccessLinkage = Compiler.MakeFreeFunctionLinkageName(*Function);
+					Result.Identity = AccessLinkage + "|";
+					AppendIdentityPart(Result.Identity, Module);
+					AppendIdentityPart(Result.Identity, Namespace);
+					AppendIdentityPart(Result.Identity, std::to_string(reinterpret_cast<std::uintptr_t>(Function)));
+					AppendIdentityPart(Result.Identity, std::to_string(reinterpret_cast<std::uintptr_t>(Body)));
 					for (const auto &Argument : Concrete)
 					{
-						Result.Identity += "$" + Argument;
+						AppendIdentityPart(Result.Identity, Argument);
 					}
 				}
 				if (!Body)
@@ -203,6 +312,49 @@
 				Compiler.CurrentNamespacePrefix = Namespace;
 				Compiler.CurrentOwnerTypeLinkage = Owner;
 				Compiler.ActiveTypeSubst = Bindings;
+				std::vector<FFunctionParam> ExpandedConstexprParams;
+				if (CompilerDetail::HasAnyPackInBindings(Bindings) ||
+				    CompilerDetail::HasParameterPackInParams(*Parameters))
+				{
+					std::string PackErr;
+					if (!CompilerDetail::ExpandFunctionParameterList(
+					        *Parameters, Bindings,
+					        [&](const std::string &T, const std::unordered_map<std::string, std::string> &S)
+					        {
+						        return Compiler.SubstituteTypeNameWith(T, S);
+					        },
+					        ExpandedConstexprParams, Bindings, PackErr))
+					{
+						Result.Status = ETemplateEvaluationStatus::Invalid;
+						Result.Reason = PackErr.empty() ? "invalid constexpr parameter pack" : PackErr;
+						return Result;
+					}
+					Parameters = &ExpandedConstexprParams;
+					Compiler.ActiveTypeSubst = Bindings;
+					std::string BodyErr;
+					CompilerDetail::FPackExpansionCallbacks Callbacks;
+					Callbacks.SubstituteType = [&](const std::string &T, const std::unordered_map<std::string, std::string> &S)
+					{
+						return Compiler.SubstituteTypeNameWith(T, S);
+					};
+					Callbacks.ReportError = [&](const std::string &Message, const FSourceLocation &)
+					{
+						if (BodyErr.empty())
+						{
+							BodyErr = Message;
+						}
+					};
+					bool bBodyOk = true;
+					auto ExpandedBody = CompilerDetail::ExpandPackSyntaxInBlock(*Body, Bindings, Callbacks, bBodyOk);
+					if (!bBodyOk || !ExpandedBody)
+					{
+						Result.Status = ETemplateEvaluationStatus::Invalid;
+						Result.Reason = BodyErr.empty() ? "invalid constexpr pack or fold body" : BodyErr;
+						return Result;
+					}
+					ExpandedPackBodies.push_back(std::move(ExpandedBody));
+					Body = ExpandedPackBodies.back().get();
+				}
 				if (!Body->DefinitionParameterNames.empty() && Body->DefinitionParameterNames.size() != Parameters->size())
 				{
 					Result.Status = ETemplateEvaluationStatus::Invalid;
@@ -230,7 +382,7 @@
 					Result.ParameterConsts.push_back(Parameter.bIsConst);
 					Result.Defaults.push_back(Parameter.DefaultValue.get());
 				}
-				Result.DefaultContext = ContextFor(Module, Namespace, Bindings, Owner, false, Result.Identity, nullptr);
+				Result.DefaultContext = ContextFor(Module, Namespace, Bindings, Owner, false, AccessLinkage, nullptr);
 				for (const auto &Alias : Body->DefinitionTemplateAliases)
 				{
 					if (const auto Found = Bindings.find(Alias.second); Found != Bindings.end())
@@ -243,7 +395,7 @@
 					Module = Body->DefinitionModulePath;
 					Namespace = Body->DefinitionNamespace;
 				}
-				Result.DeclarationContext = ContextFor(Module, Namespace, Bindings, Owner, false, Result.Identity, nullptr);
+				Result.DeclarationContext = ContextFor(Module, Namespace, Bindings, Owner, false, AccessLinkage, nullptr);
 				Result.Body = Body;
 				Result.Status = ETemplateEvaluationStatus::Constant;
 				return Result;

@@ -20,6 +20,7 @@ VeroScript 표준 라이브러리는 일반 문자열, 수학, 파일, 경로, �
 - [관리 메모리](memory.md): `std::memory` 참조 동일성, 바이너리 버퍼, 바이트 순서 및 공유 뷰.
 - [속성과 메서드 함수 값](attribute.md): 관찰 가능한 `std::attribute<T>` 값과 `std::bind_method<F>` 메서드 호출 가능 객체.
 - [응용 프로그램 국제화 — std::i18n](i18n.md): `std::i18n` 로캘 카탈로그, 메시지 조회 및 서식 지정.
+- [컴파일 타임 타입 특성 — std::traits](traits.md): `std::traits` 컴파일 타임 타입 조회 및 `*_t` 변환(`traits.vs` / `core.vs`).
 - [표준 라이브러리 기반](foundation.md): 핵심 런타임 유틸리티, 공용 도우미 및 기본 규약.
 - [variant — 동적 값 상자](variant.md): 동적 타입 값 컨테이너 및 런타임 타입 검사.
 - [컴파일 확장](compiler.md): 컴파일 타임 확장 API (`import "compiler.vs";`를 명시적으로 가져와야 하며 `core.vs`에서 재내보내지 않습니다).

@@ -1993,7 +1993,7 @@ int main()
 		vs_interop_session* MacroSession = nullptr;
 		const vs_interop_source_overlay Overlays[] = {
 		    {View("interop-macros/library.vs"),
-		        View("#define_export PUBLIC_VALUE 21\n#define PRIVATE_VALUE 99\nexport int "
+		        View("#export define PUBLIC_VALUE 21\n#define PRIVATE_VALUE 99\nexport int "
 		             "get(){return PUBLIC_VALUE;}\n")},
 		    {View("interop-macros/facade.vs"), View("export import \"library.vs\";\n")}};
 		auto MacroConfig = Config;
@@ -3246,6 +3246,389 @@ int main()
 		(void)vs_interop_value_reset(CreatedVal.Value);
 		if (!Expect(vs_interop_session_destroy(StructKeySession) == VS_INTEROP_STATUS_OK,
 		        "struct-key interop session destruction"))
+		{
+			return EXIT_FAILURE;
+		}
+	}
+
+	// U2: Shared method entry vs bypass interceptor equivalence (intercept count,
+	// return value, writable/read-only refs, exceptions, early exit, aliasing).
+	{
+		vs_interop_session* MethodSession = nullptr;
+		if (!Expect(vs_interop_session_create(nullptr, &MethodSession) == VS_INTEROP_STATUS_OK && MethodSession,
+		        "U2 create method test session"))
+		{
+			return EXIT_FAILURE;
+		}
+		static const char* MethodSource =
+		    "int side_effects = 0;\n"
+		    "class Worker {\n"
+		    "public:\n"
+		    "    int calc(int& rw, const int& ro, int val) {\n"
+		    "        side_effects = side_effects + 1;\n"
+		    "        rw = rw + ro + val;\n"
+		    "        return rw * 10;\n"
+		    "    }\n"
+		    "    int fail_after(int& rw) {\n"
+		    "        side_effects = side_effects + 1;\n"
+		    "        rw = 999;\n"
+		    "        throw \"boom\";\n"
+		    "    }\n"
+		    "    int exit_after(int& rw, int code) {\n"
+		    "        side_effects = side_effects + 1;\n"
+		    "        rw = 888;\n"
+		    "        exit(code);\n"
+		    "        return 1;\n"
+		    "    }\n"
+		    "    int two_refs(int& a, int& b) {\n"
+		    "        side_effects = side_effects + 1;\n"
+		    "        a = 10;\n"
+		    "        b = 20;\n"
+		    "        return a + b;\n"
+		    "    }\n"
+		    "}\n"
+		    "int get_side_effects() { return side_effects; }\n"
+		    "void main() {}\n";
+
+		int InterceptCount = 0;
+		const vs_interop_instance_call_interceptor Interceptor =
+		    [](vs_interop_intercept_context*, vs_interop_value*, void* UserData) -> vs_interop_intercept_result
+		{
+			auto* Counter = static_cast<int*>(UserData);
+			++(*Counter);
+			return VS_INTEROP_INTERCEPT_UNHANDLED;
+		};
+		vs_interop_run_result Run{};
+		Run.struct_size = sizeof(Run);
+		FValueOwner Worker;
+		if (!Expect(vs_interop_session_set_hot_reload_enabled(MethodSession, 1) == VS_INTEROP_STATUS_OK &&
+		            vs_interop_session_set_instance_call_interceptor(MethodSession, Interceptor, &InterceptCount) == VS_INTEROP_STATUS_OK &&
+		            vs_interop_session_load_source(MethodSession, View(MethodSource), View("u2_methods.vs"), &Run) == VS_INTEROP_STATUS_OK &&
+		            Run.success &&
+		            vs_interop_session_run(MethodSession, VS_INTEROP_RUN_EVAL_ONCE, &Run) == VS_INTEROP_STATUS_OK &&
+		            Run.success &&
+		            vs_interop_session_construct_object(MethodSession, View("Worker"), nullptr, 0, Worker.Value, &Run) == VS_INTEROP_STATUS_OK &&
+		            Run.success,
+		        "U2 setup method session"))
+		{
+			(void)vs_interop_session_destroy(MethodSession);
+			return EXIT_FAILURE;
+		}
+		const auto ReadEffects = [&]() -> int32_t
+		{
+			FValueOwner Out;
+			vs_interop_run_result R{};
+			R.struct_size = sizeof(R);
+			int32_t Val = -1;
+			if (vs_interop_session_call_function(MethodSession, View("get_side_effects"), nullptr, 0, Out.Value, &R) == VS_INTEROP_STATUS_OK && R.success)
+			{
+				(void)vs_interop_value_get_int32(Out.Value, &Val);
+			}
+			return Val;
+		};
+		FValueOwner A, B, C, Ret;
+		for (const bool Bypass : {false, true})
+		{
+			const auto Invoke = [&](const char* Name, vs_interop_value* const* Args, uint64_t Count, vs_interop_value* Out, vs_interop_run_result* OutRes)
+			{
+				return Bypass
+				    ? vs_interop_session_call_method_bypassing_interceptor(MethodSession, Worker.Value, View(Name), Args, Count, Out, OutRes)
+				    : vs_interop_session_call_method(MethodSession, Worker.Value, View(Name), Args, Count, Out, OutRes);
+			};
+
+			// Return value + writable ref + const ref + value arg + intercept count.
+			(void)vs_interop_value_set_int32(A.Value, 3);
+			(void)vs_interop_value_set_int32(B.Value, 4);
+			(void)vs_interop_value_set_int32(C.Value, 5);
+			(void)vs_interop_value_set_int32(Ret.Value, 0);
+			vs_interop_value* CalcArgs[] = {A.Value, B.Value, C.Value};
+			const int BeforeIntercepts = InterceptCount;
+			Run = {sizeof(Run)};
+			int32_t VA = 0, VB = 0, VC = 0, VRet = 0;
+			if (!Expect(Invoke("calc", CalcArgs, 3, Ret.Value, &Run) == VS_INTEROP_STATUS_OK &&
+			            Run.success && !Run.exit_requested &&
+			            InterceptCount == BeforeIntercepts + (Bypass ? 0 : 1) &&
+			            vs_interop_value_get_int32(A.Value, &VA) == VS_INTEROP_STATUS_OK && VA == 12 &&
+			            vs_interop_value_get_int32(B.Value, &VB) == VS_INTEROP_STATUS_OK && VB == 4 &&
+			            vs_interop_value_get_int32(C.Value, &VC) == VS_INTEROP_STATUS_OK && VC == 5 &&
+			            vs_interop_value_get_int32(Ret.Value, &VRet) == VS_INTEROP_STATUS_OK && VRet == 120,
+			        "U2 method calc return, ref write-back, and intercept count"))
+			{
+				(void)vs_interop_session_destroy(MethodSession);
+				return EXIT_FAILURE;
+			}
+
+			// Exception does not commit ref or return.
+			(void)vs_interop_value_set_int32(A.Value, 7);
+			(void)vs_interop_value_set_int32(Ret.Value, 55);
+			vs_interop_value* FailArgs[] = {A.Value};
+			const int BeforeFailIntercepts = InterceptCount;
+			Run = {sizeof(Run)};
+			if (!Expect(Invoke("fail_after", FailArgs, 1, Ret.Value, &Run) == VS_INTEROP_STATUS_ENGINE_ERROR &&
+			            !Run.success && !Run.exit_requested &&
+			            InterceptCount == BeforeFailIntercepts + (Bypass ? 0 : 1) &&
+			            vs_interop_value_get_int32(A.Value, &VA) == VS_INTEROP_STATUS_OK && VA == 7 &&
+			            vs_interop_value_get_int32(Ret.Value, &VRet) == VS_INTEROP_STATUS_OK && VRet == 55,
+			        "U2 method exception preserves ref and return"))
+			{
+				(void)vs_interop_session_destroy(MethodSession);
+				return EXIT_FAILURE;
+			}
+
+			// Early exit(0) and exit(13) do not commit ref or return.
+			for (const int32_t ExitCode : {0, 13})
+			{
+				(void)vs_interop_value_set_int32(A.Value, 7);
+				(void)vs_interop_value_set_int32(B.Value, ExitCode);
+				(void)vs_interop_value_set_int32(Ret.Value, 66);
+				vs_interop_value* ExitArgs[] = {A.Value, B.Value};
+				const int BeforeExitIntercepts = InterceptCount;
+				Run = {sizeof(Run)};
+				if (!Expect(Invoke("exit_after", ExitArgs, 2, Ret.Value, &Run) == VS_INTEROP_STATUS_OK &&
+				            Run.success && Run.exit_requested && Run.exit_code == ExitCode &&
+				            InterceptCount == BeforeExitIntercepts + (Bypass ? 0 : 1) &&
+				            vs_interop_value_get_int32(A.Value, &VA) == VS_INTEROP_STATUS_OK && VA == 7 &&
+				            vs_interop_value_get_int32(Ret.Value, &VRet) == VS_INTEROP_STATUS_OK && VRet == 66,
+				        "U2 method early exit preserves ref and return"))
+				{
+					(void)vs_interop_session_destroy(MethodSession);
+					return EXIT_FAILURE;
+				}
+			}
+
+			// Output conflicts rejected before script side effects and interceptor.
+			(void)vs_interop_value_set_int32(A.Value, 7);
+			(void)vs_interop_value_set_int32(B.Value, 8);
+			const int32_t EffectsBefore = ReadEffects();
+			const int InterceptsBefore = InterceptCount;
+			vs_interop_value* DupArgs[] = {A.Value, A.Value};
+			Run = {sizeof(Run)};
+			if (!Expect(Invoke("two_refs", DupArgs, 2, Ret.Value, &Run) == VS_INTEROP_STATUS_INVALID_ARGUMENT &&
+			            !Run.success && ReadEffects() == EffectsBefore && InterceptCount == InterceptsBefore &&
+			            vs_interop_value_get_int32(A.Value, &VA) == VS_INTEROP_STATUS_OK && VA == 7,
+			        "U2 method duplicate writable ref rejected before side effects"))
+			{
+				(void)vs_interop_session_destroy(MethodSession);
+				return EXIT_FAILURE;
+			}
+			vs_interop_value* DistinctArgs[] = {A.Value, B.Value};
+			Run = {sizeof(Run)};
+			if (!Expect(Invoke("two_refs", DistinctArgs, 2, A.Value, &Run) == VS_INTEROP_STATUS_INVALID_ARGUMENT &&
+			            !Run.success && ReadEffects() == EffectsBefore && InterceptCount == InterceptsBefore &&
+			            vs_interop_value_get_int32(A.Value, &VA) == VS_INTEROP_STATUS_OK && VA == 7,
+			        "U2 method OutReturn overlapping writable ref rejected before side effects"))
+			{
+				(void)vs_interop_session_destroy(MethodSession);
+				return EXIT_FAILURE;
+			}
+		}
+		(void)vs_interop_value_reset(Worker.Value);
+		(void)vs_interop_value_reset(A.Value);
+		(void)vs_interop_value_reset(B.Value);
+		(void)vs_interop_value_reset(C.Value);
+		(void)vs_interop_value_reset(Ret.Value);
+		if (!Expect(vs_interop_session_destroy(MethodSession) == VS_INTEROP_STATUS_OK,
+		        "U2 destroy method session"))
+		{
+			return EXIT_FAILURE;
+		}
+	}
+
+	// Y3: Constructor writable reference commit, overload resolution, aliasing
+	// pre-check, failure/exit rollback, and value/const-ref preservation.
+	{
+		vs_interop_session* CtorSession = nullptr;
+		if (!Expect(vs_interop_session_create(nullptr, &CtorSession) == VS_INTEROP_STATUS_OK && CtorSession,
+		        "Y3 create ctor test session"))
+		{
+			return EXIT_FAILURE;
+		}
+		static const char* CtorSource =
+		    "int ctor_effects = 0;\n"
+		    "class Holder {\n"
+		    "public:\n"
+		    "    int result = 0;\n"
+		    "    Holder(int& n) {\n"
+		    "        ctor_effects = ctor_effects + 1;\n"
+		    "        n = n + 2;\n"
+		    "        result = n;\n"
+		    "    }\n"
+		    "    Holder(int& a, int& b) {\n"
+		    "        ctor_effects = ctor_effects + 1;\n"
+		    "        a = a + 10;\n"
+		    "        b = b + 20;\n"
+		    "        result = a + b;\n"
+		    "    }\n"
+		    "    Holder(const int& ro, int val, int& rw) {\n"
+		    "        ctor_effects = ctor_effects + 1;\n"
+		    "        val = val + 100;\n"
+		    "        rw = rw + ro + val;\n"
+		    "        result = rw;\n"
+		    "    }\n"
+		    "}\n"
+		    "class FailingCtor {\n"
+		    "public:\n"
+		    "    int value = 0;\n"
+		    "    FailingCtor(int& n) {\n"
+		    "        ctor_effects = ctor_effects + 1;\n"
+		    "        n = 999;\n"
+		    "        throw \"ctor failed\";\n"
+		    "    }\n"
+		    "}\n"
+		    "class ExitingCtor {\n"
+		    "public:\n"
+		    "    int value = 0;\n"
+		    "    ExitingCtor(int& n, int code) {\n"
+		    "        ctor_effects = ctor_effects + 1;\n"
+		    "        n = 888;\n"
+		    "        exit(code);\n"
+		    "    }\n"
+		    "}\n"
+		    "int get_ctor_effects() { return ctor_effects; }\n"
+		    "void main() {}\n";
+
+		vs_interop_run_result Run{};
+		Run.struct_size = sizeof(Run);
+		if (!Expect(vs_interop_session_set_hot_reload_enabled(CtorSession, 1) == VS_INTEROP_STATUS_OK &&
+		            vs_interop_session_load_source(CtorSession, View(CtorSource), View("y3_ctors.vs"), &Run) == VS_INTEROP_STATUS_OK &&
+		            Run.success &&
+		            vs_interop_session_run(CtorSession, VS_INTEROP_RUN_EVAL_ONCE, &Run) == VS_INTEROP_STATUS_OK &&
+		            Run.success,
+		        "Y3 setup ctor session"))
+		{
+			(void)vs_interop_session_destroy(CtorSession);
+			return EXIT_FAILURE;
+		}
+		const auto ReadCtorEffects = [&]() -> int32_t
+		{
+			FValueOwner Out;
+			vs_interop_run_result R{};
+			R.struct_size = sizeof(R);
+			int32_t Val = -1;
+			if (vs_interop_session_call_function(CtorSession, View("get_ctor_effects"), nullptr, 0, Out.Value, &R) == VS_INTEROP_STATUS_OK && R.success)
+			{
+				(void)vs_interop_value_get_int32(Out.Value, &Val);
+			}
+			return Val;
+		};
+		FValueOwner A, B, C, Obj, Field;
+		int32_t VA = 0, VB = 0, VC = 0, VField = 0;
+
+		// 1. Single writable ref constructor.
+		(void)vs_interop_value_set_int32(A.Value, 3);
+		vs_interop_value* OneArg[] = {A.Value};
+		Run = {sizeof(Run)};
+		if (!Expect(vs_interop_session_construct_object(CtorSession, View("Holder"), OneArg, 1, Obj.Value, &Run) == VS_INTEROP_STATUS_OK &&
+		            Run.success && !Run.exit_requested &&
+		            vs_interop_value_get_int32(A.Value, &VA) == VS_INTEROP_STATUS_OK && VA == 5 &&
+		            vs_interop_session_get_field(CtorSession, Obj.Value, View("result"), Field.Value, &Run) == VS_INTEROP_STATUS_OK &&
+		            vs_interop_value_get_int32(Field.Value, &VField) == VS_INTEROP_STATUS_OK && VField == 5,
+		        "Y3 single writable ref constructor commits arg=5 and field=5"))
+		{
+			(void)vs_interop_session_destroy(CtorSession);
+			return EXIT_FAILURE;
+		}
+
+		// 2. Multiple writable ref slots constructor.
+		(void)vs_interop_value_set_int32(A.Value, 3);
+		(void)vs_interop_value_set_int32(B.Value, 4);
+		vs_interop_value* TwoArgs[] = {A.Value, B.Value};
+		Run = {sizeof(Run)};
+		if (!Expect(vs_interop_session_construct_object(CtorSession, View("Holder"), TwoArgs, 2, Obj.Value, &Run) == VS_INTEROP_STATUS_OK &&
+		            Run.success && !Run.exit_requested &&
+		            vs_interop_value_get_int32(A.Value, &VA) == VS_INTEROP_STATUS_OK && VA == 13 &&
+		            vs_interop_value_get_int32(B.Value, &VB) == VS_INTEROP_STATUS_OK && VB == 24 &&
+		            vs_interop_session_get_field(CtorSession, Obj.Value, View("result"), Field.Value, &Run) == VS_INTEROP_STATUS_OK &&
+		            vs_interop_value_get_int32(Field.Value, &VField) == VS_INTEROP_STATUS_OK && VField == 37,
+		        "Y3 multiple writable ref constructor commits both slots and object"))
+		{
+			(void)vs_interop_session_destroy(CtorSession);
+			return EXIT_FAILURE;
+		}
+
+		// 3. Mixed const-ref + by-value + writable-ref: only writable-ref commits.
+		(void)vs_interop_value_set_int32(A.Value, 2);
+		(void)vs_interop_value_set_int32(B.Value, 3);
+		(void)vs_interop_value_set_int32(C.Value, 4);
+		vs_interop_value* ThreeArgs[] = {A.Value, B.Value, C.Value};
+		Run = {sizeof(Run)};
+		if (!Expect(vs_interop_session_construct_object(CtorSession, View("Holder"), ThreeArgs, 3, Obj.Value, &Run) == VS_INTEROP_STATUS_OK &&
+		            Run.success && !Run.exit_requested &&
+		            vs_interop_value_get_int32(A.Value, &VA) == VS_INTEROP_STATUS_OK && VA == 2 &&
+		            vs_interop_value_get_int32(B.Value, &VB) == VS_INTEROP_STATUS_OK && VB == 3 &&
+		            vs_interop_value_get_int32(C.Value, &VC) == VS_INTEROP_STATUS_OK && VC == 109 &&
+		            vs_interop_session_get_field(CtorSession, Obj.Value, View("result"), Field.Value, &Run) == VS_INTEROP_STATUS_OK &&
+		            vs_interop_value_get_int32(Field.Value, &VField) == VS_INTEROP_STATUS_OK && VField == 109,
+		        "Y3 mixed const-ref/value/writable-ref constructor only commits writable-ref"))
+		{
+			(void)vs_interop_session_destroy(CtorSession);
+			return EXIT_FAILURE;
+		}
+
+		// 4. Output aliasing conflicts rejected BEFORE script side effects.
+		(void)vs_interop_value_set_int32(A.Value, 7);
+		(void)vs_interop_value_set_int32(Obj.Value, 77);
+		const int32_t EffectsBeforeAlias = ReadCtorEffects();
+		vs_interop_value* DupCtorArgs[] = {A.Value, A.Value};
+		Run = {sizeof(Run)};
+		if (!Expect(vs_interop_session_construct_object(CtorSession, View("Holder"), DupCtorArgs, 2, Obj.Value, &Run) == VS_INTEROP_STATUS_INVALID_ARGUMENT &&
+		            !Run.success && ReadCtorEffects() == EffectsBeforeAlias &&
+		            vs_interop_value_get_int32(A.Value, &VA) == VS_INTEROP_STATUS_OK && VA == 7 &&
+		            vs_interop_value_get_int32(Obj.Value, &VField) == VS_INTEROP_STATUS_OK && VField == 77,
+		        "Y3 duplicate writable ref ctor args rejected before side effects"))
+		{
+			(void)vs_interop_session_destroy(CtorSession);
+			return EXIT_FAILURE;
+		}
+		Run = {sizeof(Run)};
+		if (!Expect(vs_interop_session_construct_object(CtorSession, View("Holder"), OneArg, 1, A.Value, &Run) == VS_INTEROP_STATUS_INVALID_ARGUMENT &&
+		            !Run.success && ReadCtorEffects() == EffectsBeforeAlias &&
+		            vs_interop_value_get_int32(A.Value, &VA) == VS_INTEROP_STATUS_OK && VA == 7,
+		        "Y3 out_object overlapping writable ref ctor arg rejected before side effects"))
+		{
+			(void)vs_interop_session_destroy(CtorSession);
+			return EXIT_FAILURE;
+		}
+
+		// 5. Exception in constructor does not commit ref arg or out_object.
+		(void)vs_interop_value_set_int32(A.Value, 11);
+		(void)vs_interop_value_set_int32(Obj.Value, 88);
+		Run = {sizeof(Run)};
+		if (!Expect(vs_interop_session_construct_object(CtorSession, View("FailingCtor"), OneArg, 1, Obj.Value, &Run) == VS_INTEROP_STATUS_ENGINE_ERROR &&
+		            !Run.success && !Run.exit_requested &&
+		            vs_interop_value_get_int32(A.Value, &VA) == VS_INTEROP_STATUS_OK && VA == 11 &&
+		            vs_interop_value_get_int32(Obj.Value, &VField) == VS_INTEROP_STATUS_OK && VField == 88,
+		        "Y3 throwing constructor preserves ref arg and out_object"))
+		{
+			(void)vs_interop_session_destroy(CtorSession);
+			return EXIT_FAILURE;
+		}
+
+		// 6. exit(0) and exit(13) in constructor do not commit ref arg or out_object.
+		for (const int32_t ExitCode : {0, 13})
+		{
+			(void)vs_interop_value_set_int32(A.Value, 19);
+			(void)vs_interop_value_set_int32(B.Value, ExitCode);
+			(void)vs_interop_value_set_int32(Obj.Value, 91);
+			Run = {sizeof(Run)};
+			if (!Expect(vs_interop_session_construct_object(CtorSession, View("ExitingCtor"), TwoArgs, 2, Obj.Value, &Run) == VS_INTEROP_STATUS_OK &&
+			            Run.success && Run.exit_requested && Run.exit_code == ExitCode &&
+			            vs_interop_value_get_int32(A.Value, &VA) == VS_INTEROP_STATUS_OK && VA == 19 &&
+			            vs_interop_value_get_int32(Obj.Value, &VField) == VS_INTEROP_STATUS_OK && VField == 91,
+			        "Y3 exiting constructor preserves ref arg and out_object"))
+			{
+				(void)vs_interop_session_destroy(CtorSession);
+				return EXIT_FAILURE;
+			}
+		}
+
+		(void)vs_interop_value_reset(A.Value);
+		(void)vs_interop_value_reset(B.Value);
+		(void)vs_interop_value_reset(C.Value);
+		(void)vs_interop_value_reset(Obj.Value);
+		(void)vs_interop_value_reset(Field.Value);
+		if (!Expect(vs_interop_session_destroy(CtorSession) == VS_INTEROP_STATUS_OK,
+		        "Y3 destroy ctor session"))
 		{
 			return EXIT_FAILURE;
 		}

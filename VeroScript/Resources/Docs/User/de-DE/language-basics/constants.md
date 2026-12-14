@@ -39,22 +39,50 @@ public:
 };
 ```
 
-Ein nicht-statisches Feld ohne Deklarationsinitialisierer kann stattdessen in der Konstruktor-Initialisiererliste initialisiert werden:
+Ein nicht-statisches Feld (mit oder ohne Deklarations-Standardinitialisierer) kann in der Konstruktor-Initialisiererliste initialisiert oder überschrieben werden:
 
 ```VeroScript
-class Settings
+struct Settings
 {
-public:
-	const int version;
+	const int version = 1;
+
+	Settings()
+	{
+	}
 
 	Settings(int initial_version)
 		: version(initial_version)
 	{
 	}
 };
+
+int main()
+{
+	Settings a = Settings();
+	Settings b = Settings(7);
+	assert(a.version == 1 && b.version == 7);
+	return 0;
+}
 ```
 
-Die Liste darf nur direkte Instanzfelder benennen. Direkte Basiseinträge in der Konstruktor-Initialisiererliste werden zuerst ausgeführt; Feldeinträge in dieser Liste folgen danach in der Reihenfolge der Felddeklaration, noch vor dem Konstruktorrumpf. Ein Feld mit Deklarationsinitialisierer darf nicht zusätzlich in der Konstruktor-Initialisiererliste erscheinen, und ein Feld darf dort nicht doppelt vorkommen. Zuweisungen im Konstruktorrumpf bleiben gewöhnliche Zuweisungen und können ein `const`-Feld daher nicht ändern. Deklarationsinitialisierer und aus der Liste weggelassene Felder folgen weiterhin den bestehenden Regeln für die Standardkonstruktion.
+Die Liste darf nur direkte Instanzfelder benennen. Direkte Basiseinträge in der Konstruktor-Initialisiererliste werden zuerst ausgeführt; Feldeinträge in dieser Liste folgen danach in der Reihenfolge der Felddeklaration, noch vor dem Konstruktorrumpf. Wenn eine Konstruktor-Initialisiererliste ein Feld explizit initialisiert, das auch einen Deklarations-Standardwert besitzt (mittels `x(expr)`, `x{expr}`, `x()` oder `x{}`), wird der Deklarations-Standardwert übersprungen (0-mal ausgewertet); ausgelassene Felder verwenden weiterhin ihre Deklarations-Standardwerte. Ein Feld darf in derselben Initialisiererliste nicht doppelt vorkommen. Zuweisungen im Konstruktorrumpf bleiben gewöhnliche Zuweisungen und können ein `const`-Feld daher nicht ändern.
+
+## Zweistufiges `const` und Wrapper-Berechtigungen
+
+Bei Werttypen (Skalare und Structs) sind Präfix-`const T` und Postfix-`T const` äquivalent. Bei Klassen-Handles (`class C`) und gemeinsam genutzten Wrappern (`shared<T>` / `handle<T>`) steuern äußeres `const` und inneres `const` unterschiedliche Berechtigungen:
+
+| Deklaration | Slot/Wrapper neu bindbar? | Zielobjekt/Payload änderbar? | Hinweise |
+| --- | --- | --- | --- |
+| `C` | Ja | Ja | Veränderbarer Handle-Slot und veränderbares Objekt. |
+| `const C` | Ja | Nein | Handle-Slot kann neu gebunden werden; Zielobjekt ist schreibgeschützt. |
+| `C const` | Nein | Ja | Handle-Slot ist fest; Zielobjekt bleibt veränderbar. |
+| `const C const` | Nein | Nein | Sowohl Handle-Slot als auch Zielobjekt sind schreibgeschützt. |
+| `const shared<int>` | Nein | Nein | Wrapper-Slot ist schreibgeschützt; die Ganzzahl-Payload kann über diesen Pfad nicht verändert werden. |
+| `const shared<C>` (oder `const handle<C>`) | Nein | Ja | Wrapper-Slot kann nicht an eine andere Payload neu gebunden werden, während das veränderbare `C`-Objekt darin beschreibbar bleibt. |
+| `shared<const C>` (oder `handle<const C>`) | Ja | Nein | Wrapper-Slot kann neu gebunden werden, während das referenzierte `C`-Objekt schreibgeschützt ist. |
+| `const shared<const C>` | Nein | Nein | Sowohl Wrapper-Slot als auch referenziertes `C`-Objekt sind schreibgeschützt. |
+
+Wrapper-Typen leiten Feldzugriffe nicht implizit weiter; greifen Sie über `.value.field` oder `.get().field` auf Felder zu (Methoden werden wie dokumentiert weitergeleitet).
 
 ## `const`-Memberfunktionen
 

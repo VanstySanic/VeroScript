@@ -26,7 +26,7 @@ veroscript --jit-backend="/path/to/backend-library" --backend=jit main.vs
 
 C++ использует `SetJitBackendPath`; C использует `vs_interop_session_set_jit_backend` и `vs_interop_session_get_jit_backend_info`; C# использует `SetJitBackend` и `GetJitBackendInfo`; Python использует `set_jit_backend` и `get_jit_backend_info`. Политика выполнения выбирается отдельно. Модуль остаётся загруженным, пока в нём нуждаются фабрики, экземпляры, рабочие потоки или удерживаемые исполняемые артефакты.
 
-Официальное имя пакета и префикс архива выпуска — `vs-asmjit` (например, `vs-asmjit-0.7.1-win-x64.zip`). Идентификатор сервисного бэкенда для выбора по имени остаётся `asmjit`.
+Официальное имя пакета и префикс архива выпуска — `vs-asmjit` (например, `vs-asmjit-0.8.1-win-x64.zip`). Идентификатор сервисного бэкенда для выбора по имени остаётся `asmjit`.
 
 <a id="jit-execution-diagnostics"></a>
 

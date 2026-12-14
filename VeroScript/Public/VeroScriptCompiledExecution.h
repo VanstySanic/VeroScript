@@ -49,6 +49,49 @@ namespace VeroScript
 		}
 		virtual bool Finish(FJitCallContext& Context) noexcept = 0;
 	};
+
+#if defined(__GNUC__) || defined(__clang__)
+#define VEROSCRIPT_CONTROLLED_SCALAR_RTTI_VISIBILITY __attribute__((visibility("default")))
+#else
+#define VEROSCRIPT_CONTROLLED_SCALAR_RTTI_VISIBILITY
+#endif
+
+	inline constexpr std::uint32_t ControlledScalarBudgetInterfaceVersion = 1u;
+
+	struct FControlledScalarBudget
+	{
+		// Exact remaining instruction budget when bHasInstructionLimit is true;
+		// std::numeric_limits<std::uint64_t>::max() when unlimited.
+		std::uint64_t RemainingInstructions = 0;
+		bool bHasInstructionLimit = false;
+		bool bHasPolling = false;
+		bool bCanEnter = false;
+	};
+
+	// Independent versioned optional interface for exact controlled scalar execution.
+	// Never alters ICompiledFunctionServices's vtable; third-party implementations
+	// without this interface retain ordinary controlled execution unchanged.
+	class VEROSCRIPT_CONTROLLED_SCALAR_RTTI_VISIBILITY IControlledScalarBudgetServices
+	{
+	public:
+		virtual ~IControlledScalarBudgetServices() = default;
+		virtual std::uint32_t GetControlledScalarBudgetVersion() const noexcept
+		{
+			return ControlledScalarBudgetInterfaceVersion;
+		}
+		// Side-effect-free pre-entry query: never polls, charges, or mutates VM state.
+		virtual bool QueryControlledScalarBudget(FControlledScalarBudget& OutBudget) const noexcept = 0;
+		// Commits exact executed instruction units once without re-polling.
+		virtual void CommitControlledScalarWork(std::uint64_t Units) noexcept = 0;
+		// Pins the active instruction offset for precise error/interruption reporting.
+		virtual void SetControlledScalarActiveOffset(std::size_t InstructionOffset) noexcept = 0;
+		// Reports a canonical runtime error ID at an exact bytecode offset.
+		virtual void ReportControlledScalarErrorAt(std::size_t InstructionOffset,
+		    std::string_view ErrorId, bool bBeginCleanup) noexcept = 0;
+		// Publishes a verified int32/void return and marks the compiled frame returned.
+		virtual bool CompleteControlledScalarReturn(FJitCallContext& Context,
+		    bool bReturnsVoid, std::int32_t Value) noexcept = 0;
+	};
 	using FCompiledFunctionEntry = int (*)(void*);
 
 	// Header-only decoding is shared by host generators and independent backends.

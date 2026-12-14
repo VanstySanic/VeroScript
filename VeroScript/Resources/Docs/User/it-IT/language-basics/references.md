@@ -25,8 +25,8 @@ int main()
 
 Puoi scrivere `&expression` nel punto di chiamata per dichiarare esplicitamente che l'argomento deve legarsi a un parametro per riferimento:
 
-- `&x` rifiuta parametri per valore e temporanei privi di archiviazione sottostante.
-- Quando esistono sia un overload per valore `f(T)` sia un overload per riferimento `f(T&)`, `f(&x)` seleziona in modo non ambiguo l'overload per riferimento.
+- `&x` rifiuta parametri per valore e temporanei privi di archiviazione sottostante (e si applica solo agli argomenti di chiamata, non alle espressioni di operatori).
+- Quando esistono sia un overload per valore `f(T)` sia un overload per riferimento `f(T&)` per lo stesso tipo esatto, `f(x)` preferisce `f(T)` per valore (senza modificare `x`), mentre `f(&x)` seleziona in modo non ambiguo l'overload per riferimento `f(T&)`.
 - `f(x)` e `f(&x)` si legano allo stesso slot sottostante e selezionano la stessa istanziazione di template quando risolvono la stessa dichiarazione.
 
 Poiché chiamate ordinarie come `increment(value)` legano `int&` automaticamente, i chiamanti devono tenere presente che una funzione che accetta `T&` può scrivere nella variabile del chiamante. Quando un insieme di overload contiene sia `f(int&)` sia `f(double)`, passare una variabile `int` tramite `f(a)` preferisce la corrispondenza esatta `int&` rispetto a una conversione numerica a `double`; scrivi `f(cast<double>(a))` per forzare l'overload per valore senza modificare `a`.
@@ -200,7 +200,24 @@ int main()
 
 ## Classificazione degli overload con riferimenti
 
-Quando più overload sono utilizzabili, il compilatore confronta gli argomenti a coppie mediante dominanza di Pareto: un candidato vince se non è peggiore su alcun parametro ed è strettamente migliore su almeno un parametro. Per una corrispondenza esatta di tipo su un lvalue mutabile, `T&` prevale su `const T&`, ed entrambi prevalgono sulle conversioni numeriche implicite. Un overload per valore `f(T)` e un overload per riferimento `f(T&)` con lo stesso tipo esatto sono ambigui su `f(x)` e possono essere disambiguati con `f(&x)` (seleziona `T&`) o con una conversione/temporaneo esplicito per valore.
+Quando più overload sono utilizzabili, il compilatore confronta gli argomenti a coppie mediante dominanza di Pareto: un candidato vince se non è peggiore su alcun parametro ed è strettamente migliore su almeno un parametro.
+
+- **Singolo parametro dello stesso tipo**: quando `f(T)` e `f(T&)` (o `f(const T&)`) hanno corrispondenze di tipo altrettanto esatte su un singolo argomento `x`, `f(x)` preferisce `f(T)` per valore (e anche un temporaneo preferisce `f(T)` rispetto a `f(const T&)`); passa `f(&x)` per selezionare `f(T&)` e scrivere su `x`. Quando esistono solo `f(T&)` e `f(const T&)`, un lvalue mutabile preferisce `f(T&)` e un lvalue di sola lettura preferisce `f(const T&)`. Una corrispondenza esatta `T&` prevale comunque su una conversione numerica implicita (ad esempio `f(int&)` prevale su `f(double)` per una variabile `int`).
+- **Vera ambiguità multiparametro**: quando parametri diversi favoriscono candidati diversi (ad esempio `f(int, int&)` rispetto a `f(int&, int)` chiamati come `f(a, b)`), nessun candidato domina e la chiamata è genuinamente ambigua. Usa `f(a, &b)` o `f(&a, b)` per selezionare l'overload desiderato.
+- **Espressioni di operatori**: `&x` esplicito è un marcatore valido solo per gli argomenti di chiamata e non viene mai usato nelle espressioni di operatori (`a + b`, `a[i]`).
+
+```VeroScript
+int pick(int value) { return 1; }
+int pick(int& value) { value = 8; return 2; }
+
+int main()
+{
+	int x = 3;
+	assert(pick(x) == 1 && x == 3);
+	assert(pick(&x) == 2 && x == 8);
+	return 0;
+}
+```
 
 ## Restrizioni e ciclo di vita
 

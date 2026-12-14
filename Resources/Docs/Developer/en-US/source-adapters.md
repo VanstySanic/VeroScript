@@ -14,7 +14,7 @@ For React Native 0.76+ mobile builds (`veroscript-react-native`, shared by JavaS
 
 ## TypeScript
 
-The [package manifest](../../../../Extensions/Language/TypeScript/package.json) owns the separate host, frontend, transpilation, binding-generation and AOT exports. Its declared TypeScript dependency handles source tooling. The native host import checks both JavaScript SDK version and capabilities. Build the [AOT generator](../../../../Extensions/Language/TypeScript/VeroScriptTypeScriptAot/CMakeLists.txt) on the host with CMake 3.25 or later, C++17 and Core SDK 0.7.1 or later. The AOT sources are in the generator's `Private` directory.
+The [package manifest](../../../../Extensions/Language/TypeScript/package.json) owns the separate host, frontend, transpilation, binding-generation and AOT exports. Its declared TypeScript dependency handles source tooling. The native host import checks both JavaScript SDK version and capabilities. Build the [AOT generator](../../../../Extensions/Language/TypeScript/VeroScriptTypeScriptAot/CMakeLists.txt) on the host with CMake 3.25 or later, C++17 and Core SDK 0.8.1 or later. The AOT sources are in the generator's `Private` directory.
 
 <a id="lua"></a>
 

@@ -1275,7 +1275,7 @@ namespace VeroScript
 			std::unordered_set<std::string> VisitedInterfaces;
 			if (!CollectFlattenedInterfaceMethods(MangledName, Flattened, VisitedInterfaces))
 			{
-				Module->Interfaces.pop_back();
+				Module->Interfaces.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
@@ -1284,7 +1284,7 @@ namespace VeroScript
 		}
 		if (!CheckInterfaceInheritanceCycles())
 		{
-			Module->Interfaces.pop_back();
+			Module->Interfaces.pop_back(); InvalidateLayoutIndex();
 			CurrentModulePath = PreviousModulePath;
 			ActiveTypeSubst = PreviousSubst;
 			InstantiatingGenerics.erase(MangledName);
@@ -1311,7 +1311,7 @@ namespace VeroScript
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Interfaces.pop_back();
+				Module->Interfaces.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
@@ -1360,7 +1360,7 @@ namespace VeroScript
 						Module->FunctionIndices.erase(Module->Functions.back().Name);
 						Module->Functions.pop_back();
 					}
-					Module->Interfaces.pop_back();
+					Module->Interfaces.pop_back(); InvalidateLayoutIndex();
 					CurrentModulePath = PreviousModulePath;
 					ActiveTypeSubst = PreviousSubst;
 					InstantiatingGenerics.erase(MangledName);
@@ -1377,7 +1377,7 @@ namespace VeroScript
 						Module->FunctionIndices.erase(Module->Functions.back().Name);
 						Module->Functions.pop_back();
 					}
-					Module->Interfaces.pop_back();
+					Module->Interfaces.pop_back(); InvalidateLayoutIndex();
 					CurrentModulePath = PreviousModulePath;
 					ActiveTypeSubst = PreviousSubst;
 					InstantiatingGenerics.erase(MangledName);
@@ -1406,7 +1406,7 @@ namespace VeroScript
 						Module->FunctionIndices.erase(Module->Functions.back().Name);
 						Module->Functions.pop_back();
 					}
-					Module->Interfaces.pop_back();
+					Module->Interfaces.pop_back(); InvalidateLayoutIndex();
 					CurrentModulePath = PreviousModulePath;
 					ActiveTypeSubst = PreviousSubst;
 					InstantiatingGenerics.erase(MangledName);
@@ -1469,7 +1469,7 @@ namespace VeroScript
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Interfaces.pop_back();
+				Module->Interfaces.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);

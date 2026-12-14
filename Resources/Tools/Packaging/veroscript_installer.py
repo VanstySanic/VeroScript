@@ -15,6 +15,7 @@ import stat
 import struct
 import tarfile
 import tempfile
+import threading
 import zipfile
 import zlib
 
@@ -34,6 +35,7 @@ MAX_PAYLOAD_FILES = 200_000
 MAX_PAYLOAD_FILE_SIZE = 8 * 1024**3
 MAX_PAYLOAD_SIZE = 32 * 1024**3
 _VERIFIED_DOWNLOADS = set()
+_VERIFIED_DOWNLOADS_LOCK = threading.Lock()
 
 
 def linux_uses_external_installer_payload(archive, target):
@@ -455,7 +457,7 @@ def verify_installer_download(path, business, version, target, checksum, repo=No
 		raise ValueError('Installer download filename differs from the target contract')
 	if target.startswith('macos-'):
 		from veroscript_macos_installer import verify_disk_image
-		verify_disk_image(path, business, version, target, repo, native_version=native_version)
+		verify_disk_image(path, business, version, target, repo, native_version=native_version, file_digest=checksum)
 		return
 	if repo is not None and target.startswith('win-'):
 		from veroscript_icons import verify_windows_executable_icon
@@ -464,7 +466,9 @@ def verify_installer_download(path, business, version, target, checksum, repo=No
 	# The candidate verifier has already hashed the outer artifact. Reuse the
 	# payload audit when publication materializes the exact same artifact again.
 	key = (checksum.lower(), target, path.name, native_version)
-	if key not in _VERIFIED_DOWNLOADS:
+	with _VERIFIED_DOWNLOADS_LOCK:
+		already_verified = key in _VERIFIED_DOWNLOADS
+	if not already_verified:
 		from veroscript_release import scratch_directory
 		scratch = scratch_directory(repo) if repo is not None else None
 		product = (business, version, native_version)
@@ -472,7 +476,8 @@ def verify_installer_download(path, business, version, target, checksum, repo=No
 			verify_linux_download(path, target, product=product, scratch=scratch)
 		else:
 			verify_apphost(path, target, product=product, scratch=scratch)
-		_VERIFIED_DOWNLOADS.add(key)
+		with _VERIFIED_DOWNLOADS_LOCK:
+			_VERIFIED_DOWNLOADS.add(key)
 
 
 def package_unix_installer(repo, program, output, business, version, target, expected_payload, *, external_payload=None):

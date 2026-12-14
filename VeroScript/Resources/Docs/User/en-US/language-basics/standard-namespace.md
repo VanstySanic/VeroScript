@@ -100,6 +100,7 @@ The following names are standard-namespace spellings of exported standard-librar
 | `algorithm.vs` | `std::algorithm::{sort, reverse, find_index, count, lower_bound, binary_search, fill, copy, contains, equal, is_sorted, min_index, max_index, rotate, shuffle}` |
 | `numeric.vs` | `std::numeric::{accumulate, sum, average}` |
 | `random.vs` | `std::random::{make_engine, seed, next_uint, next_bounded_uint, next_int, next_double, next_double_range, next_bool}` |
+| `traits.vs` | Compile-time type queries and transformations under `std::traits::*` (see [Compile-time type traits](../standard-library/traits.md)); independent of `std::i18n` |
 
 For example, `std::sqrt` is available in the preceding sample because it imports `math.vs`. Writing `std::sqrt` alone does not load a standard-library module; `std::format` and `std::formatf` are compiler-provided formatting entry points and do not require `string.vs` just to resolve.
 

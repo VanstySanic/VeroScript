@@ -60,6 +60,9 @@ namespace VeroScript
 			case EExprKind::Binary:
 			case EExprKind::Conditional:
 			case EExprKind::MethodCall:
+			case EExprKind::Fold:
+			case EExprKind::SizeofPack:
+			case EExprKind::PackExpansion:
 				{
 					break;
 				}

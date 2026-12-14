@@ -60,7 +60,7 @@ python Resources/Tools/Packaging/veroscript_docs.py verify-publication --audienc
 
 [本プロジェクトの開発・貢献規約](../../Standards/ja-JP/README.md)は VeroScript リポジトリの開発と貢献にのみ適用し、SDK の利用要件や MIT ライセンスの追加条件ではありません。`documentation.json` の `standardsAudience` は `Developer` に固定します。Standards は開発者向け資料として `All` にのみ含め、`User`、Resources 内の利用者向け文書、Runtime/SDK/拡張の配布物、インストーラーには含めません。ソースの著作権表示とライセンス表示は保持します。
 
-本プロジェクトの開発・貢献規約は `Resources/Docs/Standards/<locale>` で保守します。`zh-CN` が規則を定義し、他の五言語は同等に保ちます。出版は正本を直接読みます。この独立リポジトリには IDE の複製はありません。`sync-standards` は文書カタログから ValenceStudio の利用先が見つかった場合だけ管理対象の参照を更新し、それ以外では複製を作成しません。
+本プロジェクトの開発・貢献規約は `Resources/Docs/Standards/<locale>` で保守します。`zh-CN` が規則を定義し、他の登録言語は同等に保ちます。出版は正本を直接読みます。この独立リポジトリには IDE の複製はありません。`sync-standards` は文書カタログから ValenceStudio の利用先が見つかった場合だけ管理対象の参照を更新し、それ以外では複製を作成しません。
 
 Python 3.11+ が必要です。`check` はソースと検出された規約の利用先、`check-collection` は一時的な全体集合を検証します。`build/verify` は User 抽出のプレビュー、`publish/verify-publication` は現在の原本から All または User を公開して検証します。`-SourceRoot` は明示したツリーを出力し、`-Audience` と併用できません。欠落・範囲外リンク、欠落アンカー、空のツリー、ファイルシステムリンク、特殊項目を拒否し、ソースと出力は重複できません。ZIP は隠しリソースと空ディレクトリを含み、置換失敗時は旧成果物を復元します。復元も失敗した場合は復旧用バックアップを保持します。オンラインソース参照には接続が必要で、HTML レンダラーは `.md` リンクを変換して見出し ID を維持する必要があります。製品のビルド、配布内容の検査、実行時の受入結果の記録は[公開の検証手順](../../../../VeroScriptInstaller/Resources/Docs/Developer/ja-JP/release-validation.md)に従ってください。
 

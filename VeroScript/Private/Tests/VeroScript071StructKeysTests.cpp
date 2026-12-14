@@ -866,7 +866,7 @@ void main() { map<Key, int> m = map<Key, int>(); m[Key(3)] = 10; print(std::hash
 	// =========================================================================
 	void TestGolden061ArtifactRejection()
 	{
-		Expect(VEROSCRIPT_VERSION == FSemanticVersion{0, 7, 1}, "product_version_is_071");
+		Expect(VEROSCRIPT_VERSION == FSemanticVersion{0, 8, 1}, "product_version_is_081");
 		Expect(VEROSCRIPT_BC_VERSION == FSemanticVersion{0, 7, 1}, "bc_version_is_071");
 
 		const std::filesystem::path BaselineRoot = "G:/Cache/Vibe/work-071/baseline-061";

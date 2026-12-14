@@ -162,9 +162,34 @@ int current = get();
 
 完全な例については、[サンプルインデックス](../examples.md) の Lambda エントリを参照してください。
 
+## 戻り値推論、ジェネリックラムダ、および明示的テンプレートラムダ
+
+ラムダは、期待される `function` ターゲット型がない場合でも、式本体・ブロック本体の両方で明示的な `-> ReturnType` を省略できます。
+
+- **戻り値推論**: ターゲット関数型がない場合、戻り値型は本体から値として推論されます（例: `auto inc = [](int x) { return x + 1; };`、値を返さない場合は `void`）。参照返却が必要な場合は明示的な `-> T&` または `-> decltype(auto)` を使用してください。`-> auto` は拒否されます。
+- **型付き可変長ラムダ**: ラムダは末尾に同種の可変長パラメーターを受け入れ（例: `auto count = [](int... xs) { return len(xs); };`）、`fn(array<int>) -> int` へ変換することもできます。
+- **ジェネリックラムダ**: `auto` パラメーター（`[](auto x, auto y) { return x + y; }`）を使用すると、呼び出しごとに異なる引数型を受け入れられます。
+- **明示的テンプレートラムダ**: 角括弧ラムダは明示的なテンプレートヘッダー `[]<typename T>(T a, T b) { return a + b; }`（および `[]<class T>`、`[]<T>`、値パラメーター、`requires`、畳み込み式を伴うパラメーターパック）をサポートします。`fn(...)` および `function(...)` ラムダは `<...>` テンプレートヘッダーを取れません。
+
+```VeroScript
+int main()
+{
+	auto inc = [](int x) { return x + 1; };
+	auto same_add = []<typename T>(T a, T b) { return a + b; };
+	auto sum_all = []<typename... Ts>(Ts... xs) { return (0 + ... + xs); };
+	auto count_ints = [](int... xs) { return len(xs); };
+
+	assert(inc(2) == 3);
+	assert(same_add(1, 2) == 3);
+	assert(sum_all(1, 2, 3) == 6);
+	assert(count_ints(4, 5) == 2);
+	return 0;
+}
+```
+
 ## 初期化キャプチャ、mutable、ローカル static
 
-`auto` を使う場合は、`() mutable -> void { ... }` のように Lambda の戻り値型を明示してください。代入先などに `function() -> void` のような関数型の文脈があれば、Lambda の戻り値の矢印を省略できます。既存の文脈による型推論の規則が適用され、`mutable` 自体が本体から戻り値型を推論することはありません。
+`mutable` を使うと、値キャプチャした状態を呼び出し間で変更でき、推論戻り値型と明示的戻り値型の両方で使用できます（例: `[count = 0]() mutable { return ++count; }` または `[count = 0]() mutable -> int { return ++count; }`）。
 
 ローカル静的定数では、`static const int value = 42;` と `const static int value = 42;` は同じ意味です。表記を統一するため `static const` を推奨します。
 

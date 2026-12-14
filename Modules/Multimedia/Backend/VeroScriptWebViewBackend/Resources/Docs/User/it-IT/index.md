@@ -9,7 +9,7 @@ Chiamare `ProbeNativeRuntime(BrowserExecutableFolder)` per ispezionare `FNativeR
 ## SDK e integrazione
 
 ```cmake
-find_package(VeroScriptWebViewBackend 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptWebViewBackend 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::WebViewBackend)
 ```
 

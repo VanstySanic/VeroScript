@@ -605,7 +605,7 @@ namespace
 		const auto WriteValue = [](const std::filesystem::path& Path, int Value)
 		{
 			std::ofstream File(Path, std::ios::binary);
-			File << "#define_export VALUE " << Value <<
+			File << "#export define VALUE " << Value <<
 			    "\nexport int macroValue(){return VALUE;}";
 			File.close();
 			return File.good();
@@ -683,7 +683,7 @@ namespace
 			return false;
 		}
 		Loader.SetSourceOverlay(PathUtil::ToUtf8(ShadowValue),
-		    "#define_export VALUE 43\nexport int macroValue(){return VALUE;}");
+		    "#export define VALUE 43\nexport int macroValue(){return VALUE;}");
 		if (!Check("44\n", "open dependency overlay replaces disk content"))
 		{
 			return false;

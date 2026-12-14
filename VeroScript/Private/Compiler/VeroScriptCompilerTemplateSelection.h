@@ -19,6 +19,7 @@ namespace VeroScript::CompilerDetail
 		const FEnumDecl *Enum = nullptr;
 		bool Local = false;
 		bool Exact = false;
+		bool HasPack = false;
 		bool Ambiguous = false;
 		bool Found = false;
 	};
@@ -47,6 +48,7 @@ namespace VeroScript::CompilerDetail
 				}
 				using TDeclaration = std::decay_t<decltype(Declaration)>;
 				std::size_t Count = 0, Required = 0;
+				bool bHasPack = false;
 				FTemplateTypeSelection Candidate;
 				if constexpr (std::is_same_v<TDeclaration, FEnumDecl>)
 				{
@@ -56,12 +58,21 @@ namespace VeroScript::CompilerDetail
 				else
 				{
 					Count = Required = TemplateParameterNames(Declaration).size();
-					const auto &Defaults = TemplateParameterDefaults(Declaration);
-					if (Defaults.size() == Count)
+					bHasPack = !Declaration.TemplateParameters.IsEmpty() &&
+					           Declaration.TemplateParameters.HasOwnParameterPack();
+					if (bHasPack && Count > 0)
 					{
-						while (Required != 0 && !Defaults[Required - 1].empty())
+						Required = Count - 1;
+					}
+					else
+					{
+						const auto &Defaults = TemplateParameterDefaults(Declaration);
+						if (Defaults.size() == Count)
 						{
-							--Required;
+							while (Required != 0 && !Defaults[Required - 1].empty())
+							{
+								--Required;
+							}
 						}
 					}
 					if constexpr (std::is_same_v<TDeclaration, FStructDecl>)
@@ -77,16 +88,18 @@ namespace VeroScript::CompilerDetail
 						Candidate.Interface = &Declaration;
 					}
 				}
-				if (Arity < Required || Arity > Count)
+				if (Arity < Required || (!bHasPack && Arity > Count))
 				{
 					continue;
 				}
 				Candidate.Found = true;
 				Candidate.Local = Declaration.ModulePath == Module;
-				Candidate.Exact = Count == Arity;
+				Candidate.HasPack = bHasPack;
+				Candidate.Exact = !bHasPack && Count == Arity;
 				const auto Rank = [](const FTemplateTypeSelection &Value)
 				{
-					return (Value.Local ? 2 : 0) + (Value.Exact ? 1 : 0);
+					// Section 4.2: fixed-arity (exact or default-completed) always beats a trailing pack.
+					return (Value.HasPack ? 0 : 4) + (Value.Local ? 2 : 0) + (Value.Exact ? 1 : 0);
 				};
 				if (!Selected.Found || Rank(Candidate) > Rank(Selected))
 				{

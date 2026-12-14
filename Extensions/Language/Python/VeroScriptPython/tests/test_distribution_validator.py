@@ -206,6 +206,8 @@ class DistributionValidatorTests(unittest.TestCase):
 				'VeroScript/Resources/Scripts/stdlib/memory.vs',
 				'VeroScript/Resources/Scripts/stdlib/bigint.vs',
 				'VeroScript/Resources/Scripts/stdlib/rational.vs',
+				'VeroScript/Resources/Scripts/stdlib/compiler.vs',
+				'VeroScript/Resources/Scripts/stdlib/traits.vs',
 				'Modules/Execution/VeroScriptAsmJit/Resources/Licenses/NOTICES.md',
 				'Modules/Execution/VeroScriptAsmJit/ThirdParty/asmjit/LICENSE.md',
 				'Modules/Execution/VeroScriptAsmJit/ThirdParty/asmjit/VERSION.txt',

@@ -16,7 +16,7 @@ import time
 def run(executable, evidence_path=None):
 	requests, messages, events, responses = [], [], [], {}
 	incoming = queue.Queue()
-	library_source = "#define_export SAY(x) \\\nprint(x)\n"
+	library_source = "#export define SAY(x) \\\nprint(x)\n"
 	source = ('import "macro_library.vs";void main(){\n array<int> values={1,2};\n'
 			  " auto bytes=new std::memory::buffer(8);\n"
 			  " auto view=bytes.readonly_slice(0,4);\n"

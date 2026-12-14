@@ -24,7 +24,7 @@ Duo<string> text_pair = Duo<string>("score", 10);
 Duo<int, string> number_pair = Duo<int, string>(10, "points");
 ```
 
-Trailing type parameters can have default types, and a default can refer to an earlier type parameter. Explicit type arguments form a prefix; later arguments can be deduced from context or call arguments.
+Trailing type parameters can have default types, and a default can refer to an earlier type parameter. Explicit type arguments form a prefix; later arguments can be deduced from context or call arguments. Generic classes, structs, and built-in `pair` also support **class template argument deduction (CTAD)** from constructor or aggregate arguments (for example `Duo("score", 10)` deduces `Duo<string, int>`, and `pair(1, "x")` / `pair{1, "x"}` deduces `pair<int, string>`).
 
 ## Generic functions
 
@@ -131,7 +131,7 @@ int main()
 - The condition must evaluate to a compile-time `bool` (integers are not implicitly converted). Standard short-circuiting (`&&`, `||`, `!`) applies, so `requires (N != 0 && 64 / N > 0)` evaluates safely to `false` when `N == 0`.
 - When the entire condition is a single concept reference, outer parentheses may be omitted (`requires Readable<T>`).
 - Constraints are checked in order: `where` first, then parameter-list concept shorthands left to right, then trailing `requires`. A `false` constraint eliminates the candidate without instantiating its body, allowing other viable overloads to be selected.
-- **v1 scope boundaries**: standalone prefix `requires` clauses, alias-template constraints, constraints on non-template declarations, and declaring two otherwise identical-signature overloads distinguished solely by different `requires` clauses are not supported in 0.7.1.
+- **v1 scope boundaries**: standalone prefix `requires` clauses, alias-template constraints, constraints on non-template declarations, and declaring two otherwise identical-signature overloads distinguished solely by different `requires` clauses are not currently supported.
 
 ### `concept` declarations and `requires(T x) { ... }` checks
 
@@ -170,7 +170,49 @@ int main()
 - Both `template<T> concept Name = ...;` and `concept Name<T> = ...;` are supported.
 - `concept` and `requires` are contextual keywords: ordinary functions, variables, or types named `concept` or `requires` remain valid outside constraint positions.
 - Concept probes check expression validity and access without executing constructors, methods, or host callbacks.
-- For built-in container key concepts (`std::Equatable<T>` and `std::Hashable<K>`), see [Containers](containers.md).
+- For built-in container key concepts (`std::Equatable<T>` and `std::Hashable<K>`), see [Containers](containers.md). For compile-time type queries and transformations (`std::traits`), see [Compile-time type traits](../standard-library/traits.md).
+
+## Variadic parameter packs and fold expressions
+
+Template declarations support trailing **parameter packs** for types (`typename... Ts`, `class... Ts`, `Concept... Ts`, or post-name `<Ts...>`), compile-time values (`int... Ns`), and function parameters (`Ts... args`, `Ts&... refs`):
+
+- **Pack size and expansion**: `sizeof...(Ts)` and `sizeof...(args)` evaluate to the compile-time element count. Patterns followed by `...` expand element by element (for example `forward(args...)`, `array<int>{args...}`, or `Point{xs, ys}...`).
+- **Four fold expression forms** (always parenthesized):
+  - Unary left fold: `(... op pack)` — e.g. `(... - xs)` for `10, 3, 2` gives `((10 - 3) - 2) == 5`.
+  - Unary right fold: `(pack op ...)` — e.g. `(xs - ...)` for `10, 3, 2` gives `(10 - (3 - 2)) == 9`.
+  - Binary left fold: `(init op ... op pack)` — e.g. `(20 - ... - xs)` gives `(((20 - 10) - 3) - 2) == 5`.
+  - Binary right fold: `(pack op ... op init)` — e.g. `(xs - ... - 20)` gives `(10 - (3 - (2 - 20))) == -11`.
+- **Empty packs**: Unary `&&` folds to `true`, unary `||` folds to `false`, binary folds evaluate `init` once, and empty unary arithmetic folds are rejected.
+- **Distinction from typed variadics**: A homogeneous typed variadic `int... xs` collects arguments into an `array<int>` (and does not support `xs...` or `sizeof...(xs)`), whereas a template parameter pack `Ts... xs` expands each heterogeneous argument independently.
+
+```VeroScript
+template<typename... Ts>
+auto left_sub(Ts... xs)
+{
+	return (... - xs);
+}
+
+template<typename... Ts>
+auto right_sub(Ts... xs)
+{
+	return (xs - ...);
+}
+
+template<typename... Ts>
+int count_args(Ts... xs)
+{
+	return sizeof...(xs);
+}
+
+int main()
+{
+	assert(left_sub(10, 3, 2) == 5);
+	assert(right_sub(10, 3, 2) == 9);
+	assert(count_args(1, "a", true) == 3);
+	assert(count_args() == 0);
+	return 0;
+}
+```
 
 ## Generic members and interfaces
 

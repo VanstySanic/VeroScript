@@ -121,7 +121,69 @@ int main()
 
 VeroScript 沒有通用的腳本指標類型，引用不支援指標運算。關於兩層 `const`、明確 `&x` 消歧與重載排序，請參閱[引用](references.md)。
 
-## 可變參數
+## 傳回型別推導與明確尾置傳回型別
+
+自由函式、靜態方法、非虛擬執行個體方法與泛型函式可使用 `auto`、`auto&`、`const auto&` 或 `decltype(auto)` 推導傳回型別，亦可使用 `auto name(...) -> ReturnType` 指定明確尾置傳回型別：
+
+```VeroScript
+auto scale(int x) -> double
+{
+	return x * 1.5;
+}
+
+auto double_it(int x)
+{
+	return x * 2;
+}
+
+int GlobalCounter = 1;
+decltype(auto) counter_ref()
+{
+	return (GlobalCounter);
+}
+
+int main()
+{
+	assert(double_it(3) == 6);
+	assert(scale(2) == 3.0);
+	counter_ref() = 9;
+	assert(GlobalCounter == 9);
+	return 0;
+}
+```
+
+- 一般 `auto` 會剝離參考與頂層 `const`；`decltype(auto)` 會精確保留傳回運算式的型別與參考屬性，同時繼續執行參考傳回生命週期檢查。
+- 所有可達的 `return` 陳述式必須推導為完全一致的型別；空函式本體或僅含裸 `return` 的函式本體推導為 `void`。
+- 裸列表（`return {3, 4};`）、裸 `null`/`nullptr`、`-> auto`、`auto main(...)`、虛擬方法／介面方法及原生宣告不支援傳回型別推導。
+
+## 簡寫泛型形參
+
+一般自由函式與非虛擬方法可將形參寫作 `auto`、`auto&` 或 `const auto&`，作為範本形參的簡寫：
+
+```VeroScript
+auto add_any(auto a, auto b)
+{
+	return a + b;
+}
+
+void bump_any(auto& value)
+{
+	value += 1;
+}
+
+int main()
+{
+	int n = 2;
+	bump_any(n);
+	assert(add_any(n, 4) == 7);
+	assert(add_any(1, 2.5) == 3.5);
+	return 0;
+}
+```
+
+每個 `auto` 形參引入一個獨立的範本型別參數。`auto...`、巢狀佔位（如 `array<auto>`）以及虛擬方法、`main` 進入點與建構函式上的 `auto` 簡寫形參仍不受支援。
+
+## 同型可變參數與參數包的區別
 
 函式可以使用 `T... name` 宣告一組同類型的可變參數：
 
@@ -135,7 +197,7 @@ void print_all(string... values)
 }
 ```
 
-可變參數在函式體內表現為對應元素類型的陣列。可變參數必須位於參數清單末端。
+在函式體內，同型可變參數（`T... name`）表現為 `array<T>`（因此不能對其使用 `values...` 或 `sizeof...(values)`）。它必須位於參數清單末端，不能有預設值，也不能直接寫成參考變參（`Ts&...` 僅屬於範本參數包）。需要逐項展開的異型範本參數包（`template<typename... Ts> void f(Ts... args)`）與折疊運算式見[泛型](generics.md)。
 
 ## 函式值和 Lambda
 

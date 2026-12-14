@@ -7,8 +7,8 @@ VeroScript は C++ ホストに埋め込むことができます。ホストは�
 Core は暗黙のインタープリタを提供しません。以下の例では別途配布される静的バイトコード VM を使用します。両方の SDK パッケージを検索して両方のターゲットにリンクし、エンジン設定または Session ごとに明示的に設定してください。リンクだけではバックエンドは選択されません。
 
 ```cmake
-find_package(VeroScriptCpp 0.7.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.8.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -336,7 +336,7 @@ SDK の `CppMinimal/memory.cpp` と Core の
 
 ## モジュールの公開マクロ
 
-`Defines` と `PredefinedMacros` は各モジュールを個別に初期化します。Engine と Session はコアのモジュールローダーを使用します。明示的な import は `#define_export` マクロを取り込み、`export import` はそれらを再エクスポートします。通常の `#define` は非公開です。`ImplicitImportPaths` は宣言のみを取り込み、`SourceOverlays` も同じ規則に従います。[プリプロセッサーのリファレンス](../../../../../../../VeroScript/Resources/Docs/User/ja-JP/language-basics/preprocessor.md)を参照してください。
+`Defines` と `PredefinedMacros` は各モジュールを個別に初期化します。Engine と Session はコアのモジュールローダーを使用します。明示的な import は `#export define` マクロを取り込み、`export import` はそれらを再エクスポートします（従来の `#define_export` 表記は 0.8.1 でコンパイル時に拒否されます）。通常の `#define` は非公開です。`ImplicitImportPaths` は宣言のみを取り込み、`SourceOverlays` も同じ規則に従います。[プリプロセッサーのリファレンス](../../../../../../../VeroScript/Resources/Docs/User/ja-JP/language-basics/preprocessor.md)を参照してください。
 
 マクロの依存モジュールを変更したら、ファイル Session で `Reload()` を呼び、再実行して初期化を完了するか、`LoadSource()` で更新したソースを読み込みます。ホットリロードが有効な場合、`Reload()` は互換性のあるグローバル状態を移行します。`LoadSource()` はモジュールを置き換え、その状態をリセットします。公開マクロのインターフェイスによってバイトコードの構造が変わるため、配布する `.vslib`／`.vsapp` を現在のコアで再ビルドし、ネイティブ側も対応する Core と C++ SDK で再コンパイルしてください。
 
@@ -499,8 +499,8 @@ Core、C++ 埋め込み、Application は `PathUtil::FromUtf8` / `ToUtf8` によ
 
 ## バイトコードキャッシュキー（`CPP-01`）とインクリメンタルコンパイル設定
 
-- **ファイルバイトコードキャッシュ（`vs-env-vsbc-v2`）**: C++ SDK のキャッシュキー（`vs-env-vsbc-v2`）は有効なコンパイルポリシー全体（定義、事前定義マクロ、インポート／stdlib ルート、循環インポート・プロジェクトアクセス設定、有効な拡張）をすべて含みます。警告が発生したコンパイルではキャッシュヒットを使わずソースから再コンパイルして警告を保持します（`CPP-01`）。
-- **インクリメンタル再利用と並列コンパイル（`FCompileReuseSession` / `FCompileOptions`）**: `FCompileOptions` は既定値付きの `MaxParallelCompileThreads`、`IncrementalCacheDirectory`、`IncrementalCacheMaxBytes`（既定 64 MiB）を末尾にのみ追加し、集約初期化と C Interop ABI `0x102` を維持します。`VSIC v1` 不一致・破損・`Cacheable = false` プロセッサ・警告・書き込み不可時は無音でメモリ内コンパイルへフォールバックします。
+- **ファイルバイトコードキャッシュ（`vs-env-vsbc-v2`）**: C++ SDK のキャッシュキー（`vs-env-vsbc-v2`）は有効なコンパイルポリシー全体（定義、事前定義マクロ、インポート／stdlib ルート、循環インポート・プロジェクトアクセス設定、有効な拡張）をすべて含み、その `vs-env-proof-v1` サイドカーは `ver=3`（`CompileInputProofVersion = 3`；従来の `ver=2` エントリは自動的に無効化されて再コンパイルされます）を記録します。警告が発生したコンパイルではキャッシュヒットを使わずソースから再コンパイルして警告を保持します（`CPP-01`）。
+- **インクリメンタル再利用と並列コンパイル（`FCompileReuseSession` / `FCompileOptions`）**: `FCompileOptions` は既定値付きの `MaxParallelCompileThreads`、`IncrementalCacheDirectory`、`IncrementalCacheMaxBytes`（既定 64 MiB）を末尾にのみ追加し、集約初期化と C Interop ABI `0x102` を維持します。`VSIC v3` 不一致・従来の `VSIC v1`/`v2` シャード・破損・`Cacheable = false` プロセッサ・警告・書き込み不可時は無音でメモリ内コンパイルへフォールバックします。
 
 <!-- docs-navigation -->
 

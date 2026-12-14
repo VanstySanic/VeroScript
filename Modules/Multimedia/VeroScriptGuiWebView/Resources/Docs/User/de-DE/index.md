@@ -9,7 +9,7 @@ Erstellen Sie Instanzen mit `FWebViewWidget::Create(Host, Options, Error)`, halt
 ## SDK und Integration
 
 ```cmake
-find_package(VeroScriptGuiWebView 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptGuiWebView 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::GuiWebView)
 ```
 

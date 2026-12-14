@@ -340,13 +340,14 @@ namespace VeroScript::Packages::Detail
 		{
 			W.Check();
 			F.read(B.data(), B.size());
-			auto N = static_cast<std::uint64_t>(F.gcount());
+			const std::size_t Chunk = static_cast<std::size_t>(F.gcount());
+			const auto N = static_cast<std::uint64_t>(Chunk);
 			if (N > Limit - Total)
 			{
 				Fail("file-limit", "file grew beyond hash budget");
 			}
 			Total += N;
-			H.process(B.begin(), B.begin() + N);
+			H.process(B.begin(), B.begin() + static_cast<std::ptrdiff_t>(Chunk));
 		}
 		if (!F.eof())
 		{

@@ -160,9 +160,34 @@ int current = get();
 
 完整示例见[示例索引](../examples.md)中的 Lambda 示例。
 
+## 返回推导、泛型 Lambda 与显式模板 Lambda
+
+无论采用表达式体还是块体，Lambda 都可以省略显式 `-> ReturnType`，即使在没有目标 `function` 类型的上下文中也支持自动推导：
+
+- **返回类型推导**：无目标函数类型时，Lambda 按正文推导按值返回类型（例如 `auto inc = [](int x) { return x + 1; };`，无返回值时推导为 `void`）。需要返回引用时请显式写 `-> T&` 或 `-> decltype(auto)`；`-> auto` 会被拒绝。
+- **同型变参 Lambda**：支持尾部同型可变参数，如 `auto count = [](int... xs) { return len(xs); };`，也可隐式转换为 `fn(array<int>) -> int`。
+- **泛型 Lambda**：使用 `auto` 形参（`[](auto x, auto y) { return x + y; }`），每次调用可按实参独立实例化。
+- **显式模板 Lambda**：方括号 Lambda 支持显式模板头 `[]<typename T>(T a, T b) { return a + b; }`（以及 `[]<class T>`、`[]<T>`、值参数、`requires` 与带折叠表达式的参数包）。`fn(...)` / `function(...)` 形式不附加 `<...>` 模板头。
+
+```VeroScript
+int main()
+{
+	auto inc = [](int x) { return x + 1; };
+	auto same_add = []<typename T>(T a, T b) { return a + b; };
+	auto sum_all = []<typename... Ts>(Ts... xs) { return (0 + ... + xs); };
+	auto count_ints = [](int... xs) { return len(xs); };
+
+	assert(inc(2) == 3);
+	assert(same_add(1, 2) == 3);
+	assert(sum_all(1, 2, 3) == 6);
+	assert(count_ints(4, 5) == 2);
+	return 0;
+}
+```
+
 ## 初始化捕获、mutable 与局部 static
 
-使用 `auto` 时，应显式写出 Lambda 返回类型，例如 `() mutable -> void { ... }`。若已有 `function() -> void` 等函数类型上下文，Lambda 可以省略返回类型箭头。这沿用现有上下文推导规则；`mutable` 本身不会从函数体推导返回类型。
+`mutable` 允许跨调用修改按值捕获的状态，同时支持推导返回与显式返回（例如 `[count = 0]() mutable { return ++count; }` 或 `[count = 0]() mutable -> int { return ++count; }`）。
 
 局部静态常量的 `static const int value = 42;` 与 `const static int value = 42;` 等价，推荐统一使用 `static const`。
 

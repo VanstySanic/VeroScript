@@ -39,7 +39,7 @@ Distinguez quatre couches lors d'une mise à niveau ou d'un déploiement :
 - **Conteneur ZIP externe `.vsapp`** : validé par `veroscript-app.json` et `veroscript-app.files.json`, y compris la correspondance exacte de `requirements.coreVersion` et l'identité de verrouillage. Une entrée `source` compile avec ce Core ; une entrée `compiled-image` (`program/entry.bin`) valide en plus l'image `VSPK` intégrée.
 - **Image de paquet binaire `VSPK`** : en-tête fixe `VSPK` (`1.1`) utilisé par `.vslib` et les entrées compilées `.vsapp`. Les anciens artefacts incompatibles sont rejetés au chargement et doivent être reconstruits depuis les sources.
 - **Cache de démarrage géré `.vsbc`** : en-tête fixe `VSBC` avec version indépendante (`0.7.1`). Les caches `.vsbc` obsolètes s'invalident et se reconstruisent automatiquement.
-- **Cache incrémental disque local `VSIC v2`** : cache compilateur optionnel par module (`mod_<sha256_24>.vsic`, lié à `VEROSCRIPT_CORE_IMPLEMENTATION_ID` et à un condensat SHA-256). Toute incompatibilité, corruption, avertissement ou répertoire non accessible en écriture bascule silencieusement en compilation mémoire sans modifier `VSBC`, `VSPK` ni l'ABI C `0x102`.
+- **Cache incrémental disque local `VSIC v3`** : cache compilateur optionnel par module (`mod_<sha256_24>.vsic`, `FormatVersion = 3`, lié à `VEROSCRIPT_CORE_IMPLEMENTATION_ID` et à un condensat SHA-256 ; distinct de la version de preuve des entrées de compilation `CompileInputProofVersion = 3`). Les anciens fragments `VSIC v1`/`v2` ainsi que toute incompatibilité, corruption, avertissement ou répertoire non accessible en écriture basculent silencieusement en compilation mémoire sans modifier `VSBC`, `VSPK` ni l'ABI C `0x102`.
 
 <!-- docs-navigation -->
 

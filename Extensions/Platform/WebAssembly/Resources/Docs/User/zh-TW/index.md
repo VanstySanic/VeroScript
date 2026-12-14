@@ -174,7 +174,7 @@ SDK 輸入提供器擲出錯誤或 Promise 被拒絕時，會終止本次執行�
 
 <a id="compiler-and-application-services"></a>
 
-兩種引擎均支援小寫 `pair<T, U>` / `std::pair`、`std::attribute<T>`、`std::bind_method`，以及內嵌的 `attribute.vs`、`callable.vs`、`i18n.vs` 和 `compiler.vs` 模組。應用程式的 `std::i18n::context` 支援字面文字、保留參數型別的具名格式化和獨立快照；其語言設定不改變 SDK 的診斷語言。SDK 未提供應用程式資源或格式化器提供者。
+兩種引擎均支援小寫 `pair<T, U>` / `std::pair`、`std::attribute<T>`、`std::bind_method`，以及內嵌的 `attribute.vs`、`callable.vs`、`i18n.vs`、`compiler.vs` 和 `traits.vs` 模組。應用程式的 `std::i18n::context` 支援字面文字、保留參數型別的具名格式化和獨立快照；其語言設定不改變 SDK 的診斷語言。SDK 未提供應用程式資源或格式化器提供者。
 
 `import compiler "builder.vs";` 可在 `checkSource`、`compileSource` 或 `runSource` 期間，從 `files` 載入腳本編譯擴充。因此，檢查雖不呼叫應用程式的 `main`，仍可能執行擴充程式碼。核心採用預設的擴充限額與能力原則。前端需要能夠中斷編譯時，應放入 Web Worker。擴充失敗會傳回診斷，執行階段仍可重複使用。
 

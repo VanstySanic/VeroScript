@@ -121,7 +121,69 @@ int main()
 
 VeroScript 没有通用的脚本指针类型，引用不支持指针运算。关于两层 `const`、显式 `&x` 消歧与重载排序，请参阅[引用](references.md)。
 
-## 可变参数
+## 返回类型推导与显式尾置返回类型
+
+自由函数、静态方法、非虚实例方法和泛型函数可使用 `auto`、`auto&`、`const auto&` 或 `decltype(auto)` 推导返回类型，也可使用 `auto name(...) -> ReturnType` 指定显式尾置返回类型：
+
+```VeroScript
+auto scale(int x) -> double
+{
+	return x * 1.5;
+}
+
+auto double_it(int x)
+{
+	return x * 2;
+}
+
+int GlobalCounter = 1;
+decltype(auto) counter_ref()
+{
+	return (GlobalCounter);
+}
+
+int main()
+{
+	assert(double_it(3) == 6);
+	assert(scale(2) == 3.0);
+	counter_ref() = 9;
+	assert(GlobalCounter == 9);
+	return 0;
+}
+```
+
+- 普通 `auto` 会剥离引用与顶层 `const`；`decltype(auto)` 会精确保留返回表达式的类型与引用属性，同时继续执行引用返回生命周期检查。
+- 所有可达的 `return` 语句必须推导为完全一致的类型；空函数体或仅含裸 `return` 的函数体推导为 `void`。
+- 裸列表（`return {3, 4};`）、裸 `null`/`nullptr`、`-> auto`、`auto main(...)`、虚方法/接口方法及原生声明不支持返回类型推导。
+
+## 简写泛型形参
+
+普通自由函数与非虚方法可将形参写作 `auto`、`auto&` 或 `const auto&`，作为模板形参的简写：
+
+```VeroScript
+auto add_any(auto a, auto b)
+{
+	return a + b;
+}
+
+void bump_any(auto& value)
+{
+	value += 1;
+}
+
+int main()
+{
+	int n = 2;
+	bump_any(n);
+	assert(add_any(n, 4) == 7);
+	assert(add_any(1, 2.5) == 3.5);
+	return 0;
+}
+```
+
+每个 `auto` 形参引入一个独立的模板类型参数。`auto...`、嵌套占位（如 `array<auto>`）以及虚方法、`main` 入口和构造函数上的 `auto` 简写形参仍不受支持。
+
+## 同型可变参数与参数包的区别
 
 函数可以使用 `T... name` 声明一组同类型的可变参数：
 
@@ -135,7 +197,7 @@ void print_all(string... values)
 }
 ```
 
-可变参数在函数体内表现为对应元素类型的数组。可变参数必须位于参数列表末尾。
+在函数体内，同型可变参数（`T... name`）表现为 `array<T>`（因此不能对其使用 `values...` 或 `sizeof...(values)`）。它必须位于参数列表末尾，不能有默认值，也不能直接写成引用变参（`Ts&...` 仅属于模板参数包）。需要逐项展开的异型模板参数包（`template<typename... Ts> void f(Ts... args)`）与折叠表达式见[泛型](generics.md)。
 
 ## 函数值和 Lambda
 

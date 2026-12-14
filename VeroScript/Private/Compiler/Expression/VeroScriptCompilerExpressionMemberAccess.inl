@@ -384,6 +384,13 @@
 					ReportError(bAmbiguous ? "ambiguous operator[]" : "no matching operator[] for type " + DisplayTypeName(ObjectType), Expression.Location);
 					return false;
 				}
+				{
+					std::string ValidatedElementType;
+					if (!TryResolveExprTypeName(Expression, ValidatedElementType) && HasError())
+					{
+						return false;
+					}
+				}
 				if (!CompileExpression(*IndexAccess.Object)) return false;
 				if (!CanBindImplicitRefArgument(*IndexAccess.Object, false))
 				{

@@ -340,7 +340,7 @@ Invalid color names, clearing modes, cursor coordinates, argument types or argum
 
 <a id="compiler-and-application-services"></a>
 
-Both engines support lowercase `pair<T, U>` / `std::pair`, `std::attribute<T>`, `std::bind_method` and the embedded `attribute.vs`, `callable.vs`, `i18n.vs` and `compiler.vs` modules. Application `std::i18n::context` supports literal text, typed named formatting and independent snapshots; its language does not change the SDK diagnostic language. The SDK supplies no application resource or formatter providers.
+Both engines support lowercase `pair<T, U>` / `std::pair`, `std::attribute<T>`, `std::bind_method` and the embedded `attribute.vs`, `callable.vs`, `i18n.vs`, `compiler.vs` and `traits.vs` modules. Application `std::i18n::context` supports literal text, typed named formatting and independent snapshots; its language does not change the SDK diagnostic language. The SDK supplies no application resource or formatter providers.
 
 `import compiler "builder.vs";` can load a script compile extension from `files` during `checkSource`, `compileSource` or `runSource`. Checking therefore can execute extension code even though it does not call application `main`. Core applies its default extension limits and capability policy. Use a Web Worker when compilation must remain interruptible by the frontend. Extension failures produce diagnostics and leave the runtime reusable.
 

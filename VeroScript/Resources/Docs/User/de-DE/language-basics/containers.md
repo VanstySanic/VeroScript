@@ -4,17 +4,19 @@ Containertypen in VeroScript verwenden generische Argumente, um ihre Element- od
 
 ## Gemeinsame Regeln
 
-Containertypen verwenden spitze Klammern für Typargumente, und `len` gibt die Anzahl ihrer Elemente oder Einträge zurück:
+Containertypen verwenden spitze Klammern für Typargumente, unterstützen sowohl Kopierlisten- (`= {...}`) als auch direkte geschweifte Initialisierung (`array<int> values{1, 2, 3};`, strikt von links nach rechts ausgewertet), und `len` gibt die Anzahl ihrer Elemente oder Einträge zurück:
 
 ```VeroScript
-array<int> values = array<int>{1, 2, 3};
+array<int> values{1, 2, 3};
 map<string, int> counts = map<string, int>();
+auto item = pair(1, "x");
 
 print(len(values));
 print(len(counts));
+print(item.first);
 ```
 
-Eingefügte Elemente müssen dem deklarierten Elementtyp entsprechen. Werttypen wie Strukturen werden beim Einfügen kopiert; Klassen und andere Handle-Typen behalten ihre Handle-Semantik bei.
+Eingebautes `pair<A, B>` unterstützt Zwei-Wert-Konstruktion und CTAD (`pair(1, "x")` / `pair{1, "x"}`) und lässt sich mit lokalen Structured Bindings (`auto [k, v] = item;`) sauber entpacken. Eingefügte Elemente müssen dem deklarierten Elementtyp entsprechen; falsche Index- oder Map-Schlüsseltypen (wie das Indizieren von `map<int, int>` mit `string` oder `int64`) werden zur Kompilierzeit abgelehnt. Werttypen wie Strukturen werden beim Einfügen kopiert; Klassen und andere Handle-Typen behalten ihre Handle-Semantik bei.
 
 Die meisten Container unterstützen Bereichsiteration. Eine Wert-Schleifenvariable erhält eine Elementkopie; eine `T&`-Schleifenvariable kann das Element im Container ändern. Maps unterstützen zudem Wert-, Schlüssel- und Schlüssel/Wert-Eintragsiteration.
 

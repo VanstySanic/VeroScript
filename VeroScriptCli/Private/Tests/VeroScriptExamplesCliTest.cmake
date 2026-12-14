@@ -100,6 +100,8 @@ foreach(_vero_example IN LISTS _vero_examples)
 		set(_vero_expected_stdout "refs=12 12\narray=12\nshared=12 same=true\nidentity=true true\nlocked=12\n")
 	elseif(_vero_example_relative STREQUAL "parameter_annotations.vs")
 		set(_vero_expected_stdout "value=50\nenum=true true\nfn params=2 @Range Unit\nmethod param=1 @Clamp\n")
+	elseif(_vero_example_relative STREQUAL "type_traits.vs")
+		set(_vero_expected_stdout "type traits: ok\n")
 	endif()
 
 	execute_process(

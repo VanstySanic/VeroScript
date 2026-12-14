@@ -6,6 +6,7 @@
 #include <VeroScriptCompiler.h>
 #include <VeroScriptModuleLoader.h>
 #include <VeroScriptPath.h>
+#include <VeroScriptVersion.h>
 
 #include <cmath>
 #include <filesystem>
@@ -474,7 +475,7 @@ namespace
 		{
 			if (Arguments.size() == 2 && Arguments[1] == "--version")
 			{
-				std::cout << "0.7.1\n";
+				std::cout << FormatVersion(VEROSCRIPT_VERSION) << '\n';
 				return 0;
 			}
 			std::string Source;

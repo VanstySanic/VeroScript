@@ -9,7 +9,7 @@ Die Registrierung initialisiert SDL nicht. Erstellen und betreiben Sie Dienste a
 ## Installiertes natives SDK verwenden
 
 ```cmake
-find_package(VeroScriptSdl3 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptSdl3 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Sdl3)
 ```
 
@@ -65,7 +65,7 @@ Siehe [VeroScriptPlatform — Grundlagen — Controller und Feedback](../../../.
 
 ## Audio
 
-Wenn Audio enthalten ist, stellt der SDL-Provider `audio/sdl3` (`veroscript.audio`, 0.7.1) bereit. `CreateAudio` initialisiert ausschließlich Audio und teilt sich die bestehende SDL-Laufzeit. `VS::Audio` liefert Wiedergabe-/Aufnahmestreams, Geräte-Snapshots und zusammengefasste Topologieänderungen, begrenzte PCM-Warteschlangen sowie Lautstärke-/Pausensteuerung. Die native Stream-Konvertierung verarbeitet Abtastraten und Kanäle; das öffentliche Audio-Modul decodiert unkomprimierte PCM-/Float-RIFF/WAVE-Daten ohne Gerät.
+Wenn Audio enthalten ist, stellt der SDL-Provider `audio/sdl3` (`veroscript.audio`, 0.8.1) bereit. `CreateAudio` initialisiert ausschließlich Audio und teilt sich die bestehende SDL-Laufzeit. `VS::Audio` liefert Wiedergabe-/Aufnahmestreams, Geräte-Snapshots und zusammengefasste Topologieänderungen, begrenzte PCM-Warteschlangen sowie Lautstärke-/Pausensteuerung. Die native Stream-Konvertierung verarbeitet Abtastraten und Kanäle; das öffentliche Audio-Modul decodiert unkomprimierte PCM-/Float-RIFF/WAVE-Daten ohne Gerät.
 
 Streams starten pausiert und sind unabhängig voneinander. Ein Aufnahmeüberlauf löscht ungelesene Daten und behält sein Flag bei; der Audio-Thread führt keine Skript-Callbacks aus. Schließen Sie Streams und verarbeiten Sie Freigaben auf dem Owner-Thread. Ein ausgeliefertes Linux-SDK benötigt einen echten Treiber wie ALSA/PulseAudio. Mikrofonberechtigungen und Browser-Benutzergesten liegen in der Verantwortung des Hosts; die Geräteverfügbarkeit muss auf der tatsächlichen Zielplattform geprüft werden.
 

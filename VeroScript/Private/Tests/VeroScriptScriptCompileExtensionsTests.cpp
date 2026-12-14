@@ -436,8 +436,8 @@ export void register_extension(std::compiler::registration reg){
 		const auto BuildHelper = [](const int Value, std::vector<std::uint8_t>& Bytes)
 		{
 			auto Helper = VeroScriptCompile::CompileSource(
-				"#define_export BOOTSTRAP_ENABLED " + std::string(Value == 7 ? "1\n" : "0\n") +
-				    "#define_export GENERATED_METHOD \"int generated(){return " + std::to_string(Value) + ";}\"\n",
+				"#export define BOOTSTRAP_ENABLED " + std::string(Value == 7 ? "1\n" : "0\n") +
+				    "#export define GENERATED_METHOD \"int generated(){return " + std::to_string(Value) + ";}\"\n",
 				"cached-helper.vs");
 			FPackageBuildOptions Package;
 			Package.Kind = EPackageKind::Library;

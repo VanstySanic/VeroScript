@@ -161,6 +161,21 @@ def target_businesses(target: str, *, optional: bool = False) -> tuple[str, ...]
 	raise ValueError(f'Unknown release target: {target}')
 
 
+def standard_optional_businesses(target: str) -> tuple[str, ...]:
+	"""Optional businesses included in a full standard release for a target.
+
+	Desktop targets include all language distributions and optional media/browser
+	modules. Mobile targets include mobile language SDKs (and Android Jit), while
+	opt-in mobile C++ module CMake SDKs remain explicitly selectable via
+	--require-business or --expect-plan.
+	"""
+	if target in MOBILE_PRODUCTS:
+		return (*MOBILE_LANGUAGE_BUSINESSES, *(('Jit',) if target == 'android' else ()))
+	if target in NATIVE_TARGETS:
+		return (*LANGUAGE_DISTRIBUTIONS, *MEDIA_BROWSER_BUSINESSES)
+	raise ValueError(f'Unknown release target: {target}')
+
+
 def locked_target_businesses(target: str, *, include_optional: bool = False, extra_businesses=()) -> tuple[str, ...]:
 	"""Return the locked required businesses for a target, validating optional deliverables."""
 	supported = target_businesses(target, optional=True)
@@ -168,8 +183,11 @@ def locked_target_businesses(target: str, *, include_optional: bool = False, ext
 	unknown = sorted(set(extra) - set(supported))
 	if unknown:
 		raise ValueError(f'Locked businesses not supported on target {target}: {", ".join(unknown)}')
-	base = target_businesses(target, optional=include_optional)
-	ordered = list(base)
+	ordered = list(target_businesses(target))
+	if include_optional:
+		for business in standard_optional_businesses(target):
+			if business not in ordered:
+				ordered.append(business)
 	for business in extra:
 		if business not in ordered:
 			ordered.append(business)

@@ -11,7 +11,7 @@ Ein Dienst unterstützt nebenläufige Aufrufe mit getrennten Ausgaben/Fehlern un
 ## SDK und Integration
 
 ```cmake
-find_package(VeroScriptStb 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptStb 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Stb)
 ```
 

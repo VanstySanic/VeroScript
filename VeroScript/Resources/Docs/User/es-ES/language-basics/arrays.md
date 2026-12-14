@@ -15,10 +15,10 @@ print(values[0]);
 print(len(values));
 ```
 
-También se admite la inicialización con llaves:
+También se admite la inicialización con llaves (tanto en forma de lista de copia como directa con llaves, evaluada estrictamente de izquierda a derecha); las formas entre paréntesis con varios elementos como `array<int> a(3, 4);` se rechazan:
 
 ```VeroScript
-array<int> values = array<int>{1, 2, 3};
+array<int> values{1, 2, 3};
 ```
 
 Las operaciones habituales incluyen:
@@ -40,10 +40,10 @@ Los arreglos dinámicos se almacenan mediante un identificador de contenedor com
 
 ## Arreglos nativos de tamaño fijo
 
-Un arreglo nativo coloca su longitud después del tipo de elemento:
+Un arreglo nativo coloca su longitud después del tipo de elemento y admite tanto `= {...}` como inicialización directa con llaves (`int numbers[3]{10, 20, 30};`), así como enlaces estructurados de un solo nivel (`auto [a, b, c] = numbers;`):
 
 ```VeroScript
-int numbers[3] = {10, 20, 30};
+int numbers[3]{10, 20, 30};
 ```
 
 La longitud forma parte del tipo. `int[3]`, `int[4]` y `array<int>` son tipos diferentes. Los arreglos nativos pueden ser campos de estructura y pueden ser multidimensionales:
@@ -74,7 +74,7 @@ string first = names[0];
 names[1] = "Grace";
 ```
 
-El resultado de una expresión de indexación tiene el tipo del elemento. El índice debe ser un entero dentro del rango válido del arreglo actual; un acceso fuera de rango produce un error en tiempo de ejecución.
+El resultado de una expresión de indexación tiene el tipo del elemento. Los índices que no son enteros (como `string`, `bool` o `double`) se rechazan en tiempo de compilación; un índice entero fuera del rango válido del arreglo actual produce un error en tiempo de ejecución.
 
 ## Iteración por rango
 

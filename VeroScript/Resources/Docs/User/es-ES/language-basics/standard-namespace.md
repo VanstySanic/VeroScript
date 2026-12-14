@@ -97,6 +97,7 @@ Los siguientes nombres son escrituras en el espacio de nombres estándar de func
 | `algorithm.vs` | `std::algorithm::{sort, reverse, find_index, count, lower_bound, binary_search, fill, copy, contains, equal, is_sorted, min_index, max_index, rotate, shuffle}` |
 | `numeric.vs` | `std::numeric::{accumulate, sum, average}` |
 | `random.vs` | `std::random::{make_engine, seed, next_uint, next_bounded_uint, next_int, next_double, next_double_range, next_bool}` |
+| `traits.vs` | Consultas y transformaciones de tipos en tiempo de compilación bajo `std::traits::*` (consulta [Rasgos de tipo en tiempo de compilación](../standard-library/traits.md)); independiente de `std::i18n` |
 
 Por ejemplo, `std::sqrt` está disponible en el ejemplo anterior porque importa `math.vs`. Escribir `std::sqrt` por sí solo no carga un módulo de la biblioteca estándar; `std::format` y `std::formatf` son puntos de entrada de formato proporcionados por el compilador y no requieren `string.vs` solo para resolverse.
 

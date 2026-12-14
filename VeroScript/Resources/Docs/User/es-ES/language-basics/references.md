@@ -25,8 +25,8 @@ int main()
 
 Puedes escribir `&expression` en el punto de llamada para indicar explícitamente que el argumento debe vincularse a un parámetro por referencia:
 
-- `&x` rechaza parámetros por valor y temporales sin almacenamiento subyacente.
-- Cuando existen tanto una sobrecarga por valor `f(T)` como una sobrecarga por referencia `f(T&)`, `f(&x)` selecciona sin ambigüedad la sobrecarga por referencia.
+- `&x` rechaza parámetros por valor y temporales sin almacenamiento subyacente (y solo se aplica a argumentos de llamada, no a expresiones de operadores).
+- Cuando existen tanto una sobrecarga por valor `f(T)` como una sobrecarga por referencia `f(T&)` para el mismo tipo exacto, `f(x)` prefiere `f(T)` por valor (sin modificar `x`), mientras que `f(&x)` selecciona sin ambigüedad la sobrecarga por referencia `f(T&)`.
 - `f(x)` y `f(&x)` se vinculan a la misma ranura subyacente y seleccionan la misma instanciación de plantilla cuando resuelven a la misma declaración.
 
 Dado que las llamadas ordinarias como `increment(value)` vinculan `int&` automáticamente, los llamadores deben tener en cuenta que una función que recibe `T&` puede escribir de vuelta en la variable del llamador. Cuando un conjunto de sobrecargas tiene tanto `f(int&)` como `f(double)`, pasar una variable `int` en `f(a)` prefiere la coincidencia exacta `int&` frente a una conversión numérica a `double`; escribe `f(cast<double>(a))` para forzar la sobrecarga por valor sin modificar `a`.
@@ -200,7 +200,24 @@ int main()
 
 ## Clasificación de sobrecargas con referencias
 
-Cuando varias sobrecargas son viables, el compilador compara los argumentos por pares usando dominancia de Pareto: un candidato gana si no es peor en ningún parámetro y es estrictamente mejor en al menos un parámetro. Para una coincidencia exacta de tipo en un lvalue mutable, `T&` vence a `const T&`, y ambos vencen a las conversiones numéricas implícitas. Las sobrecargas por valor `f(T)` y por referencia `f(T&)` con el mismo tipo exacto son ambiguas en `f(x)` y pueden desambiguarse con `f(&x)` (selecciona `T&`) o con una conversión explícita o temporal por valor.
+Cuando varias sobrecargas son viables, el compilador compara los argumentos por pares usando dominancia de Pareto: un candidato gana si no es peor en ningún parámetro y es estrictamente mejor en al menos un parámetro.
+
+- **Un único parámetro del mismo tipo**: Cuando `f(T)` y `f(T&)` (o `f(const T&)`) tienen coincidencias igualmente exactas en un único argumento `x`, `f(x)` prefiere `f(T)` por valor (y un temporal prefiere igualmente `f(T)` frente a `f(const T&)`); pasa `f(&x)` para seleccionar `f(T&)` y escribir de vuelta en `x`. Cuando solo existen `f(T&)` y `f(const T&)`, un lvalue mutable prefiere `f(T&)` y un lvalue de solo lectura prefiere `f(const T&)`. Una coincidencia exacta de `T&` sigue venciendo a una conversión numérica implícita (por ejemplo, `f(int&)` vence a `f(double)` para una variable `int`).
+- **Ambigüedad real con varios parámetros**: Cuando distintos parámetros favorecen a distintos candidatos (por ejemplo `f(int, int&)` frente a `f(int&, int)` llamados como `f(a, b)`), ningún candidato domina y la llamada es genuinamente ambigua. Usa `f(a, &b)` o `f(&a, b)` para seleccionar la sobrecarga deseada.
+- **Expresiones de operadores**: `&x` explícito es únicamente un marcador de argumento de llamada y nunca se usa en expresiones de operadores (`a + b`, `a[i]`).
+
+```VeroScript
+int pick(int value) { return 1; }
+int pick(int& value) { value = 8; return 2; }
+
+int main()
+{
+	int x = 3;
+	assert(pick(x) == 1 && x == 3);
+	assert(pick(&x) == 2 && x == 8);
+	return 0;
+}
+```
 
 ## Restricciones y tiempo de vida
 

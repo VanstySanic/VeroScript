@@ -894,6 +894,186 @@ namespace
 			});
 		return true;
 	}
+
+	bool TestUp07ImmutableCatalogDigest()
+	{
+		using namespace VeroScript;
+		FHostBindingRegistry Registry;
+		std::string Error;
+		int StateA = 10;
+		auto Callback = [](const FNativeCallContext& Context, FValue& OutReturn, std::string&)
+		{
+			const auto* Value = static_cast<const int*>(Context.UserData);
+			OutReturn = Value ? *Value : 0;
+			return true;
+		};
+		if (!Registry.RegisterNative("j14_ping", ENativeType::Int, {}, Callback, &StateA, Error))
+		{
+			std::cerr << "j14_ping registration failed: " << Error << '\n';
+			return false;
+		}
+
+		// 1. Mutable registry must fall back to export (never claim snapshot cache).
+		{
+			const auto Before = GetHostBindingCatalogDigestStatistics();
+			std::string MutableDigest;
+			bool bUsedCache = true;
+			if (!ComputeBindingCatalogSha256(Registry, MutableDigest, &bUsedCache) || bUsedCache || MutableDigest.size() != 64)
+			{
+				return false;
+			}
+			const auto After = GetHostBindingCatalogDigestStatistics();
+			if (After.FallbackExports != Before.FallbackExports + 1 || After.SnapshotDigestComputes != Before.SnapshotDigestComputes)
+			{
+				return false;
+			}
+		}
+
+		// 2. Runtime snapshot exposes optional IHostBindingCatalogDigest without altering IHostBindingCatalog vtable,
+		//    computes digest exactly once, and serves subsequent requests from cache.
+		const auto Snap1 = Registry.CreateRuntimeSnapshot();
+		if (!Snap1 || !Snap1->IsRuntimeSnapshot())
+		{
+			return false;
+		}
+		const auto* DigestIface = dynamic_cast<const IHostBindingCatalogDigest*>(Snap1.get());
+		if (!DigestIface || DigestIface->GetCatalogDigestVersion() != HostBindingCatalogDigestInterfaceVersion)
+		{
+			return false;
+		}
+		const auto BeforeSnap1 = GetHostBindingCatalogDigestStatistics();
+		std::string Digest1;
+		bool bUsedCache = false;
+		if (!ComputeBindingCatalogSha256(*Snap1, Digest1, &bUsedCache) || !bUsedCache || Digest1.size() != 64)
+		{
+			return false;
+		}
+		for (int Index = 0; Index < 3; ++Index)
+		{
+			std::string Again;
+			bool bCachedAgain = false;
+			if (!ComputeBindingCatalogSha256(*Snap1, Again, &bCachedAgain) || !bCachedAgain || Again != Digest1)
+			{
+				return false;
+			}
+		}
+		const auto AfterSnap1 = GetHostBindingCatalogDigestStatistics();
+		if (AfterSnap1.SnapshotDigestComputes != BeforeSnap1.SnapshotDigestComputes + 1 ||
+		    AfterSnap1.SnapshotDigestHits != BeforeSnap1.SnapshotDigestHits + 3 ||
+		    AfterSnap1.FallbackExports != BeforeSnap1.FallbackExports)
+		{
+			return false;
+		}
+
+		// 3. InvalidateRuntimeBindings + mutation creates a new snapshot with a fresh digest
+		//    while the old snapshot remains intact, isolated (no shared mutable tables), and cached.
+		const std::uint64_t RevBefore = Registry.GetRevision();
+		Registry.InvalidateRuntimeBindings();
+		if (Registry.GetRevision() <= RevBefore)
+		{
+			return false;
+		}
+		if (!Registry.RegisterNative("j14_pong", ENativeType::Int, {}, Callback, &StateA, Error))
+		{
+			return false;
+		}
+		const auto Snap2 = Registry.CreateRuntimeSnapshot();
+		if (!Snap2 || Snap2->GetRevision() <= Snap1->GetRevision() ||
+		    Snap1->FindFunction("j14_pong") != nullptr || Snap2->FindFunction("j14_pong") == nullptr)
+		{
+			return false;
+		}
+		const auto BeforeSnap2 = GetHostBindingCatalogDigestStatistics();
+		std::string OldAgain;
+		if (!ComputeBindingCatalogSha256(*Snap1, OldAgain) || OldAgain != Digest1)
+		{
+			return false;
+		}
+		std::string Digest2;
+		if (!ComputeBindingCatalogSha256(*Snap2, Digest2) || Digest2 == Digest1)
+		{
+			return false;
+		}
+		std::string Digest2Again;
+		if (!ComputeBindingCatalogSha256(*Snap2, Digest2Again) || Digest2Again != Digest2)
+		{
+			return false;
+		}
+		const auto AfterSnap2 = GetHostBindingCatalogDigestStatistics();
+		if (AfterSnap2.SnapshotDigestComputes != BeforeSnap2.SnapshotDigestComputes + 1 ||
+		    AfterSnap2.SnapshotDigestHits != BeforeSnap2.SnapshotDigestHits + 2)
+		{
+			return false;
+		}
+
+		// 4. Third-party IHostBindingCatalog without IHostBindingCatalogDigest falls back cleanly.
+		class FThirdPartyCatalog final : public IHostBindingCatalog
+		{
+		public:
+			explicit FThirdPartyCatalog(const IHostBindingCatalog& InnerIn) : Inner(InnerIn) {}
+			const std::vector<FNativeFunction>& GetNativeFunctions() const override { return Inner.GetNativeFunctions(); }
+			std::uint64_t GetRevision() const noexcept override { return Inner.GetRevision(); }
+			bool IsRuntimeSnapshot() const noexcept override { return true; }
+			const std::vector<FHostFunctionDesc>& GetFunctions() const override { return Inner.GetFunctions(); }
+			const std::vector<FHostTypeDesc>& GetTypes() const override { return Inner.GetTypes(); }
+			const FHostFunctionDesc* FindFunction(std::string_view Name) const override { return Inner.FindFunction(Name); }
+			const FHostTypeDesc* FindType(std::string_view Name) const override { return Inner.FindType(Name); }
+			const FHostTypeDesc* FindType(FHostTypeId Id) const override { return Inner.FindType(Id); }
+		private:
+			const IHostBindingCatalog& Inner;
+		};
+		FThirdPartyCatalog ThirdParty(*Snap2);
+		const auto BeforeFallback = GetHostBindingCatalogDigestStatistics();
+		std::string FallbackDigest;
+		bUsedCache = true;
+		if (!ComputeBindingCatalogSha256(ThirdParty, FallbackDigest, &bUsedCache) ||
+		    bUsedCache || FallbackDigest != Digest2)
+		{
+			return false;
+		}
+		const auto AfterFallback = GetHostBindingCatalogDigestStatistics();
+		if (AfterFallback.FallbackExports != BeforeFallback.FallbackExports + 1)
+		{
+			return false;
+		}
+
+		// 5. Third-party catalog implementing IHostBindingCatalogDigest with wrong version or invalid digest falls back.
+		class FBadVersionDigestCatalog final : public IHostBindingCatalog, public IHostBindingCatalogDigest
+		{
+		public:
+			FBadVersionDigestCatalog(const IHostBindingCatalog& InnerIn, std::uint32_t VersionIn, std::string DigestIn)
+				: Inner(InnerIn), Version(VersionIn), Digest(std::move(DigestIn)) {}
+			const std::vector<FNativeFunction>& GetNativeFunctions() const override { return Inner.GetNativeFunctions(); }
+			std::uint64_t GetRevision() const noexcept override { return Inner.GetRevision(); }
+			bool IsRuntimeSnapshot() const noexcept override { return true; }
+			const std::vector<FHostFunctionDesc>& GetFunctions() const override { return Inner.GetFunctions(); }
+			const std::vector<FHostTypeDesc>& GetTypes() const override { return Inner.GetTypes(); }
+			const FHostFunctionDesc* FindFunction(std::string_view Name) const override { return Inner.FindFunction(Name); }
+			const FHostTypeDesc* FindType(std::string_view Name) const override { return Inner.FindType(Name); }
+			const FHostTypeDesc* FindType(FHostTypeId Id) const override { return Inner.FindType(Id); }
+			std::uint32_t GetCatalogDigestVersion() const noexcept override { return Version; }
+			bool GetCatalogSha256(std::string& OutSha256) const override { OutSha256 = Digest; return true; }
+		private:
+			const IHostBindingCatalog& Inner;
+			std::uint32_t Version = 1;
+			std::string Digest;
+		};
+		FBadVersionDigestCatalog WrongVersion(*Snap2, 99, Digest2);
+		FBadVersionDigestCatalog BadHex(*Snap2, HostBindingCatalogDigestInterfaceVersion, "not-a-valid-sha256");
+		for (const IHostBindingCatalog* Bad : {static_cast<const IHostBindingCatalog*>(&WrongVersion),
+		                                       static_cast<const IHostBindingCatalog*>(&BadHex)})
+		{
+			std::string Recovered;
+			bool bUsed = true;
+			if (!ComputeBindingCatalogSha256(*Bad, Recovered, &bUsed) || bUsed || Recovered != Digest2)
+			{
+				return false;
+			}
+		}
+
+		std::cout << "[PASS] UP-07 J14 immutable catalog digest & optional interface fallback\n";
+		return true;
+	}
 }
 
 int main()
@@ -934,6 +1114,10 @@ int main()
 				return Fail("nested array aliases must preserve dimension ownership and be idempotent");
 			}
 		}
+	}
+	if (!TestUp07ImmutableCatalogDigest())
+	{
+		return Fail("UP-07 J14 immutable catalog digest tests failed");
 	}
 	// Ordered domain suites share the callback fixtures declared above.
 	#include "Suites/VeroScriptHostBinding/01_catalog_and_registry.inl"

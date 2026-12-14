@@ -9,7 +9,7 @@ Um provedor como `stb` fornece o decodificador. Com Image Bindings registrado, u
 ## SDK e integração
 
 ```cmake
-find_package(VeroScriptImage 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptImage 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Image)
 ```
 

@@ -267,7 +267,7 @@ int RunSessionConsumer(const int ArgumentCount, const std::string& BackendPath)
 	FEngineConfig MacroConfig;
 	VeroScript::BytecodeVm::Configure(MacroConfig);
 	MacroConfig.SourceOverlays = {{"cpp-sdk-macros.vs",
-		"#define_export SDK_SQUARE(x) ((x)*(x))\n"}};
+		"#export define SDK_SQUARE(x) ((x)*(x))\n"}};
 	auto Registry = std::make_shared<FAnnotationProcessorRegistry>();
 	std::string RegistryError;
 	// CaseSensitive applies to annotation names; source spelling is retained.
@@ -413,7 +413,7 @@ export void register_extension(std::compiler::registration reg){
 	}
 
 	const FRunResult Load = Session.LoadSource(
-		"export import \"cpp-sdk-macros.vs\";\n#define_export SDK_ENTRY(x) SDK_SQUARE(x)\n"
+		"export import \"cpp-sdk-macros.vs\";\n#export define SDK_ENTRY(x) SDK_SQUARE(x)\n"
 		"@sDKgENERATE SDK_CUSTOM Generated {}; int processed(); int generated(){type<Generated> info=type<Generated>();"
 		"assert(info.annotation(0).matches_name(\"@SDKGENERATE\") && !info.annotation(0).definition().case_sensitive());"
 		"Generated x=Generated();return x.generated();}"

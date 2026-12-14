@@ -55,6 +55,52 @@ namespace VeroScript::StandardLibrary
 		return false;
 	}
 
+	bool IsTraitsImplementationModule(const FProgram& Program, const std::string_view ModulePath)
+	{
+		for (const auto& D : Program.Structs)
+		{
+			if (D.Name == "__std_traits_library_anchor" && D.ModulePath == ModulePath && D.bExported &&
+				D.TypeParams.empty())
+			{
+				for (const auto& A : D.DeclMeta.Annotations)
+				{
+					if (A.Name == "@__std_traits_library" && A.Arguments.empty()) return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	bool IsTypeTraitFunction(const std::string_view CanonicalName)
+	{
+		return CanonicalName == "__std_trait_is_same" ||
+		       CanonicalName == "__std_trait_is_reference" ||
+		       CanonicalName == "__std_trait_is_integral" ||
+		       CanonicalName == "__std_trait_is_floating_point" ||
+		       CanonicalName == "__std_trait_is_arithmetic" ||
+		       CanonicalName == "__std_trait_is_class" ||
+		       CanonicalName == "__std_trait_is_struct" ||
+		       CanonicalName == "__std_trait_is_enum" ||
+		       CanonicalName == "__std_trait_is_interface" ||
+		       CanonicalName == "__std_trait_is_shared" ||
+		       CanonicalName == "__std_trait_is_weak" ||
+		       CanonicalName == "__std_trait_is_const" ||
+		       CanonicalName == "__std_trait_is_slot_const" ||
+		       CanonicalName == "__std_trait_is_object_const" ||
+		       CanonicalName == "__std_trait_is_convertible" ||
+		       CanonicalName == "__std_trait_is_constructible" ||
+		       CanonicalName == "__std_trait_is_copy_constructible";
+	}
+
+	bool IsTypeTraitTransform(const std::string_view CanonicalName)
+	{
+		return CanonicalName == "__std_trait_remove_reference_t" ||
+		       CanonicalName == "__std_trait_remove_const_t" ||
+		       CanonicalName == "__std_trait_add_const_t" ||
+		       CanonicalName == "__std_trait_remove_cvref_t";
+	}
+
 	namespace
 	{
 		constexpr FNameAlias SharedAlias = {"shared", "handle"};
@@ -122,6 +168,10 @@ namespace VeroScript::StandardLibrary
 			{"std.declaration_info", "source_node_info"},
 			{"parameter_info", "source_node_info"},
 			{"declaration_info", "source_node_info"},
+			{"std.traits.remove_reference_t", "__std_trait_remove_reference_t"},
+			{"std.traits.remove_const_t", "__std_trait_remove_const_t"},
+			{"std.traits.add_const_t", "__std_trait_add_const_t"},
+			{"std.traits.remove_cvref_t", "__std_trait_remove_cvref_t"},
 		};
 
 		// Public compiler intrinsics and exported stdlib functions share the same
@@ -344,6 +394,23 @@ namespace VeroScript::StandardLibrary
 			{"std.random.next_double", "random_next_double"},
 			{"std.random.next_double_range", "random_next_double_range"},
 			{"std.random.next_bool", "random_next_bool"},
+			{"std.traits.is_same", "__std_trait_is_same"},
+			{"std.traits.is_reference", "__std_trait_is_reference"},
+			{"std.traits.is_integral", "__std_trait_is_integral"},
+			{"std.traits.is_floating_point", "__std_trait_is_floating_point"},
+			{"std.traits.is_arithmetic", "__std_trait_is_arithmetic"},
+			{"std.traits.is_class", "__std_trait_is_class"},
+			{"std.traits.is_struct", "__std_trait_is_struct"},
+			{"std.traits.is_enum", "__std_trait_is_enum"},
+			{"std.traits.is_interface", "__std_trait_is_interface"},
+			{"std.traits.is_shared", "__std_trait_is_shared"},
+			{"std.traits.is_weak", "__std_trait_is_weak"},
+			{"std.traits.is_const", "__std_trait_is_const"},
+			{"std.traits.is_slot_const", "__std_trait_is_slot_const"},
+			{"std.traits.is_object_const", "__std_trait_is_object_const"},
+			{"std.traits.is_convertible", "__std_trait_is_convertible"},
+			{"std.traits.is_constructible", "__std_trait_is_constructible"},
+			{"std.traits.is_copy_constructible", "__std_trait_is_copy_constructible"},
 		};
 
 		// These runtime primitives have a clear standard-library owner and therefore
@@ -503,6 +570,23 @@ namespace VeroScript::StandardLibrary
 			{"std::random::next_double", "random_next_double"},
 			{"std::random::next_double_range", "random_next_double_range"},
 			{"std::random::next_bool", "random_next_bool"},
+			{"std::traits::is_same", "__std_trait_is_same"},
+			{"std::traits::is_reference", "__std_trait_is_reference"},
+			{"std::traits::is_integral", "__std_trait_is_integral"},
+			{"std::traits::is_floating_point", "__std_trait_is_floating_point"},
+			{"std::traits::is_arithmetic", "__std_trait_is_arithmetic"},
+			{"std::traits::is_class", "__std_trait_is_class"},
+			{"std::traits::is_struct", "__std_trait_is_struct"},
+			{"std::traits::is_enum", "__std_trait_is_enum"},
+			{"std::traits::is_interface", "__std_trait_is_interface"},
+			{"std::traits::is_shared", "__std_trait_is_shared"},
+			{"std::traits::is_weak", "__std_trait_is_weak"},
+			{"std::traits::is_const", "__std_trait_is_const"},
+			{"std::traits::is_slot_const", "__std_trait_is_slot_const"},
+			{"std::traits::is_object_const", "__std_trait_is_object_const"},
+			{"std::traits::is_convertible", "__std_trait_is_convertible"},
+			{"std::traits::is_constructible", "__std_trait_is_constructible"},
+			{"std::traits::is_copy_constructible", "__std_trait_is_copy_constructible"},
 		};
 
 		bool QualifiedNameEquals(

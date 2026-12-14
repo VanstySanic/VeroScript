@@ -7,7 +7,7 @@ TryMakeJsonMessage produce un mensaje de texto completo y conserva la salida en 
 ## Ejemplos
 
 ```cmake
-find_package(VeroScriptWebSocket 0.7.1 EXACT REQUIRED COMPONENTS Json)
+find_package(VeroScriptWebSocket 0.8.1 EXACT REQUIRED COMPONENTS Json)
 target_link_libraries(my_app PRIVATE VeroScript::WebSocketJson)
 ```
 

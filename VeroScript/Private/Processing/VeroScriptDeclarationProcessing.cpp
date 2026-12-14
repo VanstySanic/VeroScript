@@ -15,6 +15,7 @@
 #include "Parser/VeroScriptParserBindings.h"
 #include "Parser/VeroScriptParserLookup.h"
 #include "VeroScriptModuleAnalysisInternal.h"
+#include "ModuleSupport/VeroScriptCompileInputTracking.h"
 #include "TypeSupport/VeroScriptTypeMemberBinding.h"
 #include <algorithm>
 #include <chrono>
@@ -1058,6 +1059,11 @@ namespace VeroScript
 					}
 					break;
 				}
+			case EStmtKind::StructuredBinding:
+				{
+					WalkExpr(static_cast<FStructuredBindingStmt&>(Base).Initializer, F, S, Parents, &Base);
+					break;
+				}
 			case EStmtKind::Return:
 				{
 
@@ -1072,6 +1078,7 @@ namespace VeroScript
 			case EStmtKind::If:
 				{
 					auto& X = static_cast<FIfStmt&>(Base);
+					WalkStmt(X.Init, F, S, Parents, &Base);
 					WalkExpr(X.Condition, F, S, Parents, &Base);
 					WalkStmt(X.ThenBranch, F, S, Parents, &Base);
 					WalkStmt(X.ElseBranch, F, S, Parents, &Base);
@@ -1118,6 +1125,7 @@ namespace VeroScript
 			case EStmtKind::Switch:
 				{
 					auto& X = static_cast<FSwitchStmt&>(Base);
+					WalkStmt(X.Init, F, S, Parents, &Base);
 					WalkExpr(X.Discriminant, F, S, Parents, &Base);
 					for (auto& C : X.Cases)
 					{
@@ -1278,7 +1286,10 @@ namespace VeroScript
 		template <class F, class S>
 		void WalkProgram(FProgram& P, const F& Expr, const S& Stmt,
 		    std::unordered_map<const void*, const void*>* Parents = nullptr,
-		    const std::function<void(const void*, const void*)>& RootOwner = {})
+		    const std::function<void(const void*, const void*)>& RootOwner = {},
+		    const std::set<std::string>* ModuleFilter = nullptr,
+		    const std::function<void(const void*, const std::string&)>& EmitSkippedOwner = {},
+		    const std::function<void(std::string_view)>& OnModule = {})
 		{
 			// Ownership is separate from syntax parenting: declaration roots must not
 			// change ParentId for existing source-backed metadata or other walkers.
@@ -1293,6 +1304,31 @@ namespace VeroScript
 			{
 				for (auto& T : Ts)
 				{
+					if (ModuleFilter && !ModuleFilter->count(T.ModulePath))
+					{
+						if (EmitSkippedOwner)
+						{
+							EmitSkippedOwner(&T, T.ModulePath);
+							for (auto& X : T.Fields) EmitSkippedOwner(&X, T.ModulePath);
+							for (auto& X : T.Methods)
+							{
+								EmitSkippedOwner(&X, T.ModulePath);
+								for (auto& Q : X.Parameters) EmitSkippedOwner(&Q, T.ModulePath);
+							}
+							using TT = std::decay_t<decltype(T)>;
+							if constexpr (!std::is_same_v<TT, FInterfaceDecl>)
+							{
+								for (auto& X : T.Constructors)
+								{
+									EmitSkippedOwner(&X, T.ModulePath);
+									for (auto& Q : X.Parameters) EmitSkippedOwner(&Q, T.ModulePath);
+								}
+								if (T.Destructor) EmitSkippedOwner(T.Destructor.get(), T.ModulePath);
+							}
+						}
+						continue;
+					}
+					if (OnModule) OnModule(T.ModulePath);
 					Root(T.RequiresClause.Condition, &T);
 					WalkExpr(T.RequiresClause.Condition, Expr, Stmt, Parents);
 					for (auto& X : T.Fields)
@@ -1360,6 +1396,15 @@ namespace VeroScript
 			Types(P.Interfaces);
 			for (auto& Enum : P.Enums)
 			{
+				if (ModuleFilter && !ModuleFilter->count(Enum.ModulePath))
+				{
+					if (EmitSkippedOwner)
+					{
+						for (auto& Member : Enum.Members) EmitSkippedOwner(&Member, Enum.ModulePath);
+					}
+					continue;
+				}
+				if (OnModule) OnModule(Enum.ModulePath);
 				for (auto& Member : Enum.Members)
 				{
 					Root(Member.Initializer, &Member);
@@ -1368,15 +1413,40 @@ namespace VeroScript
 			}
 			for (auto& Concept : P.Concepts)
 			{
+				if (ModuleFilter && !ModuleFilter->count(Concept.ModulePath))
+				{
+					if (EmitSkippedOwner)
+					{
+						EmitSkippedOwner(&Concept, Concept.ModulePath);
+					}
+					continue;
+				}
+				if (OnModule) OnModule(Concept.ModulePath);
 				Root(Concept.Constraint, &Concept);
 				WalkExpr(Concept.Constraint, Expr, Stmt, Parents);
 			}
 			for (auto& Function : P.Functions)
 			{
+				if (ModuleFilter && !ModuleFilter->count(Function.ModulePath) &&
+				    !(Function.Body && !Function.Body->DefinitionModulePath.empty() && ModuleFilter->count(Function.Body->DefinitionModulePath)))
+				{
+					if (EmitSkippedOwner)
+					{
+						EmitSkippedOwner(&Function, Function.ModulePath);
+						for (auto& Q : Function.Parameters) EmitSkippedOwner(&Q, Function.ModulePath);
+					}
+					continue;
+				}
+				if (OnModule) OnModule(Function.ModulePath);
 				Root(Function.RequiresClause.Condition, &Function);
 				WalkExpr(Function.RequiresClause.Condition, Expr, Stmt, Parents);
+				const bool bHasOutOfLineDefModule =
+				    OnModule && Function.Body && !Function.Body->DefinitionModulePath.empty() &&
+				    Function.Body->DefinitionModulePath != Function.ModulePath;
+				if (bHasOutOfLineDefModule) OnModule(Function.Body->DefinitionModulePath);
 				Root(Function.Body, &Function);
 				WalkStmt(Function.Body, Expr, Stmt, Parents);
+				if (bHasOutOfLineDefModule) OnModule(Function.ModulePath);
 				for (auto& Q : Function.Parameters)
 				{
 					Root(Q.DefaultValue, &Q);
@@ -1385,6 +1455,29 @@ namespace VeroScript
 			}
 			for (auto& Statement : P.TopLevelStatements)
 			{
+				if (Statement && ModuleFilter && !ModuleFilter->count(Statement->ModulePath))
+				{
+					if (EmitSkippedOwner)
+					{
+						if (Statement->Kind == EStmtKind::VarDecl)
+						{
+							EmitSkippedOwner(Statement.get(), Statement->ModulePath);
+						}
+						else if (Statement->Kind == EStmtKind::VarDeclGroup)
+						{
+							for (auto& G : static_cast<FVarDeclGroupStmt&>(*Statement).Declarations)
+							{
+								EmitSkippedOwner(G.get(), Statement->ModulePath);
+							}
+						}
+						else
+						{
+							EmitSkippedOwner(nullptr, Statement->ModulePath);
+						}
+					}
+					continue;
+				}
+				if (Statement && OnModule) OnModule(Statement->ModulePath);
 				WalkStmt(Statement, Expr, Stmt, Parents);
 			}
 		}
@@ -1512,6 +1605,129 @@ namespace VeroScript
 
 	namespace
 	{
+		std::string BuildGeneratedDeclarationCacheKey(
+		    const FProgram& P,
+		    const FCompileGenerationOperation& O,
+		    const FAnnotationDeclarationView* Owner,
+		    const FDeferredSyntax* OwnerContext,
+		    const std::string& Text,
+		    const std::string& Label,
+		    std::size_t FragmentOffset)
+		{
+			std::string Key;
+			Key.reserve(256);
+			Key += "vs-gen-decl-v1";
+			auto Add = [&](std::string_view Value)
+			{
+				Key += '|';
+				Key += std::to_string(Value.size());
+				Key += ':';
+				Key.append(Value);
+			};
+			Add(O.ProcessorId);
+			std::string ProcVersion, ProcConfig;
+			if (P.CompileProcessingSession && P.CompileProcessingSession->Options.Registry)
+			{
+				for (const auto& Desc : P.CompileProcessingSession->Options.Registry->GetProcessors())
+				{
+					if (Desc.ProcessorId == O.ProcessorId)
+					{
+						ProcVersion = Desc.Version;
+						ProcConfig = Desc.ConfigurationKey;
+						break;
+					}
+				}
+			}
+			Add(ProcVersion);
+			Add(ProcConfig);
+			Add(std::to_string(static_cast<unsigned>(O.Phase)));
+			Add(std::to_string(static_cast<unsigned>(O.Kind)));
+			Add(O.Scope.ModuleId);
+			Add(O.Scope.NamespacePath);
+			Add(O.Scope.OwnerId);
+			Add(Label);
+			Add(std::to_string(FragmentOffset));
+			Add(std::to_string(Text.size()));
+			Add(CompileInputs::InputDigest(Text));
+			Add(P.EntryModulePath);
+			// Include origin source identity & explicit source mappings so identical text
+			// from a different source never reuses stale origins, while unrelated edits
+			// changing the module's total length do not spuriously bust Module-event hits.
+			Add(O.Origin.ProcessorId);
+			Add(O.Origin.GenerationId);
+			Add(O.Origin.Range.SourceId);
+			Add(O.Origin.Range.Position.Begin.FileLabel);
+			Add(std::to_string(O.Origin.Range.Position.Begin.Line));
+			Add(std::to_string(O.Origin.Range.Position.Begin.Column));
+			Add(std::to_string(O.SourceMappings.size()));
+			for (const auto& M : O.SourceMappings)
+			{
+				Add(std::to_string(M.Begin));
+				Add(std::to_string(M.End));
+				Add(M.Origin.ProcessorId);
+				Add(M.Origin.GenerationId);
+				Add(M.Origin.Range.SourceId);
+				Add(std::to_string(M.Origin.Range.Begin));
+				Add(std::to_string(M.Origin.Range.End));
+				Add(M.Origin.Range.Position.Begin.FileLabel);
+				Add(std::to_string(M.Origin.Range.Position.Begin.Line));
+				Add(std::to_string(M.Origin.Range.Position.Begin.Column));
+			}
+			Add(Owner ? "owner" : "top");
+			if (Owner)
+			{
+				Add(Owner->Name);
+				Add(std::to_string(static_cast<unsigned>(Owner->Target)));
+				Add(Owner->bIsStatic ? "1" : "0");
+				Add(std::to_string(Owner->TypeParameters.size()));
+				for (const auto& TP : Owner->TypeParameters)
+				{
+					Add(TP);
+				}
+			}
+			Add(OwnerContext ? "ctx" : "noctx");
+			if (OwnerContext)
+			{
+				Add(OwnerContext->ModulePath);
+				Add(OwnerContext->Namespace);
+				Add(OwnerContext->TypeOwner);
+				Add(OwnerContext->ParentScopeId);
+				Add(OwnerContext->ScopeId);
+				Add(OwnerContext->bAllowInternalBuiltins ? "1" : "0");
+				Add(std::to_string(OwnerContext->TypeParameters.size()));
+				for (const auto& TP : OwnerContext->TypeParameters)
+				{
+					Add(TP);
+				}
+				if (OwnerContext->Bindings && OwnerContext->Bindings->Arena)
+				{
+					const auto& Arena = *OwnerContext->Bindings->Arena;
+					auto AppendHeads = [&](const std::vector<std::size_t>& Heads)
+					{
+						Add(std::to_string(Heads.size()));
+						for (std::size_t Head : Heads)
+						{
+							while (Head != EmptyBindingHead)
+							{
+								const auto& Rec = Arena.Get(Head);
+								Add(Rec.Name);
+								Add(Rec.Type);
+								Head = Rec.Previous;
+							}
+							Add("|");
+						}
+					};
+					AppendHeads(OwnerContext->Bindings->Aliases);
+					AppendHeads(OwnerContext->Bindings->Runtime);
+				}
+				else
+				{
+					Add("0");
+				}
+			}
+			return Key;
+		}
+
 		std::unique_ptr<FProgram> ParseDeclaration(FProgram& P, const FCompileGenerationOperation& O,
 		    const FAnnotationDeclarationView* Owner, const IHostBindingCatalog* B,
 		    std::vector<FScriptError>& Diagnostics, const FDeferredSyntax* BlockContext = nullptr,
@@ -1618,6 +1834,46 @@ namespace VeroScript
 				P.CompileProcessingSession->Metadata->Documents.push_back(std::move(D));
 			}
 			CheckAnalysisCancellation();
+
+			const bool bCanCacheGenerated = !BlockContext && !LocalStatement && ModuleAnalysisInternal::HasActiveSession();
+			std::optional<FParserLookupContext> LocalLookups;
+			FParserLookupContext* EffectiveLookups = Lookups;
+			ModuleAnalysisInternal::FGeneratedDeclarationRequest CacheReq;
+			if (bCanCacheGenerated)
+			{
+				if (!EffectiveLookups)
+				{
+					LocalLookups.emplace(P, B);
+					EffectiveLookups = &*LocalLookups;
+				}
+				CacheReq.Key = BuildGeneratedDeclarationCacheKey(
+				    P, O, Owner, OwnerContext.get(), *Text, *Label, FragmentOffset);
+				CacheReq.ModulePath = O.Scope.ModuleId;
+				CacheReq.Program = &P;
+				CacheReq.HostNames = &EffectiveLookups->GetHostNames();
+				CacheReq.ImportIndex = &EffectiveLookups->GetImportIndex();
+				CacheReq.LookupContext = EffectiveLookups;
+				CacheReq.OwnerContext = OwnerContext.get();
+				CacheReq.SourceBytes = Text->size();
+
+				std::unique_ptr<FProgram> ReusedPart;
+				std::vector<std::shared_ptr<const void>> ReusedAnchors;
+				if (ModuleAnalysisInternal::TryReuseGeneratedDeclaration(CacheReq, ReusedPart, ReusedAnchors))
+				{
+					for (auto& Anchor : ReusedAnchors)
+					{
+						P.LifetimeAnchors.push_back(std::move(Anchor));
+					}
+					ModuleAnalysisInternal::RecordGeneratedDeclarationReused();
+					if (P.CompileProcessingSession && !O.Metadata.Children.empty())
+					{
+						P.CompileProcessingSession->PendingFragmentMetadata.push_back(
+						    {*Label, FragmentOffset, O.Metadata});
+					}
+					return ReusedPart;
+				}
+			}
+
 			VeroScriptLexer Lexer(*Text, *Label);
 			auto Tokens = Lexer.Tokenize();
 			CheckAnalysisCancellation();
@@ -1640,12 +1896,16 @@ namespace VeroScript
 			}
 
 			VeroScriptParser Parser(Tokens, O.Scope.ModuleId, &P);
-			if (Lookups && OwnerContext)
+			if (EffectiveLookups && OwnerContext)
 			{
-				Lookups->Attach(Parser);
+				EffectiveLookups->Attach(Parser);
 			}
 			Configure(Parser, B, P);
 			Parser.SetDeclarationOutline(true, *Text);
+			if (bCanCacheGenerated)
+			{
+				Parser.EnableLookupProofRecording();
+			}
 			auto Part = BlockContext ? Parser.ParseLocalTypeFragment(*BlockContext, *LocalStatement)
 			    : OwnerContext       ? Parser.ParseTypeFragment(*OwnerScope, *OwnerContext)
 			                         : Parser.ParseProgram();
@@ -1670,6 +1930,19 @@ namespace VeroScript
 			if (OwnerContext || BlockContext)
 			{
 				Part->UsingNamespaces.clear();
+			}
+			if (bCanCacheGenerated)
+			{
+				ModuleAnalysisInternal::RecordGeneratedDeclarationParsed();
+				std::vector<std::shared_ptr<const void>> Anchors;
+				Anchors.push_back(Text);
+				Anchors.push_back(Label);
+				for (const auto& Anchor : Part->LifetimeAnchors)
+				{
+					Anchors.push_back(Anchor);
+				}
+				ModuleAnalysisInternal::StoreGeneratedDeclaration(
+				    CacheReq, *Part, Parser.GetLookupProof(), std::move(Anchors));
 			}
 			if (P.CompileProcessingSession && !O.Metadata.Children.empty())
 			{
@@ -2070,7 +2343,8 @@ namespace VeroScript
 				return true;
 			}
 			CollectProgramSourceMetadata(P);
-			auto Refs = Collect(P, true);
+			const bool bNeedBodySource = HasReplay || (Registry && Registry->ReadsBodyInPhase(Phase));
+			auto Refs = Collect(P, bNeedBodySource);
 			std::vector<FAnnotationDeclarationView> Views;
 			for (const auto& D : Refs)
 			{
@@ -2928,11 +3202,30 @@ namespace VeroScript
 					--Session->ReservedReplayOperations;
 				}
 
+				if (!O.Scope.ModuleId.empty())
+				{
+					Session->MarkModuleMetadataDirty(O.Scope.ModuleId);
+				}
+				else
+				{
+					Session->MarkAllMetadataDirty();
+				}
+				if (Target && !Target->View.ModulePath.empty())
+				{
+					Session->MarkModuleMetadataDirty(Target->View.ModulePath);
+				}
+				if (O.Kind == ECompileOperation::SetMetadata && !Target)
+				{
+					if (const auto* N = Session->Metadata->FindNode(O.TargetId); N && !N->ModuleId.empty())
+					{
+						Session->MarkModuleMetadataDirty(N->ModuleId);
+					}
+					else
+					{
+						Session->MarkAllMetadataDirty();
+					}
+				}
 				Session->Operations.push_back(std::move(O));
-			}
-			if (!Ops.empty())
-			{
-				Session->bMetadataDirty = true;
 			}
 			if (Phase == ECompileProcessingPhase::Bodies)
 			{
@@ -2942,7 +3235,7 @@ namespace VeroScript
 				}
 				if (ApplyFragmentMetadata(P))
 				{
-					Session->bMetadataDirty = true;
+					Session->MarkAllMetadataDirty();
 					CollectProgramSourceMetadata(P);
 				}
 			}
@@ -3192,6 +3485,7 @@ namespace VeroScript
 				ReuseReq.Program = &P;
 				ReuseReq.HostNames = &ParserLookups.GetHostNames();
 				ReuseReq.ImportIndex = &ParserLookups.GetImportIndex();
+				ReuseReq.LookupContext = &ParserLookups;
 				ReuseReq.bBody = Body;
 				ReuseReq.bOutlineOnly = OutlineOnly;
 				std::unique_ptr<FExpr> ReusedE;
@@ -3294,6 +3588,24 @@ namespace VeroScript
 			Fragments.push_back(std::move(FragmentDecls));
 			return std::make_pair(std::move(E), std::move(S));
 		};
+		bool bBodiesPhaseObservesResolvedSyntax = false;
+		if (!OutlineOnly && P.CompileProcessingSession)
+		{
+			const auto& Opts = P.CompileProcessingSession->Options;
+			if (Opts.Registry &&
+			    Opts.Registry->HasPhase(ECompileProcessingPhase::Bodies) &&
+			    Opts.Registry->RequiresSyntaxNodes())
+			{
+				bBodiesPhaseObservesResolvedSyntax = true;
+			}
+			else if (!P.CompileProcessingSession->PendingFragmentMetadata.empty() ||
+			         std::any_of(P.CompileProcessingSession->ReplayOperations.begin(),
+			             P.CompileProcessingSession->ReplayOperations.end(),
+			             [](const auto& Op) { return Op.Phase == ECompileProcessingPhase::Bodies; }))
+			{
+				bBodiesPhaseObservesResolvedSyntax = true;
+			}
+		}
 		// Replacement preserves object addresses used by AST traversal by moving the parsed payload into the placeholder.
 		// Body placeholders contain no nested syntax; each fragment is parsed exactly once.
 		auto Body = [&](auto& Ptr)
@@ -3307,6 +3619,10 @@ namespace VeroScript
 				{
 					R.second->SourceRange = D->Range;
 					Ptr = std::move(R.second);
+					if (bBodiesPhaseObservesResolvedSyntax && !D->ModulePath.empty())
+					{
+						P.CompileProcessingSession->MarkModuleMetadataDirty(D->ModulePath);
+					}
 				}
 			}
 		};
@@ -3323,6 +3639,10 @@ namespace VeroScript
 					R.first->SourceRange = D->Range;
 					using T = std::decay_t<decltype(Ptr)>;
 					Ptr = T(R.first.release());
+					if (bBodiesPhaseObservesResolvedSyntax && !D->ModulePath.empty())
+					{
+						P.CompileProcessingSession->MarkModuleMetadataDirty(D->ModulePath);
+					}
 				}
 			}
 		};
@@ -3421,6 +3741,10 @@ namespace VeroScript
 					{
 						Parsed->ModulePath = S->ModulePath;
 						S = std::move(Parsed);
+						if (bBodiesPhaseObservesResolvedSyntax && !D->ModulePath.empty())
+						{
+							P.CompileProcessingSession->MarkModuleMetadataDirty(D->ModulePath);
+						}
 					}
 					else
 					{
@@ -3505,18 +3829,29 @@ namespace VeroScript
 					}
 				}
 			};
-			bool bAnyFragments = false;
+			auto MarkMergedModules = [&](const auto& Decls)
+			{
+				if (!P.CompileProcessingSession) return;
+				for (const auto& Decl : Decls)
+				{
+					if (!Decl.ModulePath.empty())
+					{
+						P.CompileProcessingSession->MarkModuleMetadataDirty(Decl.ModulePath);
+					}
+				}
+			};
 			for (auto& Fragment : Fragments)
 			{
 				if (!Fragment)
 				{
 					continue;
 				}
-				if (!Fragment->Classes.empty() || !Fragment->Structs.empty() || !Fragment->Interfaces.empty() ||
-				    !Fragment->Enums.empty() || !Fragment->TypeAliases.empty() || !Fragment->ScopedTypeUses.empty())
-				{
-					bAnyFragments = true;
-				}
+				// ScopedTypeUses changes alone do not mutate syntax nodes or metadata.
+				MarkMergedModules(Fragment->Classes);
+				MarkMergedModules(Fragment->Structs);
+				MarkMergedModules(Fragment->Interfaces);
+				MarkMergedModules(Fragment->Enums);
+				MarkMergedModules(Fragment->TypeAliases);
 				Merge(P.Classes, Fragment->Classes);
 				Merge(P.Structs, Fragment->Structs);
 				Merge(P.Interfaces, Fragment->Interfaces);
@@ -3525,17 +3860,13 @@ namespace VeroScript
 				P.ScopedTypeUses.insert(P.ScopedTypeUses.end(),
 				    Fragment->ScopedTypeUses.begin(), Fragment->ScopedTypeUses.end());
 			}
-			if (bAnyFragments && P.CompileProcessingSession)
-			{
-				P.CompileProcessingSession->bMetadataDirty = true;
-			}
 			if (P.CompileProcessingSession && P.CompileProcessingSession->bMetadataDirty)
 			{
 				CollectProgramSourceMetadata(P);
 			}
 			if (ApplyFragmentMetadata(P))
 			{
-				if (P.CompileProcessingSession) P.CompileProcessingSession->bMetadataDirty = true;
+				if (P.CompileProcessingSession) P.CompileProcessingSession->MarkAllMetadataDirty();
 				CollectProgramSourceMetadata(P);
 			}
 		}
@@ -3566,9 +3897,65 @@ namespace VeroScript
 			Session.ReusedMetadataGroups += std::max<std::size_t>(1, Meta.Documents.size());
 			return;
 		}
-		Session.RebuiltMetadataGroups += std::max<std::size_t>(1, Meta.Documents.size());
+		const bool bRegistryRequiresSyntaxNodes =
+		    P.CompileProcessingSession->Options.Registry &&
+		    P.CompileProcessingSession->Options.Registry->RequiresSyntaxNodes();
+		bool bHasPackageReplayOperations =
+		    !P.CompileProcessingSession->ReplayOperations.empty() ||
+		    !P.CompileProcessingSession->PendingFragmentMetadata.empty();
+		if (!bHasPackageReplayOperations)
+		{
+			for (const auto& Module : P.PackageSourceModules)
+			{
+				if (Module.bFromPackage &&
+				    (!Module.GeneratedOperations.empty() || !Module.CompileGeneratedOperations.empty()))
+				{
+					bHasPackageReplayOperations = true;
+					break;
+				}
+			}
+		}
+		std::unordered_set<std::string_view> CommentModules;
+		for (const auto& Doc : Meta.Documents)
+		{
+			if (!Doc.Comments.empty())
+			{
+				CommentModules.insert(Doc.ModuleId);
+			}
+		}
+		const bool bGlobalFullSyntax = bRegistryRequiresSyntaxNodes || bHasPackageReplayOperations;
+		const bool bCollectAllSyntaxNodes = bGlobalFullSyntax || !CommentModules.empty();
+		const bool bIncremental = Session.bMetadataCollected &&
+		    !Session.bAllModulesMetadataDirty &&
+		    !Session.DirtyMetadataModules.empty() &&
+		    Session.bLastCollectAllSyntaxNodes == bCollectAllSyntaxNodes;
+		const std::set<std::string> DirtyModules = bIncremental ? Session.DirtyMetadataModules : std::set<std::string>{};
+		if (bIncremental)
+		{
+			std::size_t DirtyDocs = 0, CleanDocs = 0;
+			for (const auto& Doc : Meta.Documents)
+			{
+				if (DirtyModules.count(Doc.ModuleId))
+				{
+					++DirtyDocs;
+				}
+				else
+				{
+					++CleanDocs;
+				}
+			}
+			Session.RebuiltMetadataGroups += std::max<std::size_t>(1, DirtyDocs);
+			Session.ReusedMetadataGroups += CleanDocs;
+		}
+		else
+		{
+			Session.RebuiltMetadataGroups += std::max<std::size_t>(1, Meta.Documents.size());
+		}
 		Session.bMetadataCollected = true;
 		Session.bMetadataDirty = false;
+		Session.bAllModulesMetadataDirty = false;
+		Session.DirtyMetadataModules.clear();
+		Session.bLastCollectAllSyntaxNodes = bCollectAllSyntaxNodes;
 		for (auto& D : Meta.Documents)
 		{
 			if (D.LineOffsets.empty())
@@ -3594,6 +3981,10 @@ namespace VeroScript
 		std::unordered_set<std::string_view> NeededDocuments;
 		for (const auto& D : Decls)
 		{
+			if (bIncremental && !DirtyModules.count(D.View.ModulePath))
+			{
+				continue;
+			}
 			if (D.View.Target != EAnnotationTarget::Parameter &&
 			    D.Meta->SourceRange.Begin == D.Meta->SourceRange.End)
 			{
@@ -3769,6 +4160,10 @@ namespace VeroScript
 		};
 		for (auto& D : Decls)
 		{
+			if (bIncremental && !DirtyModules.count(D.View.ModulePath))
+			{
+				continue;
+			}
 			CompleteRange(D);
 			BindAnnotations(*D.Meta, D.View.ModulePath);
 		}
@@ -3783,17 +4178,60 @@ namespace VeroScript
 			{
 				CheckAnalysisCancellation();
 			}
+			if (bIncremental && !DirtyModules.count(Decls[I].View.ModulePath))
+			{
+				continue;
+			}
 			if (HasExtent(Decls[I].Meta->SourceRange))
 			{
 				DeclarationRanges.Add(Decls[I].Meta->SourceRange, I);
 			}
 		}
 		DeclarationRanges.Build();
-		// Package nodes retain producer descriptions and body metadata. Live nodes
-		// are rebuilt from the current owned AST, never from a stale analysis view.
-		Meta.Nodes.erase(std::remove_if(Meta.Nodes.begin(), Meta.Nodes.end(),
-		    [&](const FSourceNodeMetadata& Node) { return !PackageModules.count(Node.ModuleId); }),
-		    Meta.Nodes.end());
+		std::unordered_map<std::string, FSourceNodeMetadata> PreservedDeclNodes;
+		std::unordered_map<std::string, std::vector<FSourceNodeMetadata>> PreservedSyntaxByOwner;
+		std::unordered_map<std::string, std::vector<FSourceNodeMetadata>> PreservedCommentsByDoc;
+		std::unordered_map<std::string, FSourceNodeMetadata> PreservedModuleRoots;
+		if (bIncremental)
+		{
+			std::vector<FSourceNodeMetadata> PackageOnlyNodes;
+			PackageOnlyNodes.reserve(Meta.Nodes.size());
+			for (auto& NodeItem : Meta.Nodes)
+			{
+				if (PackageModules.count(NodeItem.ModuleId))
+				{
+					PackageOnlyNodes.push_back(std::move(NodeItem));
+				}
+				else if (!DirtyModules.count(NodeItem.ModuleId))
+				{
+					if (NodeItem.Kind == "declaration")
+					{
+						PreservedDeclNodes.emplace(NodeItem.Id, std::move(NodeItem));
+					}
+					else if (NodeItem.Kind == "module")
+					{
+						PreservedModuleRoots.emplace(NodeItem.ModuleId, std::move(NodeItem));
+					}
+					else if (NodeItem.Kind == "comment")
+					{
+						PreservedCommentsByDoc[NodeItem.Range.SourceId].push_back(std::move(NodeItem));
+					}
+					else
+					{
+						PreservedSyntaxByOwner[NodeItem.OwnerId].push_back(std::move(NodeItem));
+					}
+				}
+			}
+			Meta.Nodes = std::move(PackageOnlyNodes);
+		}
+		else
+		{
+			// Package nodes retain producer descriptions and body metadata. Live nodes
+			// are rebuilt from the current owned AST, never from a stale analysis view.
+			Meta.Nodes.erase(std::remove_if(Meta.Nodes.begin(), Meta.Nodes.end(),
+			    [&](const FSourceNodeMetadata& Node) { return !PackageModules.count(Node.ModuleId); }),
+			    Meta.Nodes.end());
+		}
 
 		std::unordered_map<std::string, std::size_t> NodeIndices;
 		for (std::size_t I = 0; I < Meta.Nodes.size(); ++I)
@@ -3833,6 +4271,14 @@ namespace VeroScript
 				// Preserve the producer's restored metadata node verbatim so stripped
 				// package interfaces never overwrite producer names or duplicate IDs.
 				continue;
+			}
+			if (bIncremental && !DirtyModules.count(D.View.ModulePath))
+			{
+				if (const auto Found = PreservedDeclNodes.find(D.View.Id); Found != PreservedDeclNodes.end())
+				{
+					InsertNode(std::move(Found->second));
+					continue;
+				}
 			}
 			FSourceNodeMetadata N;
 			N.Id = D.View.Id;
@@ -4030,44 +4476,47 @@ namespace VeroScript
 			V.Documentation = N.DeclMeta.Documentation;
 			InsertNode(std::move(V));
 		};
-		const bool bHasActiveProcessors =
-		    P.CompileProcessingSession->Options.Registry &&
-		    !P.CompileProcessingSession->Options.Registry->GetProcessors().empty();
-		bool bHasPackageReplayOperations = !P.CompileProcessingSession->Operations.empty();
-		if (!bHasPackageReplayOperations)
+		auto EmitPreservedSyntax = [&](const void* Object, const std::string& ModuleId)
 		{
-			for (const auto& Module : P.PackageSourceModules)
+			std::string OwnerKey;
+			if (Object)
 			{
-				if (Module.bFromPackage &&
-				    (!Module.GeneratedOperations.empty() || !Module.CompileGeneratedOperations.empty()))
+				if (const auto Found = NodeIds.find(Object); Found != NodeIds.end())
 				{
-					bHasPackageReplayOperations = true;
-					break;
+					OwnerKey = std::string(Found->second);
 				}
 			}
-		}
-		bool bHasAnyDocumentComments = false;
-		for (const auto& Doc : Meta.Documents)
-		{
-			if (!Doc.Comments.empty())
+			else
 			{
-				bHasAnyDocumentComments = true;
-				break;
+				OwnerKey = "module:" + ModuleId;
 			}
-		}
-		const bool bCollectAllSyntaxNodes =
-		    bHasActiveProcessors || bHasPackageReplayOperations || bHasAnyDocumentComments;
+			if (OwnerKey.empty()) return;
+			if (const auto Found = PreservedSyntaxByOwner.find(OwnerKey); Found != PreservedSyntaxByOwner.end())
+			{
+				for (auto& CachedNode : Found->second)
+				{
+					InsertNode(std::move(CachedNode));
+				}
+				PreservedSyntaxByOwner.erase(Found);
+			}
+		};
+		const std::set<std::string>* WalkFilter = bIncremental ? &DirtyModules : nullptr;
 		if (bCollectAllSyntaxNodes)
 		{
+			bool bModuleFullSyntax = bGlobalFullSyntax;
 			WalkProgram(
 			    P,
 			    [&](FExpr& E)
 			{
-				Node(E, "expression:" + std::to_string(static_cast<unsigned>(E.Kind)));
+				if (bModuleFullSyntax || !E.DeclMeta.Annotations.empty() || !E.DeclMeta.Comments.empty() || !E.DeclMeta.Documentation.empty())
+				{
+					Node(E, "expression:" + std::to_string(static_cast<unsigned>(E.Kind)));
+				}
 			},
 			    [&](FStmt& S)
 			{
-				if (S.Kind != EStmtKind::VarDecl || Declarations.find(&S) == Declarations.end())
+				if ((S.Kind != EStmtKind::VarDecl || Declarations.find(&S) == Declarations.end()) &&
+				    (bModuleFullSyntax || !S.DeclMeta.Annotations.empty() || !S.DeclMeta.Comments.empty() || !S.DeclMeta.Documentation.empty()))
 				{
 					Node(S, "statement:" + std::to_string(static_cast<unsigned>(S.Kind)));
 				}
@@ -4079,6 +4528,12 @@ namespace VeroScript
 				{
 					RootOwners.emplace(Root, D->second);
 				}
+			},
+			    WalkFilter,
+			    EmitPreservedSyntax,
+			    [&](const std::string_view Mod)
+			{
+				bModuleFullSyntax = bGlobalFullSyntax || CommentModules.count(Mod) != 0;
 			});
 		}
 		else
@@ -4099,7 +4554,11 @@ namespace VeroScript
 				{
 					Node(S, "statement:" + std::to_string(static_cast<unsigned>(S.Kind)));
 				}
-			});
+			},
+			    nullptr,
+			    {},
+			    WalkFilter,
+			    EmitPreservedSyntax);
 		}
 		struct FCommentCandidates
 		{
@@ -4139,6 +4598,28 @@ namespace VeroScript
 			const bool Generated = Doc.Id.rfind("veroscript-generated:", 0) == 0;
 			if (!Generated && (Doc.Id != Doc.ModuleId || PackageModules.count(Doc.ModuleId)))
 			{
+				continue;
+			}
+			if (bIncremental && !DirtyModules.count(Doc.ModuleId))
+			{
+				if (const auto FoundComments = PreservedCommentsByDoc.find(Doc.Id);
+				    FoundComments != PreservedCommentsByDoc.end())
+				{
+					for (auto& CommentNode : FoundComments->second)
+					{
+						InsertNode(std::move(CommentNode));
+					}
+					PreservedCommentsByDoc.erase(FoundComments);
+				}
+				if (!Generated)
+				{
+					if (const auto FoundRoot = PreservedModuleRoots.find(Doc.ModuleId);
+					    FoundRoot != PreservedModuleRoots.end())
+					{
+						InsertNode(std::move(FoundRoot->second));
+						PreservedModuleRoots.erase(FoundRoot);
+					}
+				}
 				continue;
 			}
 
@@ -4548,6 +5029,10 @@ namespace VeroScript
 			if ((ResolvedNodes++ & 255u) == 0u)
 			{
 				CheckAnalysisCancellation();
+			}
+			if (bIncremental && !DirtyModules.count(N.ModuleId))
+			{
+				continue;
 			}
 			(void)TryResolveFirstSourceOrigin(Documents, N.Range, N.Origin);
 		}

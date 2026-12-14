@@ -78,7 +78,10 @@ namespace VeroScript
 			{
 				return false;
 			}
-			if (Length > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) return false;
+			if constexpr (sizeof(std::size_t) >= sizeof(std::int64_t))
+			{
+				if (Length > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) return false;
+			}
 			OutLength = static_cast<std::int64_t>(Length);
 			return true;
 		}

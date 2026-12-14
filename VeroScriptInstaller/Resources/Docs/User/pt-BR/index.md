@@ -2,7 +2,7 @@
 
 Escolha o pacote correspondente ao seu sistema operacional e arquitetura. O Runtime executa scripts e inclui CLI, LSP e DAP; os produtos SDK permitem incorporar o VeroScript em um aplicativo host. Os instaladores instalam os componentes selecionados. Arquivos compactados portáteis podem ser extraídos para um diretório de sua escolha.
 
-Os instaladores para Windows e os executáveis de manutenção empacotados preparados para o VeroScript 0.7.1 não são assinados.
+Os instaladores para Windows e os executáveis de manutenção empacotados preparados para o VeroScript 0.8.1 não são assinados.
 
 ## Escolher um produto
 
@@ -45,16 +45,16 @@ Escolha uma operação abaixo. Substitua os caminhos de exemplo do instalador e 
 Somente reparo:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.7.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.7.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.8.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.8.1\.veroscript-install.json'
 & $installer --repair-record $record
 ```
 
 Somente desinstalação:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.7.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.7.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.8.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.8.1\.veroscript-install.json'
 & $installer --uninstall-record $record
 ```
 
@@ -77,7 +77,7 @@ Se o instalador mantiver arquivos originais não gerenciados após concluir ou r
 Adicione a raiz do SDK extraído a `CMAKE_PREFIX_PATH`:
 
 ```cmake
-find_package(VeroScript 0.7.1 CONFIG REQUIRED)
+find_package(VeroScript 0.8.1 CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScript)
 ```
 
@@ -94,7 +94,7 @@ Ao usar o pacote CMake `VeroScriptPackageManager` instalado a partir da distribu
 O C++ SDK é um produto separado, mas sua biblioteca estática e o Core SDK compartilham uma única ABI pública em C++. Adicione tanto a raiz correspondente do Core SDK quanto o diretório `Runtime` do produto C++ a `CMAKE_PREFIX_PATH`:
 
 ```cmake
-find_package(VeroScriptCpp 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScriptCpp)
 ```
 
@@ -119,7 +119,7 @@ Obtenha separadamente a distribuição Resources correspondente. Abra `Resources
 O instalador oferece inglês, alemão, espanhol, francês, italiano, japonês, coreano, português, russo, chinês simplificado e chinês tradicional. Escolha um idioma na janela ou passe `--language` na inicialização. Inicialmente, ele segue o idioma da interface do sistema e usa inglês quando nenhum idioma compatível corresponde. Isso controla a interface do instalador; use `--lang` na CLI ou as APIs de idioma do SDK separadamente para diagnósticos de scripts. Neste exemplo para Windows, substitua o caminho e a versão do instalador pelo seu arquivo baixado:
 
 ```powershell
-& 'D:\Downloads\VeroScriptRuntimeInstaller-0.7.1-win-x64.exe' --language en-US
+& 'D:\Downloads\VeroScriptRuntimeInstaller-0.8.1-win-x64.exe' --language en-US
 ```
 
 ## Instalação no Linux/macOS
@@ -131,8 +131,8 @@ Escolha uma operação abaixo. Substitua os caminhos de exemplo do instalador e 
 Somente reparo:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.7.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.7.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.8.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.8.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --repair-record "$record"
 ```
@@ -140,8 +140,8 @@ chmod +x "$installer"
 Somente desinstalação:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.7.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.7.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.8.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.8.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --uninstall-record "$record"
 ```
@@ -153,7 +153,7 @@ A [licença MIT](../../../../../LICENSE) completa do projeto está incluída nes
 O exemplo usa UTF-8 temporariamente para que os caracteres do aviso sejam exibidos corretamente no Windows PowerShell 5.1 e, em seguida, restaura a codificação original do terminal.
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.7.1-win-x64.exe'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.8.1-win-x64.exe'
 $noticeEncoding = [Console]::OutputEncoding
 try {
 	[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)

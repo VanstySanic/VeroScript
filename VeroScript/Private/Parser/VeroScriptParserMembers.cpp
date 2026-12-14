@@ -441,7 +441,7 @@ namespace VeroScript
 		const std::string_view LookupName = Resolved.rfind("::", 0) == 0
 		    ? std::string_view(Resolved).substr(2)
 		    : std::string_view(Resolved);
-		if (!bDeclarationOutline && !IsUserTypeName(LookupName) && ActiveTypeParams.find(Resolved) == ActiveTypeParams.end() && !ParserDetail::IsTypeKeyword(Resolved) && !ParserDetail::IsContainerTypeKeyword(Resolved))
+		if (!bDeclarationOutline && !IsUserTypeName(LookupName) && ActiveTypeParams.find(Resolved) == ActiveTypeParams.end() && !ParserDetail::IsTypeKeyword(Resolved) && !ParserDetail::IsContainerTypeKeyword(Resolved) && !StandardLibrary::IsTypeTraitTransform(Resolved))
 		{
 			return false;
 		}
@@ -778,17 +778,11 @@ namespace VeroScript
 			return false;
 		}
 
-		if (MatchSymbol("="))
+		if (CheckSymbol("=") || CheckSymbol("(") || CheckSymbol("{"))
 		{
-			const auto DefaultStart = Current;
-			if (CheckSymbol("{") && TypeSupportsBraceInitializer(Field.TypeName))
-			{
-				Field.DefaultValue = ParseTypedBraceInitializer(Field.TypeName);
-			}
-			else
-			{
-				Field.DefaultValue = ParseExpression();
-			}
+			const auto DefaultStart = CheckSymbol("=") ? Current + 1 : Current;
+			Field.DefaultValue = ParseTypedVarInitializer(
+			    Field.TypeName, true, EVariableInitializerContext::Other, &Field.InitializerKind);
 			for (auto I = DefaultStart; I < Current; ++I)
 			{
 				if (!Field.DefaultValueSource.empty())
@@ -851,12 +845,16 @@ namespace VeroScript
 				{
 					Active.erase(Name);
 					Values.erase(Name);
+					TypePacks.erase(Name);
+					ValuePacks.erase(Name);
 				}
 			}
 			std::unordered_set<std::string>& Active;
 			std::unordered_map<std::string, FTemplateParameter>& Values;
+			std::unordered_set<std::string>& TypePacks;
+			std::unordered_set<std::string>& ValuePacks;
 			std::vector<std::string> Added;
-		} ParameterScope{ActiveTypeParams, ActiveValueParams, {}};
+		} ParameterScope{ActiveTypeParams, ActiveValueParams, ActiveTypePackParams, ActiveValuePackParams, {}};
 		while (Check(ETokenKind::Keyword) && (Peek().Lexeme == "static" || Peek().Lexeme == "constexpr"))
 		{
 			bool& Flag = Peek().Lexeme == "static" ? Method.bIsStatic : Method.bConstexpr;
@@ -885,16 +883,9 @@ namespace VeroScript
 			Method.bVirtual = true;
 			Advance();
 		}
-		Method.ReturnType = ParseReturnTypeName();
+		Method.ReturnType = ParseReturnTypeSpec(Method.ReturnPlaceholder, !Method.bVirtual, !Method.bVirtual);
 		if (bHasError)
 		{
-			return false;
-		}
-		if (Method.ReturnType == "auto")
-		{
-			ReportErrorAt(
-			    Previous(),
-			    "method return type cannot be 'auto'; use an explicit type");
 			return false;
 		}
 
@@ -968,11 +959,14 @@ namespace VeroScript
 				const bool bLeadingConst = MatchOptionalConst();
 				const bool bLeadingRef = MatchOptionalRef();
 				Param.bIsRef = bLeadingRef;
+				const std::size_t ParamTypeBegin = Current;
+				const FSourceLocation ParamTypeLoc = Peek().Location;
 				Param.TypeName = ParseTypeName();
 				if (bHasError)
 				{
 					return false;
 				}
+				const bool bTrailingConstBeforeFinalize = Check(ETokenKind::Keyword) && Peek().Lexeme == "const";
 				FinalizeParsedDeclQualifiers(Param.TypeName, Param.bIsConst, bLeadingConst, bLeadingRef, false);
 				if (!ParseParamArraySuffix(Param.TypeName))
 				{
@@ -981,6 +975,53 @@ namespace VeroScript
 				if (!MatchOptionalTrailingRefAmpersand(Param.bIsRef))
 				{
 					return false;
+				}
+				const std::string BareParamType = std::string(Runtime::StripLeadingConstQualifier(Param.TypeName));
+				if (BareParamType == "auto")
+				{
+					if (Method.bVirtual || Method.Name.rfind("operator", 0) == 0)
+					{
+						ReportErrorAt(ParamTypeLoc, "shorthand 'auto' parameter is not allowed on virtual methods or operators");
+						return false;
+					}
+					if (Method.TemplateParameters.HasOwnParameterPack())
+					{
+						ReportErrorAt(ParamTypeLoc, "cannot append shorthand 'auto' parameter after a template parameter pack");
+						return false;
+					}
+					Param.bIsShorthandAuto = true;
+					Param.TypePlaceholder.Kind = EPlaceholderKind::Auto;
+					Param.TypePlaceholder.bLeadingConst = bLeadingConst;
+					Param.TypePlaceholder.bTrailingConst = bTrailingConstBeforeFinalize;
+					Param.TypePlaceholder.bIsRef = Param.bIsRef;
+					Param.TypePlaceholder.Location = ParamTypeLoc;
+					if (!SourceText.empty() && Current > ParamTypeBegin)
+					{
+						Param.TypePlaceholder.SourceRange = CaptureSourceRange(ParamTypeBegin, Current);
+					}
+					for (const auto& ExistingDefault : Method.TypeParamDefaults)
+					{
+						if (!ExistingDefault.empty())
+						{
+							ReportErrorAt(ParamTypeLoc, "shorthand 'auto' parameter cannot follow a defaulted template parameter");
+							return false;
+						}
+					}
+					std::vector<FTemplateParameter> Existing = Method.TemplateParameters.GetParameters();
+					const std::size_t EnclosingCount = Method.TemplateParameters.GetEnclosingCount();
+					const std::string SyntheticName = "$auto_param_" + std::to_string(Existing.size());
+					FTemplateParameter Synthetic;
+					Synthetic.Name = SyntheticName;
+					Synthetic.Id = std::string(FileLabel) + ":shorthand:" + std::to_string(ParamTypeLoc.Line) + ":" + std::to_string(ParamTypeLoc.Column) + ":" + SyntheticName;
+					Synthetic.Kind = ETemplateParameterKind::Type;
+					Synthetic.Namespace = ActiveNamespacePrefix;
+					Synthetic.Location = ParamTypeLoc;
+					Synthetic.bIsAnonymousShorthand = true;
+					Existing.push_back(std::move(Synthetic));
+					Method.TemplateParameters.Assign(std::move(Existing), EnclosingCount);
+					Method.TypeParams.push_back(SyntheticName);
+					Method.TypeParamDefaults.emplace_back();
+					Param.ShorthandParamName = SyntheticName;
 				}
 				if (!ParseOptionalParamVariadic(Param, true))
 				{
@@ -994,6 +1035,11 @@ namespace VeroScript
 				Param.Name.assign(Previous().Lexeme);
 				if (!ParseArraySuffix(Param.TypeName))
 				{
+					return false;
+				}
+				if (Param.bIsShorthandAuto && Param.TypeName.find('[') != std::string::npos)
+				{
+					ReportErrorAt(Param.TypePlaceholder.Location, "shorthand 'auto' parameter cannot have an array suffix");
 					return false;
 				}
 				if (Param.bIsVariadic && CheckSymbol("["))
@@ -1030,6 +1076,25 @@ namespace VeroScript
 			}
 			Method.bIsConst = true;
 			Advance();
+		}
+
+		if (CheckSymbol("->"))
+		{
+			if (Method.bVirtual || Method.Name.rfind("operator", 0) == 0)
+			{
+				ReportErrorAt(Peek(), "trailing return type '->' is not allowed on virtual methods or operators");
+				return false;
+			}
+			if (!ParseOptionalTrailingReturnType(
+			        Method.ReturnPlaceholder,
+			        Method.ReturnType,
+			        Method.bHasTrailingReturn,
+			        Method.TrailingReturnArrowLocation,
+			        Method.TrailingReturnRange,
+			        false))
+			{
+				return false;
+			}
 		}
 
 		if (Method.Name.rfind("operator", 0) == 0)
@@ -1096,6 +1161,22 @@ namespace VeroScript
 			    Previous(),
 			    "final method must be marked virtual or override");
 			return false;
+		}
+		if (Method.bOverride)
+		{
+			if (Method.ReturnPlaceholder.IsPlaceholder() || Method.bHasTrailingReturn)
+			{
+				ReportErrorAt(Previous(), "override method must declare an explicit return type");
+				return false;
+			}
+			for (const auto& Param : Method.Parameters)
+			{
+				if (Param.bIsShorthandAuto)
+				{
+					ReportErrorAt(Param.TypePlaceholder.Location, "shorthand 'auto' parameter is not allowed on override methods");
+					return false;
+				}
+			}
 		}
 
 		if (!ParseOptionalWhereBounds(std::vector<std::string>(ActiveTypeParams.begin(), ActiveTypeParams.end()), Method.Bounds, "method"))
@@ -1237,12 +1318,16 @@ namespace VeroScript
 				{
 					Active.erase(Name);
 					Values.erase(Name);
+					TypePacks.erase(Name);
+					ValuePacks.erase(Name);
 				}
 			}
 			std::unordered_set<std::string>& Active;
 			std::unordered_map<std::string, FTemplateParameter>& Values;
+			std::unordered_set<std::string>& TypePacks;
+			std::unordered_set<std::string>& ValuePacks;
 			std::vector<std::string> Added;
-		} ParameterScope{ActiveTypeParams, ActiveValueParams, {}};
+		} ParameterScope{ActiveTypeParams, ActiveValueParams, ActiveTypePackParams, ActiveValuePackParams, {}};
 		while (Check(ETokenKind::Keyword) && (Peek().Lexeme == "static" || Peek().Lexeme == "constexpr"))
 		{
 			bool& Flag = Peek().Lexeme == "static" ? Method.bIsStatic : Method.bConstexpr;
@@ -1271,16 +1356,9 @@ namespace VeroScript
 			Method.bVirtual = true;
 			Advance();
 		}
-		Method.ReturnType = ParseReturnTypeName();
+		Method.ReturnType = ParseReturnTypeSpec(Method.ReturnPlaceholder, false, false);
 		if (bHasError)
 		{
-			return false;
-		}
-		if (Method.ReturnType == "auto")
-		{
-			ReportErrorAt(
-			    Previous(),
-			    "method return type cannot be 'auto'; use an explicit type");
 			return false;
 		}
 
@@ -1382,6 +1460,11 @@ namespace VeroScript
 				{
 					return false;
 				}
+				if (Param.bIsShorthandAuto && Param.TypeName.find('[') != std::string::npos)
+				{
+					ReportErrorAt(Param.TypePlaceholder.Location, "shorthand 'auto' parameter cannot have an array suffix");
+					return false;
+				}
 				if (!ParseOptionalParamDefault(Param, false))
 				{
 					return false;
@@ -1411,6 +1494,12 @@ namespace VeroScript
 			}
 			Method.bIsConst = true;
 			Advance();
+		}
+
+		if (CheckSymbol("->"))
+		{
+			ReportErrorAt(Peek(), "trailing return type '->' is not allowed on interface methods");
+			return false;
 		}
 
 		if (Method.Name.rfind("operator", 0) == 0)
@@ -1556,8 +1645,35 @@ namespace VeroScript
 	    const std::string_view TypeName,
 	    std::vector<FConstructorDecl>& OutConstructors,
 	    const EMemberAccess Access,
-	    FDeclMeta&& DeclMeta)
+	    FDeclMeta&& DeclMeta,
+	    std::vector<std::string> PrefixTypeParams,
+	    std::vector<std::string> PrefixTypeParamDefaults,
+	    FTemplateParameterList PrefixTemplateParameters)
 	{
+		const auto SavedTypeParams = ActiveTypeParams;
+		const auto SavedValueParams = ActiveValueParams;
+		const auto SavedTypePacks = ActiveTypePackParams;
+		const auto SavedValuePacks = ActiveValuePackParams;
+		struct FCtorTemplateScopeGuard
+		{
+			std::unordered_set<std::string>& Types;
+			std::unordered_map<std::string, FTemplateParameter>& Values;
+			std::unordered_set<std::string>& TypePacks;
+			std::unordered_set<std::string>& ValuePacks;
+			std::unordered_set<std::string> SavedTypes;
+			std::unordered_map<std::string, FTemplateParameter> SavedValues;
+			std::unordered_set<std::string> SavedTypePacks;
+			std::unordered_set<std::string> SavedValuePacks;
+			~FCtorTemplateScopeGuard()
+			{
+				Types = std::move(SavedTypes);
+				Values = std::move(SavedValues);
+				TypePacks = std::move(SavedTypePacks);
+				ValuePacks = std::move(SavedValuePacks);
+			}
+		} ScopeGuard{ActiveTypeParams, ActiveValueParams, ActiveTypePackParams, ActiveValuePackParams,
+		    SavedTypeParams, SavedValueParams, SavedTypePacks, SavedValuePacks};
+
 		const FSourceLocation Location = Peek().Location;
 		const bool bExplicit = Check(ETokenKind::Keyword) && Peek().Lexeme == "explicit";
 		if (bExplicit)
@@ -1575,6 +1691,33 @@ namespace VeroScript
 		Constructor.bExplicit = bExplicit;
 		Constructor.DeclMeta = std::move(DeclMeta);
 		Constructor.Location = Location;
+		Constructor.TypeParams = std::move(PrefixTypeParams);
+		Constructor.TypeParamDefaults = std::move(PrefixTypeParamDefaults);
+		Constructor.TemplateParameters = std::move(PrefixTemplateParameters);
+
+		for (const auto& Param : Constructor.TemplateParameters.GetParameters())
+		{
+			if (Param.Kind == ETemplateParameterKind::Type)
+			{
+				ActiveTypeParams.insert(Param.Name);
+				if (Param.bIsParameterPack)
+				{
+					ActiveTypePackParams.insert(Param.Name);
+				}
+			}
+			else
+			{
+				ActiveValueParams[Param.Name] = Param;
+				if (Param.bIsParameterPack)
+				{
+					ActiveValuePackParams.insert(Param.Name);
+				}
+			}
+		}
+		for (const auto& Name : Constructor.TypeParams)
+		{
+			ActiveTypeParams.insert(Name);
+		}
 
 		if (!MatchSymbol("("))
 		{
@@ -1634,7 +1777,9 @@ namespace VeroScript
 				{
 					return false;
 				}
-				if (!ParseOptionalParamVariadic(Param, false))
+				// 0.8.1 VAR-01 & PACK-01: constructors allow homogeneous variadics `S(int... xs)`
+				// and parameter packs `Holder(Args... args)`.
+				if (!ParseOptionalParamVariadic(Param, true))
 				{
 					return false;
 				}
@@ -1646,6 +1791,11 @@ namespace VeroScript
 				Param.Name.assign(Previous().Lexeme);
 				if (!ParseArraySuffix(Param.TypeName))
 				{
+					return false;
+				}
+				if (Param.bIsShorthandAuto && Param.TypeName.find('[') != std::string::npos)
+				{
+					ReportErrorAt(Param.TypePlaceholder.Location, "shorthand 'auto' parameter cannot have an array suffix");
 					return false;
 				}
 				if (!ParseOptionalParamDefault(Param, false))
@@ -1667,6 +1817,26 @@ namespace VeroScript
 			ReportErrorAt(Peek(), "expected ')' after constructor parameters");
 			return false;
 		}
+		if (!ParserDetail::HasValidTrailingDefaults(Constructor.Parameters))
+		{
+			ReportErrorAt(Previous(), "invalid variadic, parameter pack, or default parameter placement");
+			return false;
+		}
+		const bool bIsGenericCtor = !TemplateParameterNames(Constructor).empty();
+		if (bIsGenericCtor)
+		{
+			if (!ParseOptionalWhereBounds(TemplateParameterNames(Constructor), Constructor.Bounds, "constructor"))
+			{
+				return false;
+			}
+		}
+		if (Check(ETokenKind::Identifier) && Peek().Lexeme == "requires")
+		{
+			if (!ParseOptionalRequiresClause(bIsGenericCtor, Constructor.RequiresClause, "constructor"))
+			{
+				return false;
+			}
+		}
 
 		const bool bHasInitializerList = MatchSymbol(":");
 		if (bHasInitializerList)
@@ -1681,27 +1851,56 @@ namespace VeroScript
 				FBaseCtorInit BaseInit;
 				BaseInit.BaseName.assign(Previous().Lexeme);
 				BaseInit.Location = Previous().Location;
-				if (!MatchSymbol("("))
+				const bool bBraceDelimiter = MatchSymbol("{");
+				if (!bBraceDelimiter && !MatchSymbol("("))
 				{
-					ReportErrorAt(Peek(), "expected '(' after base constructor name");
+					ReportErrorAt(Peek(), "expected '(' or '{' after constructor initializer name");
 					return false;
 				}
-				if (!CheckSymbol(")"))
+				BaseInit.Delimiter = bBraceDelimiter ? EBraceInitDelimiter::Brace : EBraceInitDelimiter::Paren;
+				const char* CloseDelim = bBraceDelimiter ? "}" : ")";
+				if (bBraceDelimiter && CheckSymbol(","))
 				{
-					do
+					ReportErrorAt(Peek(), "unexpected ',' in initializer list");
+					return false;
+				}
+				if (!CheckSymbol(CloseDelim))
+				{
+					for (;;)
 					{
+						if (bBraceDelimiter && CheckSymbol(","))
+						{
+							ReportErrorAt(Peek(), "empty element in initializer list");
+							return false;
+						}
 						std::unique_ptr<FExpr> Arg = ParseCallArgument();
 						if (!Arg)
 						{
 							return false;
 						}
 						BaseInit.Args.push_back(std::move(Arg));
+						if (MatchSymbol(","))
+						{
+							if (bBraceDelimiter && CheckSymbol("}"))
+							{
+								BaseInit.bHasTrailingComma = true;
+								break;
+							}
+							if (bBraceDelimiter && CheckSymbol(","))
+							{
+								ReportErrorAt(Peek(), "unexpected ',' in initializer list");
+								return false;
+							}
+							continue;
+						}
+						break;
 					}
-					while (MatchSymbol(","));
 				}
-				if (!MatchSymbol(")"))
+				if (!MatchSymbol(CloseDelim))
 				{
-					ReportErrorAt(Peek(), "expected ')' after base constructor arguments");
+					ReportErrorAt(Peek(), bBraceDelimiter
+					    ? "expected '}' after constructor initializer arguments"
+					    : "expected ')' after base constructor arguments");
 					return false;
 				}
 				Constructor.BaseInits.push_back(std::move(BaseInit));
@@ -1818,14 +2017,9 @@ namespace VeroScript
 					    {Init.BaseName});
 					return false;
 				}
-				if (FieldIt->DefaultValue)
-				{
-					ReportErrorId(
-					    Init.Location,
-					    "diag.field_already_has_declaration_initializer",
-					    {Init.BaseName});
-					return false;
-				}
+				// 0.8.1 INIT-01 / I12: constructor member initializers may override a field's
+				// declaration default initializer; only duplicate explicit initializers in the
+				// same constructor initializer list are rejected here.
 				const std::string CanonicalFieldType(
 				    CanonicalizePrimitiveTypeKeyword(FieldIt->TypeName));
 				const bool bScalarField = CanonicalFieldType == "bool" || CanonicalFieldType == "char" || CanonicalFieldType == "short" || CanonicalFieldType == "int" || CanonicalFieldType == "long" || CanonicalFieldType == "float" || CanonicalFieldType == "double" || CanonicalFieldType == "int64" || CanonicalFieldType == "uint64" || CanonicalFieldType == "string" || CanonicalFieldType == "wstring" || CanonicalFieldType == "unsigned char" || CanonicalFieldType == "unsigned short" || CanonicalFieldType == "unsigned int" || CanonicalFieldType == "unsigned long";
@@ -1850,6 +2044,8 @@ namespace VeroScript
 				FieldInit.FieldName = std::move(Init.BaseName);
 				FieldInit.Args = std::move(Init.Args);
 				FieldInit.Location = Init.Location;
+				FieldInit.Delimiter = Init.Delimiter;
+				FieldInit.bHasTrailingComma = Init.bHasTrailingComma;
 				Constructor.FieldInits.push_back(std::move(FieldInit));
 			}
 			Constructor.BaseInits = std::move(RemainingBaseInits);

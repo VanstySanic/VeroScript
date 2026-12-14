@@ -11,7 +11,7 @@ Un servizio supporta chiamate concorrenti con output/errori separati e input imm
 ## SDK e integrazione
 
 ```cmake
-find_package(VeroScriptStb 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptStb 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Stb)
 ```
 

@@ -75,7 +75,7 @@ Pour fournir un générateur de paquet, définissez `FServices::WriteModulePacka
 }
 ```
 
-- **Actualisation incrémentale des ressources (`BUILD-01`)** : Les ressources d’archive pures sous `files` mettent à jour `.vsapp` sans recompiler `program/entry.bin` uniquement lorsque la preuve complète en trois phases (`CompileInputProofVersion = 2`) est inchangée et qu’aucun processeur `Cacheable = false` n’est actif ; sinon une reconstruction complète s’exécute automatiquement.
+- **Actualisation incrémentale des ressources (`BUILD-01`)** : Les ressources d’archive pures sous `files` mettent à jour `.vsapp` sans recompiler `program/entry.bin` uniquement lorsque la preuve complète en trois phases (`CompileInputProofVersion = 3`, reçu Build `cacheRevision = 7`) est inchangée et qu’aucun processeur `Cacheable = false` n’est actif ; sinon une reconstruction complète s’exécute automatiquement.
 
 <!-- docs-navigation -->
 

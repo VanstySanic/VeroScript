@@ -6,7 +6,7 @@ process. The SDK includes its matching VeroScript Interop library, standard
 library, localization and JavaScript AOT compiler.
 
 ```sh
-npm install ./veroscript-0.7.1-win-x64.tgz
+npm install ./veroscript-0.8.1-win-x64.tgz
 ```
 
 ```js

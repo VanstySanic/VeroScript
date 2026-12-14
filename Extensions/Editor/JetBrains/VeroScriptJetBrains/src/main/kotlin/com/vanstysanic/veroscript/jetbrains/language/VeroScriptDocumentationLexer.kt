@@ -34,18 +34,6 @@ internal class VeroScriptDocumentationLexer : DelegateLexer(VeroScriptLexer()) {
 		fun qualified(index: Int) = text(index + 1) == ":" && text(index + 2) == ":"
 		tokens.forEachIndexed { index, token ->
 			if (token.type == VeroScriptTokens.identifier) {
-				if (token.text == "requires") {
-					val prev = text(index - 1)
-					val next = text(index + 1)
-					val nextToken = tokens.getOrNull(index + 1)
-					if (prev in setOf("=", ")", ">", "const", "override", "final", "&", "|", "!") ||
-						next == "{" ||
-						(nextToken != null && nextToken.type == VeroScriptTokens.identifier) ||
-						(next == ":" && text(index + 2) == ":")) {
-						roles[token.start] = VeroScriptTokens.keyword
-						return@forEachIndexed
-					}
-				}
 				val role = when {
 					qualified(index) -> VeroScriptDocumentationTokens.qualifier
 					text(index - 1) in typeDeclarations -> VeroScriptDocumentationTokens.type

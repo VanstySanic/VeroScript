@@ -7,8 +7,8 @@ VeroScript는 C++ 호스트에 내장될 수 있습니다. 호스트는 일반�
 Core는 암시적 인터프리터를 제공하지 않습니다. 아래 예제는 별도로 배포되는 정적 바이트코드 VM을 사용합니다. 두 SDK 패키지를 찾고 두 대상을 링크한 뒤 각 엔진 설정 또는 Session을 명시적으로 구성하세요. 링크만으로는 백엔드가 선택되지 않습니다.
 
 ```cmake
-find_package(VeroScriptCpp 0.7.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.8.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -338,7 +338,7 @@ SDK `CppMinimal/memory.cpp` 예제와 Core
 
 ## 모듈 공개 매크로
 
-`Defines`와 `PredefinedMacros`는 각 모듈을 독립적으로 초기화합니다. Engine과 Session은 코어 모듈 로더를 사용합니다. 명시적 import는 `#define_export` 매크로를 가져오고 `export import`는 이를 다시 내보냅니다. 일반 `#define`은 비공개이며 `ImplicitImportPaths`는 선언만 가져옵니다. `SourceOverlays`에도 같은 규칙이 적용됩니다. [전처리기 참조](../../../../../../../VeroScript/Resources/Docs/User/ko-KR/language-basics/preprocessor.md)를 참고하세요.
+`Defines`와 `PredefinedMacros`는 각 모듈을 독립적으로 초기화합니다. Engine과 Session은 코어 모듈 로더를 사용합니다. 명시적 import는 `#export define` 매크로를 가져오고 `export import`는 이를 다시 내보냅니다(0.8.1에서는 기존 `#define_export` 표기가 컴파일 시점에 거부됩니다). 일반 `#define`은 비공개이며 `ImplicitImportPaths`는 선언만 가져옵니다. `SourceOverlays`에도 같은 규칙이 적용됩니다. [전처리기 참조](../../../../../../../VeroScript/Resources/Docs/User/ko-KR/language-basics/preprocessor.md)를 참고하세요.
 
 매크로 의존성을 수정한 뒤에는 파일 Session에서 `Reload()`를 호출하고 다시 실행하여 초기화를 완료하거나 `LoadSource()`로 수정한 소스를 로드하세요. 핫 리로드가 활성화되면 `Reload()`는 호환되는 전역 상태를 이관합니다. `LoadSource()`는 모듈을 교체하고 상태를 초기화합니다. 공개 매크로 인터페이스가 바이트코드 레이아웃을 바꾸므로 배포하는 `.vslib`/`.vsapp`를 현재 코어로 다시 빌드하고 네이티브 소비 프로그램도 일치하는 Core 및 C++ SDK로 다시 컴파일해야 합니다.
 
@@ -497,8 +497,8 @@ Core, C++ 임베딩, Application 소스는 `PathUtil::FromUtf8` / `ToUtf8`로 C+
 
 ## 바이트코드 캐시 키 (`CPP-01`) 및 증분 컴파일 옵션
 
-- **파일 바이트코드 캐시 (`vs-env-vsbc-v2`)**: C++ SDK 파일 캐시 키(`vs-env-vsbc-v2`)는 전체 유효 컴파일 정책(매크로 정의, 사전 정의 매크로, import/stdlib 경로, 순환 import 및 프로젝트 접근 정책, 활성 확장)을 모두 포함합니다. 컴파일 경고가 발생하면 소스 컴파일로 폴백하여 경고가 누락되지 않도록 보존합니다(`CPP-01`).
-- **증분 재사용 및 병렬 컴파일 (`FCompileReuseSession` / `FCompileOptions`)**: `FCompileOptions`는 기본값을 가진 `MaxParallelCompileThreads`, `IncrementalCacheDirectory`, `IncrementalCacheMaxBytes`(기본 64 MiB)를 구조체 끝에만 추가하여 집계 초기화와 C Interop ABI `0x102`를 유지합니다. `VSIC v1` 불일치·손상·`Cacheable = false` 프로세서·경고·쓰기 불가 시 조용히 메모리 내 컴파일로 폴백합니다.
+- **파일 바이트코드 캐시 (`vs-env-vsbc-v2`)**: C++ SDK 파일 캐시 키(`vs-env-vsbc-v2`)는 전체 유효 컴파일 정책(매크로 정의, 사전 정의 매크로, import/stdlib 경로, 순환 import 및 프로젝트 접근 정책, 활성 확장)을 모두 포함하며, `vs-env-proof-v1` 사이드카에 `ver=3`(`CompileInputProofVersion = 3`; 기존 `ver=2` 항목은 자동으로 무효화되어 재컴파일됨)을 기록합니다. 컴파일 경고가 발생하면 소스 컴파일로 폴백하여 경고가 누락되지 않도록 보존합니다(`CPP-01`).
+- **증분 재사용 및 병렬 컴파일 (`FCompileReuseSession` / `FCompileOptions`)**: `FCompileOptions`는 기본값을 가진 `MaxParallelCompileThreads`, `IncrementalCacheDirectory`, `IncrementalCacheMaxBytes`(기본 64 MiB)를 구조체 끝에만 추가하여 집계 초기화와 C Interop ABI `0x102`를 유지합니다. `VSIC v3` 불일치, 기존 `VSIC v1`/`v2` 샤드, 손상, `Cacheable = false` 프로세서, 경고, 쓰기 불가 시 조용히 메모리 내 컴파일로 폴백합니다.
 
 <!-- docs-navigation -->
 

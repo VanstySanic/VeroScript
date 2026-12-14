@@ -88,4 +88,22 @@ namespace VeroScript
 		}();
 		return Service;
 	}
+
+	std::shared_ptr<const INativeExtensionService> NativePackagePreparationServices()
+	{
+		static const auto Service = []
+		{
+			auto Services = std::make_shared<FNativePackagePreparationServices>();
+			Services->PreparePackageForEncoding = &VeroScript::PreparePackageForEncoding;
+			Services->PrepareOwnedPackageForEncoding = &VeroScript::PrepareOwnedPackageForEncoding;
+			Services->EncodePreparedPackage = &VeroScript::EncodePreparedPackage;
+			Services->GetPreparedPackageModule = &VeroScript::GetPreparedPackageModule;
+			Services->GetPreparedPackagePathProjection = &VeroScript::GetPreparedPackagePathProjection;
+			Services->GetPackageWorkloadCounters = &VeroScript::GetPackageWorkloadCounters;
+			Services->ResetPackageWorkloadCounters = &VeroScript::ResetPackageWorkloadCounters;
+			Services->EstimateBytecodeModuleBytes = &VeroScript::EstimateBytecodeModuleBytes;
+			return Services;
+		}();
+		return Service;
+	}
 }

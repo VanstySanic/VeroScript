@@ -933,7 +933,7 @@ int main() {
 		    "struct Plain { int value = 7; }; variant boxed = Plain(); int main() { return 0; }";
 		const std::string CustomVariant =
 		    "int copies = 0; struct Custom { int value = 99; Custom() = default; "
-		    "Custom(const ref Custom other) { value = other.value; copies++; } }; "
+		    "Custom(const Custom& other) { value = other.value; copies++; } }; "
 		    "variant boxed = variant(); int main() { Custom value = cast<Custom>(boxed); "
 		    "assert(copies > 0); return value.value; }";
 		FValue Box, Payload;

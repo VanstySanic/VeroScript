@@ -147,6 +147,27 @@ namespace VeroScript
 			return Active;
 		}
 
+		bool ArePhysicalInputsCurrent(const FCompileInputSnapshot& Physical)
+		{
+			if (Physical.ProofVersion != CompileInputProofVersion || !Physical.AreResolutionsCurrent())
+			{
+				return false;
+			}
+			for (const auto& File : Physical.Files)
+			{
+				CheckAnalysisCancellation();
+				FArtifactData Data;
+				std::string Error;
+				if (!ReadArtifactFile({File.PhysicalPath, {}, {}}, {File.Size, CheckAnalysisCancellation}, Data, Error) ||
+				    Data.Bytes.size() != File.Size ||
+				    InputDigest({reinterpret_cast<const char*>(Data.Bytes.data()), Data.Bytes.size()}) != File.Sha256)
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
 		FCompileInputSnapshot FTrackingScope::SnapshotView(
 		    bool Success, std::uint64_t ResolutionFingerprint, bool bIncludesGenerationPhases) const
 		{
@@ -156,6 +177,20 @@ namespace VeroScript
 			Copy.bIncludesGenerationPhases = bIncludesGenerationPhases;
 			Copy.bCacheable = Success && Copy.bComplete && Copy.bIncludesGenerationPhases &&
 			    !Copy.Files.empty() && Copy.ReuseFailures.empty();
+			return Copy;
+		}
+
+		FSessionInputProof FTrackingScope::SessionProofView(
+		    bool Success, std::uint64_t ResolutionFingerprint, bool bIncludesGenerationPhases) const
+		{
+			FSessionInputProof Copy = SessionProof;
+			Copy.ModuleResolutionFingerprint = ResolutionFingerprint;
+			Copy.ProofVersion = CompileInputProofVersion;
+			Copy.bIncludesGenerationPhases = bIncludesGenerationPhases;
+			if (!Success)
+			{
+				Copy.bSessionComplete = false;
+			}
 			return Copy;
 		}
 
@@ -173,12 +208,23 @@ namespace VeroScript
 			return std::move(Snapshot);
 		}
 
-		void FTrackingScope::Incomplete(std::string Reason)
+		void FTrackingScope::PhysicalIncomplete(std::string Reason)
 		{
 			Snapshot.bComplete = false;
 			if (std::find(Snapshot.ReuseFailures.begin(), Snapshot.ReuseFailures.end(), Reason) == Snapshot.ReuseFailures.end())
 			{
 				Snapshot.ReuseFailures.push_back(std::move(Reason));
+			}
+		}
+
+		void FTrackingScope::Incomplete(std::string Reason)
+		{
+			PhysicalIncomplete(Reason);
+			SessionProof.bSessionComplete = false;
+			if (std::find(SessionProof.IncompleteReasons.begin(), SessionProof.IncompleteReasons.end(), Reason) ==
+			    SessionProof.IncompleteReasons.end())
+			{
+				SessionProof.IncompleteReasons.push_back(std::move(Reason));
 			}
 		}
 
@@ -232,7 +278,8 @@ namespace VeroScript
 			{
 				Snapshot.Files.push_back({std::move(Canonical), std::move(Hash), Bytes.size(), Mask});
 			}
-			else if (Snapshot.Files[Entry.first->second].Sha256 != Hash)
+			else if (Snapshot.Files[Entry.first->second].Sha256 != Hash ||
+			         Snapshot.Files[Entry.first->second].Size != Bytes.size())
 			{
 				throw FInputChanged("compile input bytes changed during compilation: " + Canonical);
 			}
@@ -284,6 +331,71 @@ namespace VeroScript
 			}
 		}
 
+		void FTrackingScope::MergeSession(const FCompileInputSnapshot& PhysicalOther, const FSessionInputProof& SessionOther)
+		{
+			if (PhysicalOther.ProofVersion != CompileInputProofVersion ||
+			    SessionOther.ProofVersion != CompileInputProofVersion ||
+			    !SessionOther.bIncludesGenerationPhases || !SessionOther.bSessionComplete)
+			{
+				Incomplete("cached prepared session input proof is incomplete or legacy");
+				return;
+			}
+			if (!PhysicalOther.bComplete)
+			{
+				for (const auto& Failure : PhysicalOther.ReuseFailures)
+				{
+					PhysicalIncomplete(Failure);
+				}
+				if (PhysicalOther.ReuseFailures.empty())
+				{
+					PhysicalIncomplete("source overlay or memory input");
+				}
+			}
+			for (const auto& Res : PhysicalOther.Resolutions)
+			{
+				const auto Entry = Resolutions.emplace(PathUtil::IdentityKey(Res.RequestedPath), Snapshot.Resolutions.size());
+				if (Entry.second)
+				{
+					Snapshot.Resolutions.push_back(Res);
+				}
+				else if (!PathUtil::Equal(Snapshot.Resolutions[Entry.first->second].PhysicalPath, Res.PhysicalPath))
+				{
+					throw FInputChanged("compile input resolution changed during compilation: " + Res.RequestedPath);
+				}
+			}
+			for (const auto& File : PhysicalOther.Files)
+			{
+				const auto Entry = Files.emplace(PathUtil::IdentityKey(File.PhysicalPath), Snapshot.Files.size());
+				if (Entry.second)
+				{
+					Snapshot.Files.push_back(File);
+				}
+				else if (Snapshot.Files[Entry.first->second].Sha256 != File.Sha256 ||
+				         Snapshot.Files[Entry.first->second].Size != File.Size)
+				{
+					throw FInputChanged("compile input bytes changed during compilation: " + File.PhysicalPath);
+				}
+				else
+				{
+					Snapshot.Files[Entry.first->second].PurposeMask |= File.PurposeMask;
+				}
+			}
+			for (const auto& SuppliedEntry : SessionOther.Supplied)
+			{
+				const auto Key = PathUtil::IdentityKey(SuppliedEntry.LogicalPath);
+				const auto Entry = SuppliedIndex.emplace(Key, SessionProof.Supplied.size());
+				if (Entry.second)
+				{
+					SessionProof.Supplied.push_back(SuppliedEntry);
+				}
+				else if (SessionProof.Supplied[Entry.first->second].Sha256 != SuppliedEntry.Sha256 ||
+				         SessionProof.Supplied[Entry.first->second].Size != SuppliedEntry.Size)
+				{
+					throw FInputChanged("compile supplied input changed during compilation: " + SuppliedEntry.LogicalPath);
+				}
+			}
+		}
+
 		FTrackingSuspendScope::FTrackingSuspendScope() noexcept : Previous(Active)
 		{
 			Active = nullptr;
@@ -296,19 +408,30 @@ namespace VeroScript
 
 		void FTrackingScope::Supplied(std::string_view Path, std::string_view Bytes)
 		{
+			auto Hash = InputDigest(Bytes);
 			std::error_code Error;
 			const auto Canonical = Physical(PathUtil::FromUtf8(Path), Error);
 			const auto File = Files.find(PathUtil::IdentityKey(Canonical));
-			if (Error || File == Files.end())
+			if (!Error && File != Files.end() &&
+			    Snapshot.Files[File->second].Sha256 == Hash &&
+			    Snapshot.Files[File->second].Size == Bytes.size())
 			{
-				Incomplete("source overlay or memory input");
+				// Identical to an already-tracked physical read; proven by Snapshot.Files.
 				return;
 			}
-			const auto Index = File->second;
-			const auto Hash = InputDigest(Bytes);
-			if (Snapshot.Files[Index].Sha256 != Hash)
+
+			PhysicalIncomplete("source overlay or memory input");
+			const std::string LogicalPath = PathUtil::Normalize(std::string(Path));
+			const std::string LogicalKey = PathUtil::IdentityKey(LogicalPath);
+			const auto SuppliedSlot = SuppliedIndex.emplace(LogicalKey, SessionProof.Supplied.size());
+			if (SuppliedSlot.second)
 			{
-				Incomplete("source overlay or memory input");
+				SessionProof.Supplied.push_back({LogicalPath, std::move(Hash), Bytes.size()});
+			}
+			else if (SessionProof.Supplied[SuppliedSlot.first->second].Sha256 != Hash ||
+			         SessionProof.Supplied[SuppliedSlot.first->second].Size != Bytes.size())
+			{
+				throw FInputChanged("compile supplied input changed during compilation: " + LogicalPath);
 			}
 		}
 	}

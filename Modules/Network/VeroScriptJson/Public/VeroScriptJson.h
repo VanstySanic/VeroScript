@@ -91,7 +91,7 @@ namespace VeroScript::Json
 		Failed
 	};
 
-	inline constexpr const char* Version = "0.7.1";
+	inline constexpr const char* Version = "0.8.1";
 
 	struct FError
 	{

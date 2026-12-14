@@ -9,7 +9,7 @@ Crie serviços na thread principal da aplicação. Bombeie a fila nativa compart
 ## Usar o SDK nativo instalado
 
 ```cmake
-find_package(VeroScriptPlatform 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPlatform 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Platform)
 ```
 

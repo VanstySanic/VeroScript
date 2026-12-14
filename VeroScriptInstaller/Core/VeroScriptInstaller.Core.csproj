@@ -8,7 +8,7 @@
 		<ImplicitUsings>enable</ImplicitUsings>
 		<RootNamespace>VeroScriptInstaller.Core</RootNamespace>
 		<AssemblyName>VeroScriptInstaller.Core</AssemblyName>
-		<Version>0.7.1</Version>
+		<Version>0.8.1</Version>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 	</PropertyGroup>
 	<ItemGroup>

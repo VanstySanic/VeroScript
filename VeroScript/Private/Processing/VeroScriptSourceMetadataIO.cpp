@@ -464,84 +464,96 @@ namespace VeroScript
 			std::vector<std::string_view> Strings{};
 		};
 	}
-	bool EncodeSourceMetadata(const FSourceMetadataSnapshot& S,std::vector<std::uint8_t>& B,std::string& Error)
-	try
+	namespace
 	{
-		Error.clear();
-		B.clear();
-		FWriter W{B};
-		// Metadata identities and source labels repeat across syntax nodes. Keep
-		// their complete values while writing each distinct string only once.
-		W.bStringReferences = true;
-		W.U(SourceMetadataFormat);
-		W.U(static_cast<unsigned>(S.Retention));
-		if (static_cast<unsigned>(S.Retention) > 3)
+		bool EncodeSourceMetadataImpl(
+		    const FSourceMetadataSnapshot& S, std::vector<std::uint8_t>& B, std::string& Error, const bool bVerifyRoundTrip)
+		try
 		{
-			throw std::runtime_error("invalid metadata retention policy");
-		}
+			Error.clear();
+			B.clear();
+			FWriter W{B};
+			// Metadata identities and source labels repeat across syntax nodes. Keep
+			// their complete values while writing each distinct string only once.
+			W.bStringReferences = true;
+			W.U(SourceMetadataFormat);
+			W.U(static_cast<unsigned>(S.Retention));
+			if (static_cast<unsigned>(S.Retention) > 3)
+			{
+				throw std::runtime_error("invalid metadata retention policy");
+			}
 
-		W.List(S.Documents,
-			[&](const auto& D)
+			W.List(S.Documents,
+				[&](const auto& D)
+				{
+					W.Text(D.Id);
+					W.Text(D.ModuleId);
+					W.Text(D.Text);
+					W.List(D.LineOffsets,
+						[&](auto Offset)
+						{
+							W.U(Offset);
+						});
+					W.Comments(D.Comments);
+					W.List(D.Mappings,
+						[&](const auto& M)
+						{
+							W.U(M.Begin);
+							W.U(M.End);
+							W.Origin(M.Origin);
+						});
+				});
+			W.List(S.Nodes,
+				[&](const auto& N)
+				{
+					W.Text(N.Id);
+					W.Text(N.OwnerId);
+					W.Text(N.ParentId);
+					W.Text(N.Kind);
+					W.Text(N.Name);
+					W.Text(N.ModuleId);
+					W.Text(N.TypeName);
+					W.U(N.Target);
+					W.U(static_cast<unsigned>(N.CommentRetention));
+					W.Range(N.Range);
+					W.Origin(N.Origin);
+					W.Annotations(N.Annotations);
+					W.Comments(N.Comments);
+					W.Text(N.Documentation);
+				});
+			W.List(S.Definitions,
+				[&](const auto& D)
+				{
+					W.Text(D.Id);
+					W.Text(D.ProviderId);
+					W.Text(D.Name);
+					W.Text(D.Detail);
+					W.Text(D.Documentation);
+					W.Definitions(D.Arguments);
+					W.U(D.Targets);
+					W.U(D.CaseSensitive ? 1 : 0);
+				});
+			if (bVerifyRoundTrip && !DecodeSourceMetadata(B.data(), B.size(), Error))
 			{
-				W.Text(D.Id);
-				W.Text(D.ModuleId);
-				W.Text(D.Text);
-				W.List(D.LineOffsets,
-					[&](auto Offset)
-					{
-						W.U(Offset);
-					});
-				W.Comments(D.Comments);
-				W.List(D.Mappings,
-					[&](const auto& M)
-					{
-						W.U(M.Begin);
-						W.U(M.End);
-						W.Origin(M.Origin);
-					});
-			});
-		W.List(S.Nodes,
-			[&](const auto& N)
-			{
-				W.Text(N.Id);
-				W.Text(N.OwnerId);
-				W.Text(N.ParentId);
-				W.Text(N.Kind);
-				W.Text(N.Name);
-				W.Text(N.ModuleId);
-				W.Text(N.TypeName);
-				W.U(N.Target);
-				W.U(static_cast<unsigned>(N.CommentRetention));
-				W.Range(N.Range);
-				W.Origin(N.Origin);
-				W.Annotations(N.Annotations);
-				W.Comments(N.Comments);
-				W.Text(N.Documentation);
-			});
-		W.List(S.Definitions,
-			[&](const auto& D)
-			{
-				W.Text(D.Id);
-				W.Text(D.ProviderId);
-				W.Text(D.Name);
-				W.Text(D.Detail);
-				W.Text(D.Documentation);
-				W.Definitions(D.Arguments);
-				W.U(D.Targets);
-				W.U(D.CaseSensitive ? 1 : 0);
-			});
-		if (!DecodeSourceMetadata(B.data(), B.size(), Error))
+				B.clear();
+				return false;
+			}
+			return true;
+		}
+		catch (const std::exception& E)
 		{
+			Error = E.what();
 			B.clear();
 			return false;
 		}
-		return true;
 	}
-	catch (const std::exception& E)
+	bool EncodeSourceMetadata(const FSourceMetadataSnapshot& S,std::vector<std::uint8_t>& B,std::string& Error)
 	{
-		Error = E.what();
-		B.clear();
-		return false;
+		return EncodeSourceMetadataImpl(S, B, Error, true);
+	}
+	bool EncodeSourceMetadataForFingerprint(const FSourceMetadataSnapshot& S, std::vector<std::uint8_t>& B, std::string& Error)
+	{
+		return EncodeSourceMetadataImpl(S, B, Error, false);
 	}
 	bool EncodeCompileOperations(
 		const std::vector<FCompileGenerationOperation>& Ops, std::vector<std::uint8_t>& B, std::string& Error)

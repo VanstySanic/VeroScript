@@ -1260,9 +1260,10 @@ namespace
 		if (!Expect(CompiledSame.bSuccess && CompiledSame.Module && RunExit(*CompiledSame.Module, &BaseBindings, Code) && Code == 9,
 		        "CORE-05 CompileSource with same bindings returns 9"))
 			return false;
-		if (!Expect(CompiledSame.ReuseStatistics.ReusedParsedModules >= 1 &&
-		        CompiledSame.ReuseStatistics.ReusedDeferredFragments >= 1,
-		        "CORE-05 Inspect->Compile reuses stage syntax and deferred fragments"))
+		if (!Expect(CompiledSame.ReuseStatistics.ReusedPreparedPrograms >= 1 ||
+		        (CompiledSame.ReuseStatistics.ReusedParsedModules >= 1 &&
+		            CompiledSame.ReuseStatistics.ReusedDeferredFragments >= 1),
+		        "CORE-05 Inspect->Compile reuses prepared program or stage syntax and deferred fragments"))
 			return false;
 
 		// 2. Adding an unrelated host alias still achieves provable syntax hit via lookup proofs!
@@ -2190,17 +2191,58 @@ namespace
 				return false;
 			}
 		}
-		// 3. Legacy FormatVersion 1 shard is auto-invalidated and rewritten cleanly as v2.
+		// 3. Verify written shard header is VSIC v3, then verify legacy v1 and v2 shards are auto-invalidated and rewritten cleanly as v3.
 		const auto ShardPath = CacheDir / DiskIncrementalCache::MakeModuleCacheFileName(ScriptUtf8);
+		const auto ReadShardVersion = [&](const std::filesystem::path& P, std::uint32_t& OutVer) -> bool
+		{
+			std::ifstream In(P, std::ios::binary);
+			if (!In.is_open()) return false;
+			char Header[8]{};
+			if (!In.read(Header, 8)) return false;
+			if (std::memcmp(Header, DiskIncrementalCache::Magic, 4) != 0) return false;
+			OutVer = static_cast<std::uint32_t>(static_cast<std::uint8_t>(Header[4])) |
+			    (static_cast<std::uint32_t>(static_cast<std::uint8_t>(Header[5])) << 8u) |
+			    (static_cast<std::uint32_t>(static_cast<std::uint8_t>(Header[6])) << 16u) |
+			    (static_cast<std::uint32_t>(static_cast<std::uint8_t>(Header[7])) << 24u);
+			return true;
+		};
+		std::uint32_t InitialVer = 0;
+		if (!Expect(ReadShardVersion(ShardPath, InitialVer) && InitialVer == DiskIncrementalCache::FormatVersion && InitialVer == 3u,
+		        "INC-02 written shard has VSIC magic and FormatVersion 3"))
+		{
+			std::filesystem::remove_all(Dir, Ec);
+			return false;
+		}
 		{
 			std::ofstream Out(ShardPath, std::ios::binary | std::ios::trunc);
 			const std::uint8_t V1Header[16] = {'V', 'S', 'I', 'C', 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 			Out.write(reinterpret_cast<const char*>(V1Header), sizeof(V1Header));
 		}
 		const auto AfterV1 = VeroScriptCompile::CompileFile(ScriptUtf8, Opt);
+		std::uint32_t AfterV1Ver = 0;
 		if (!Expect(AfterV1.bSuccess && AfterV1.ReuseStatistics.DiskCacheInvalidations > 0 &&
-		        AfterV1.ReuseStatistics.DiskCacheWrites > 0,
-		        "INC-02 legacy v1 shard auto-invalidates and rewrites as v2"))
+		        AfterV1.ReuseStatistics.DiskCacheWrites > 0 &&
+		        ReadShardVersion(ShardPath, AfterV1Ver) && AfterV1Ver == 3u,
+		        "INC-02 legacy v1 shard auto-invalidates and rewrites as v3"))
+		{
+			std::filesystem::remove_all(Dir, Ec);
+			return false;
+		}
+		// 4. Legacy FormatVersion 2 shard is auto-invalidated, rewritten cleanly as v3, and hits on reopen.
+		{
+			std::ofstream Out(ShardPath, std::ios::binary | std::ios::trunc);
+			const std::uint8_t V2Header[16] = {'V', 'S', 'I', 'C', 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+			Out.write(reinterpret_cast<const char*>(V2Header), sizeof(V2Header));
+		}
+		const auto AfterV2 = VeroScriptCompile::CompileFile(ScriptUtf8, Opt);
+		std::uint32_t AfterV2Ver = 0;
+		const auto ReopenV3 = VeroScriptCompile::CompileFile(ScriptUtf8, Opt);
+		if (!Expect(AfterV2.bSuccess && AfterV2.ReuseStatistics.DiskCacheInvalidations > 0 &&
+		        AfterV2.ReuseStatistics.DiskCacheWrites > 0 &&
+		        ReadShardVersion(ShardPath, AfterV2Ver) && AfterV2Ver == 3u &&
+		        ReopenV3.bSuccess && ReopenV3.ReuseStatistics.DiskCacheHits > 0 &&
+		        ReopenV3.ReuseStatistics.ReusedFunctions >= 2,
+		        "INC-02 legacy v2 shard auto-invalidates, rewrites as v3, and hits cleanly on reopen"))
 		{
 			std::filesystem::remove_all(Dir, Ec);
 			return false;

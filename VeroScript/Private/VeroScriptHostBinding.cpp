@@ -2,14 +2,18 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptHostBinding.h"
+#include "VeroScriptHostBindingCatalog.h"
 #include "VeroScriptAnnotation.h"
 
 #include "VeroScriptRuntime.h"
 #include "VeroScriptNumericBindings.h"
+#include "ExecutionSupport/VeroScriptSha256.h"
 
+#include <atomic>
 #include <cctype>
 #include <exception>
 #include <charconv>
+#include <mutex>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -3219,11 +3223,202 @@ namespace VeroScript
 		}
 	}
 
+	namespace
+	{
+		std::atomic<std::uint64_t> GSnapshotDigestHits{0};
+		std::atomic<std::uint64_t> GSnapshotDigestComputes{0};
+		std::atomic<std::uint64_t> GFallbackExports{0};
+
+		bool IsValidLowercaseSha256(const std::string_view Digest) noexcept
+		{
+			if (Digest.size() != 64)
+			{
+				return false;
+			}
+			for (const char C : Digest)
+			{
+				const bool bHex = (C >= '0' && C <= '9') || (C >= 'a' && C <= 'f');
+				if (!bHex)
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+	}
+
+	class FRuntimeHostBindingCatalogSnapshot final
+		: public IHostBindingCatalog
+		, public IHostBindingCatalogDigest
+	{
+	public:
+		explicit FRuntimeHostBindingCatalogSnapshot(const FHostBindingRegistry& Source)
+			: Snapshot(Source)
+		{
+			Snapshot.bRuntimeSnapshot = true;
+		}
+
+		const std::vector<FNativeFunction>& GetNativeFunctions() const override
+		{
+			return Snapshot.GetNativeFunctions();
+		}
+		std::uint64_t GetRevision() const noexcept override
+		{
+			return Snapshot.GetRevision();
+		}
+		bool IsRuntimeSnapshot() const noexcept override
+		{
+			return true;
+		}
+		const std::vector<FHostFunctionDesc>& GetFunctions() const override
+		{
+			return Snapshot.GetFunctions();
+		}
+		const std::vector<FHostTypeDesc>& GetTypes() const override
+		{
+			return Snapshot.GetTypes();
+		}
+		const std::vector<FHostTypeAliasDesc>& GetTypeAliases() const override
+		{
+			return Snapshot.GetTypeAliases();
+		}
+		const std::vector<FGenericHostTypeTemplateDesc>& GetGenericTypeTemplates() const override
+		{
+			return Snapshot.GetGenericTypeTemplates();
+		}
+		const std::vector<FHostAnnotationDesc>& GetAnnotations() const override
+		{
+			return Snapshot.GetAnnotations();
+		}
+		const FHostFunctionDesc* FindFunction(const std::string_view Name) const override
+		{
+			return Snapshot.FindFunction(Name);
+		}
+		const FHostTypeDesc* FindType(const std::string_view Name) const override
+		{
+			return Snapshot.FindType(Name);
+		}
+		const FHostTypeDesc* FindType(const FHostTypeId Id) const override
+		{
+			return Snapshot.FindType(Id);
+		}
+		const FHostTypeAliasDesc* FindTypeAlias(const std::string_view Name) const override
+		{
+			return Snapshot.FindTypeAlias(Name);
+		}
+		const FGenericHostTypeTemplateDesc* FindGenericTypeTemplate(
+			const std::string_view Name) const override
+		{
+			return Snapshot.FindGenericTypeTemplate(Name);
+		}
+
+		bool GetCatalogSha256(std::string& OutSha256) const override
+		{
+			bool bComputedNow = false;
+			std::call_once(DigestOnce, [&]()
+			{
+				bComputedNow = true;
+				std::string Json;
+				if (ExportBindingCatalogJson(Snapshot, Json))
+				{
+					std::string Digest;
+					if (ExecutionSupport::Sha256(
+					        reinterpret_cast<const std::uint8_t*>(Json.data()),
+					        Json.size(),
+					        Digest) &&
+					    IsValidLowercaseSha256(Digest))
+					{
+						CachedDigest = std::move(Digest);
+						bDigestValid = true;
+					}
+				}
+				GSnapshotDigestComputes.fetch_add(1, std::memory_order_relaxed);
+			});
+			if (!bDigestValid)
+			{
+				OutSha256.clear();
+				return false;
+			}
+			if (!bComputedNow)
+			{
+				GSnapshotDigestHits.fetch_add(1, std::memory_order_relaxed);
+			}
+			OutSha256 = CachedDigest;
+			return true;
+		}
+
+	private:
+		FHostBindingRegistry Snapshot;
+		mutable std::once_flag DigestOnce;
+		mutable std::string CachedDigest;
+		mutable bool bDigestValid = false;
+	};
+
 	std::shared_ptr<const IHostBindingCatalog> FHostBindingRegistry::CreateRuntimeSnapshot() const
 	{
-		auto Result = std::make_shared<FHostBindingRegistry>(*this);
-		Result->bRuntimeSnapshot = true;
-		return Result;
+		return std::make_shared<FRuntimeHostBindingCatalogSnapshot>(*this);
+	}
+
+	bool ComputeBindingCatalogSha256(
+		const IHostBindingCatalog& Catalog,
+		std::string& OutSha256,
+		bool* OutUsedCachedDigest)
+	{
+		OutSha256.clear();
+		if (OutUsedCachedDigest)
+		{
+			*OutUsedCachedDigest = false;
+		}
+		if (Catalog.IsRuntimeSnapshot())
+		{
+			if (const auto* DigestProvider = dynamic_cast<const IHostBindingCatalogDigest*>(&Catalog))
+			{
+				if (DigestProvider->GetCatalogDigestVersion() == HostBindingCatalogDigestInterfaceVersion)
+				{
+					std::string Candidate;
+					if (DigestProvider->GetCatalogSha256(Candidate) && IsValidLowercaseSha256(Candidate))
+					{
+						if (dynamic_cast<const FRuntimeHostBindingCatalogSnapshot*>(&Catalog) == nullptr)
+						{
+							GSnapshotDigestHits.fetch_add(1, std::memory_order_relaxed);
+						}
+						OutSha256 = std::move(Candidate);
+						if (OutUsedCachedDigest)
+						{
+							*OutUsedCachedDigest = true;
+						}
+						return true;
+					}
+				}
+			}
+		}
+
+		std::string Json;
+		if (!ExportBindingCatalogJson(Catalog, Json))
+		{
+			return false;
+		}
+		std::string Digest;
+		if (!ExecutionSupport::Sha256(
+		        reinterpret_cast<const std::uint8_t*>(Json.data()),
+		        Json.size(),
+		        Digest) ||
+		    !IsValidLowercaseSha256(Digest))
+		{
+			return false;
+		}
+		GFallbackExports.fetch_add(1, std::memory_order_relaxed);
+		OutSha256 = std::move(Digest);
+		return true;
+	}
+
+	FHostBindingCatalogDigestStatistics GetHostBindingCatalogDigestStatistics() noexcept
+	{
+		return {
+			GSnapshotDigestHits.load(std::memory_order_relaxed),
+			GSnapshotDigestComputes.load(std::memory_order_relaxed),
+			GFallbackExports.load(std::memory_order_relaxed),
+		};
 	}
 
 	void FHostBindingRegistry::Swap(FHostBindingRegistry& Other) noexcept

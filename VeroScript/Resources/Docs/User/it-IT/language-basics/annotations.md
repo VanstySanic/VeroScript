@@ -35,8 +35,25 @@ Per impostazione predefinita, i nomi distinguono tra maiuscole e minuscole (case
 
 I criteri relativi al prefisso iniziale `@` variano in base al metodo di interrogazione:
 
-- `has_annotation(name)` accetta un prefisso iniziale `@` facoltativo (ad esempio, sia `has_annotation("@GuiWidget")` sia `has_annotation("GuiWidget")` corrispondono a `@GuiWidget`).
-- `find_annotations(name)` e `annotation_info.matches_name(name)` richiedono che la query corrisponda alla forma del prefisso `@` memorizzata: per `@GuiWidget` (memorizzato con `@`), `find_annotations("@guiwidget")` e `matches_name("@gUIwIDGET")` corrispondono con `case_sensitive = false`, mentre `find_annotations("guiwidget")` restituisce un array vuoto. Le annotazioni in stile macro registrate senza `@` (come `guimeta(...)`) vengono confrontate senza `@`.
+- `has_annotation(name)` accetta un prefisso iniziale `@` facoltativo (ad esempio, sia `has_annotation("@Note")` sia `has_annotation("Note")` corrispondono a `@Note`).
+- `find_annotations(name)` e `annotation_info.matches_name(name)` richiedono che la query corrisponda alla forma del prefisso `@` memorizzata: per `@Note` (memorizzato con `@`), `find_annotations("@Note")` corrisponde mentre `find_annotations("Note")` restituisce un array vuoto. Con `case_sensitive = false`, `find_annotations("@guiwidget")` e `matches_name("@gUIwIDGET")` corrispondono a `@GuiWidget`, mentre `find_annotations("guiwidget")` restituisce un array vuoto. Le annotazioni in stile macro registrate senza `@` (come `guimeta(...)`) vengono confrontate senza `@`.
+
+```VeroScript
+@Note(text="example")
+class Marked
+{
+};
+
+int main()
+{
+	type<Marked> info = type<Marked>();
+	assert(info.has_annotation("@Note"));
+	assert(info.has_annotation("Note"));
+	assert(len(info.find_annotations("@Note")) == 1);
+	assert(len(info.find_annotations("Note")) == 0);
+	return 0;
+}
+```
 
 ## Annotazioni su membri di enum e parametri
 

@@ -27,6 +27,27 @@ namespace VeroScript::ModuleAnalysisInternal
 		std::size_t NotWrittenTooLarge = 0;
 		std::size_t NotWrittenIncompleteProof = 0;
 		std::size_t Evictions = 0;
+		std::size_t ScopedTypeProofHits = 0;
+		std::size_t ScopedTypeProofFailed = 0;
+		std::size_t LookupIndexDeclarationBuilds = 0;
+		std::size_t LookupIndexNamespaceBuilds = 0;
+		std::size_t LookupIndexForwardBuilds = 0;
+		std::size_t ParsedGeneratedDeclarations = 0;
+		std::size_t ReusedGeneratedDeclarations = 0;
+		std::size_t GeneratedDeclCacheProofFailed = 0;
+		std::size_t GeneratedDeclCacheEvictions = 0;
+	};
+
+	struct FGeneratedDeclarationRequest
+	{
+		std::string Key;
+		std::string ModulePath;
+		const FProgram* Program = nullptr;
+		const std::unordered_set<std::string>* HostNames = nullptr;
+		const ModuleVisibility::FImportIndex* ImportIndex = nullptr;
+		const FParserLookupContext* LookupContext = nullptr;
+		const FDeferredSyntax* OwnerContext = nullptr;
+		std::size_t SourceBytes = 0;
 	};
 
 	struct FDeferredFragmentRequest
@@ -35,6 +56,7 @@ namespace VeroScript::ModuleAnalysisInternal
 		const FProgram* Program = nullptr;
 		const std::unordered_set<std::string>* HostNames = nullptr;
 		const ModuleVisibility::FImportIndex* ImportIndex = nullptr;
+		const FParserLookupContext* LookupContext = nullptr;
 		bool bBody = false;
 		bool bOutlineOnly = false;
 	};
@@ -65,6 +87,23 @@ namespace VeroScript::ModuleAnalysisInternal
 
 	void RecordDeferredFragmentParsed();
 	void RecordDeferredFragmentReused();
+	void RecordLookupIndexDeclarationBuild();
+	void RecordLookupIndexNamespaceBuild();
+	void RecordLookupIndexForwardBuild();
+
+	bool TryReuseGeneratedDeclaration(
+	    const FGeneratedDeclarationRequest& Request,
+	    std::unique_ptr<FProgram>& OutPart,
+	    std::vector<std::shared_ptr<const void>>& OutAnchors);
+
+	void StoreGeneratedDeclaration(
+	    const FGeneratedDeclarationRequest& Request,
+	    const FProgram& Part,
+	    std::shared_ptr<const VeroScriptParser::FLookupProof> Proof,
+	    std::vector<std::shared_ptr<const void>> Anchors);
+
+	void RecordGeneratedDeclarationParsed();
+	void RecordGeneratedDeclarationReused();
 
 	FDeferredFragmentStats ConsumeActiveDeferredStats();
 	void GetActiveSessionMemory(std::size_t& OutCurrentBytes, std::size_t& OutPeakBytes);

@@ -990,7 +990,7 @@ int main()
 		FDebugLoadOptions Options;
 		Options.ScriptCompileExtensions.VmBackendFactory = VeroScript::Test::VmFactory();
 		Options.SourceOverlays = {{"macro-debug/library.vs",
-		    "#define_export VALUE 42\n#define_export SAY(x) \\\nprint(x)\n"}};
+		    "#export define VALUE 42\n#export define SAY(x) \\\nprint(x)\n"}};
 		VeroScriptDebugSession MacroSession;
 		VeroScript::Test::Configure(MacroSession);
 		if (!Expect(MacroSession

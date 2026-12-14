@@ -1,6 +1,6 @@
 # VeroScriptAudio — Servicios de audio
 
-Audio proporciona contratos nativos independientes y enlaces opcionales `VS::Audio`. Utiliza `find_package(VeroScriptAudio 0.7.1 EXACT CONFIG REQUIRED)` y `VeroScript::Audio`, o el paquete agregado `VeroScriptVisual` con `COMPONENTS Audio`. El contrato base no necesita SDL, Threads, Platform ni Core. Los enlaces de scripts requieren el Core correspondiente y una fábrica de servicios suministrada. Instala el proveedor seleccionado para el acceso al hardware; SDL utiliza `audio/sdl3`, contrato `veroscript.audio`, versión 0.7.1.
+Audio proporciona contratos nativos independientes y enlaces opcionales `VS::Audio`. Utiliza `find_package(VeroScriptAudio 0.8.1 EXACT CONFIG REQUIRED)` y `VeroScript::Audio`, o el paquete agregado `VeroScriptVisual` con `COMPONENTS Audio`. El contrato base no necesita SDL, Threads, Platform ni Core. Los enlaces de scripts requieren el Core correspondiente y una fábrica de servicios suministrada. Instala el proveedor seleccionado para el acceso al hardware; SDL utiliza `audio/sdl3`, contrato `veroscript.audio`, versión 0.8.1.
 
 Las consultas de capacidades, dispositivos, estado de flujo y búferes inmutables en scripts son métodos `const` y funcionan con capturas por valor de solo lectura. Encolar muestras, consumir datos grabados, cambiar el estado del flujo y cerrar flujos requieren un receptor modificable; utiliza `mutable` o una captura por referencia modificable para esas devoluciones de llamada.
 

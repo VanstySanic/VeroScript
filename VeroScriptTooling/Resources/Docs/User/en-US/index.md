@@ -36,7 +36,7 @@ overlays have priority over disk files, so a workspace query sees unsaved
 imports. `FWorkspaceOptions` carries import paths, standard-library search roots,
 defines, predefined macros, implicit imports, project-wide access, and optional
 host-binding metadata. Both `FAnalyzeOptions` and `FWorkspaceOptions` also expose
-`IncrementalCacheDirectory` (to enable local `VSIC v1` disk incremental caching)
+`IncrementalCacheDirectory` (to enable local `VSIC v3` disk incremental caching)
 and `MaxParallelCompileThreads` (`0` uses the default bounded core policy, `1`
 forces single-threaded compilation).
 

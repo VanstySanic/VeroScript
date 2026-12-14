@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptCompiler.h"
+#include "Compiler/VeroScriptEmissionCache.h"
 #include "ConstantEvaluation/VeroScriptConstantBranches.h"
 #include "VeroScriptCompilerHostLookup.h"
+#include "VeroScriptCompilerPackSupport.h"
 #include "VeroScriptStaticInitializationDependencies.h"
 
 #include "VeroScriptAst.h"
@@ -74,9 +76,13 @@ namespace VeroScript
 		const auto ReturnIdentity = [&](const FMethodDecl& Method, const std::string& ModulePath,
 		                                const std::unordered_map<std::string, std::string>& Subst)
 		{
-			const auto Type = QualifyTypeName(NormalizeTypeAlias(
-			                                      SubstituteTypeNameWith(Method.ReturnType, Subst), ModulePath),
-			    ModulePath);
+			std::string Type;
+			if (!ResolveMethodReturnType(Method, std::string{}, ModulePath, Subst, Type, false))
+			{
+				Type = QualifyTypeName(NormalizeTypeAlias(
+				                           SubstituteTypeNameWith(Method.ReturnType, Subst), ModulePath),
+				    ModulePath);
+			}
 			return bBothConversions ? CanonicalTypeNameForCoercion(Type) : Type;
 		};
 		if (ReturnIdentity(Left, LeftModulePath, LeftSubst) != ReturnIdentity(Right, RightModulePath, RightSubst))
@@ -870,27 +876,66 @@ namespace VeroScript
 			{
 				ParamNames = Alias->TypeParams;
 			}
-			if (Arguments.size() > ParamNames.size())
+			const bool bAliasHasPack = !Alias->TemplateParameters.IsEmpty() &&
+			                           Alias->TemplateParameters.HasOwnParameterPack();
+			if (!bAliasHasPack && Arguments.size() > ParamNames.size())
 			{
 				ReportError("too many template arguments for type alias '" + Alias->Name + "'", CurrentEmitLocation);
 				return TypeName;
 			}
 
-			// Detect whether any explicit argument is an unresolved outer template parameter
-			// (e.g., during generic function deduction `template<T> T read(IntPair<T> v)`).
+			// Detect whether any explicit argument genuinely depends on an open template
+			// parameter in the current scope (e.g., during generic function deduction
+			// `template<T> T read(IntPair<T> v)` where `ActiveTypeSubst[T] == T`).
+			// Unknown identifiers, literals, or ill-typed arguments are NOT dependent.
+			const auto IsDependentTemplateArg = [&](const std::string& Arg) -> bool
+			{
+				if (Arg.find("@type_parameter_") != std::string::npos)
+				{
+					return true;
+				}
+				if (ActiveTypeSubst.empty())
+				{
+					return false;
+				}
+				auto IsIdentStart = [](const unsigned char Ch)
+				{
+					return (Ch >= 'a' && Ch <= 'z') || (Ch >= 'A' && Ch <= 'Z') || Ch == '_';
+				};
+				auto IsIdentChar = [&](const unsigned char Ch)
+				{
+					return IsIdentStart(Ch) || (Ch >= '0' && Ch <= '9');
+				};
+				for (std::size_t Pos = 0; Pos < Arg.size();)
+				{
+					if (IsIdentStart(static_cast<unsigned char>(Arg[Pos])))
+					{
+						const std::size_t Start = Pos;
+						++Pos;
+						while (Pos < Arg.size() && IsIdentChar(static_cast<unsigned char>(Arg[Pos])))
+						{
+							++Pos;
+						}
+						const std::string Token = Arg.substr(Start, Pos - Start);
+						if (const auto SubstIt = ActiveTypeSubst.find(Token);
+						    SubstIt != ActiveTypeSubst.end() &&
+						    (SubstIt->second == Token ||
+						        SubstIt->second.find("@type_parameter_") != std::string::npos))
+						{
+							return true;
+						}
+					}
+					else
+					{
+						++Pos;
+					}
+				}
+				return false;
+			};
 			bool bHasDependentArg = false;
 			for (const std::string& Arg : Arguments)
 			{
-				const auto SubstIt = ActiveTypeSubst.find(Arg);
-				if ((SubstIt == ActiveTypeSubst.end() || SubstIt->second == Arg) &&
-				    !Runtime::IsPrimitiveValueTypeName(Arg) && Arg != "void" &&
-				    Arg.find('<') == std::string::npos && Arg.find('.') == std::string::npos &&
-				    Arg.find("::") == std::string::npos && Arg.find('[') == std::string::npos &&
-				    Arg.find('(') == std::string::npos &&
-				    ResolveTypeLinkageNameExact(Arg, ReferenceModulePath).empty() &&
-				    !IsEnumTypeName(Arg) &&
-				    FindUserTypeAlias(Arg, ReferenceModulePath) == nullptr &&
-				    !(ActiveBindings && ActiveBindings->FindType(Arg)))
+				if (IsDependentTemplateArg(Arg))
 				{
 					bHasDependentArg = true;
 					break;
@@ -903,20 +948,46 @@ namespace VeroScript
 				const std::string SavedModule = CurrentModulePath;
 				const_cast<VeroScriptCompiler*>(this)->CurrentModulePath = ReferenceModulePath;
 				const bool bCompleted = CompleteTemplateArguments(
-				    Alias->TemplateParameters, Alias->ModulePath, BoundArgs, CurrentEmitLocation, false, nullptr, false);
+				    Alias->TemplateParameters, Alias->ModulePath, BoundArgs, CurrentEmitLocation, true, nullptr, false);
 				const_cast<VeroScriptCompiler*>(this)->CurrentModulePath = SavedModule;
 				if (!bCompleted)
 				{
-					// Fallback to lexical parameter-default completion if a value/type arg is dependent.
-					bHasDependentArg = true;
+					if (!bHasError)
+					{
+						ReportError("invalid template argument for type alias '" + Alias->Name + "'", CurrentEmitLocation);
+					}
+					return TypeName;
 				}
 			}
 			if (bHasDependentArg || Alias->TemplateParameters.IsEmpty())
 			{
-				BoundArgs = Arguments;
-				BoundArgs.resize(ParamNames.size());
+				if (bAliasHasPack && !ParamNames.empty())
+				{
+					const std::size_t PackIdx = ParamNames.size() - 1;
+					BoundArgs.clear();
+					BoundArgs.resize(ParamNames.size());
+					for (std::size_t I = 0; I < PackIdx && I < Arguments.size(); ++I)
+					{
+						BoundArgs[I] = Arguments[I];
+					}
+					std::vector<std::string> PackElems;
+					for (std::size_t I = PackIdx; I < Arguments.size(); ++I)
+					{
+						PackElems.push_back(Arguments[I]);
+					}
+					BoundArgs[PackIdx] = CompilerDetail::EncodePackBinding(PackElems);
+				}
+				else
+				{
+					BoundArgs = Arguments;
+					BoundArgs.resize(ParamNames.size());
+				}
 				for (std::size_t I = Arguments.size(); I < ParamNames.size(); ++I)
 				{
+					if (bAliasHasPack && I + 1 == ParamNames.size())
+					{
+						break;
+					}
 					std::string DefaultVal;
 					if (!Alias->TemplateParameters.IsEmpty())
 					{
@@ -946,12 +1017,61 @@ namespace VeroScript
 					}
 					BoundArgs[I] = std::move(DefaultVal);
 				}
+				if (!bHasDependentArg && Alias->TemplateParameters.IsEmpty())
+				{
+					const std::string SavedModule = CurrentModulePath;
+					auto* MutableThis = const_cast<VeroScriptCompiler*>(this);
+					MutableThis->CurrentModulePath = ReferenceModulePath;
+					bool bAllValid = true;
+					for (const std::string& BoundArg : BoundArgs)
+					{
+						const std::string Stripped = std::string(Runtime::StripAllConstQualifiers(BoundArg));
+						if (Stripped != "void" && !MutableThis->ValidateFieldTypeName(BoundArg, CurrentEmitLocation))
+						{
+							bAllValid = false;
+							break;
+						}
+					}
+					MutableThis->CurrentModulePath = SavedModule;
+					if (!bAllValid)
+					{
+						return TypeName;
+					}
+				}
 			}
 
 			// Decode `@value:` encoded value args back to integer/literal spellings for target substitution
 			// when substituting into fixed-array dimensions like `T items[N]` or template value args.
+			bool bAnyPackBound = false;
 			for (std::size_t I = 0; I < BoundArgs.size() && I < ParamNames.size(); ++I)
 			{
+				if (CompilerDetail::IsPackBinding(BoundArgs[I]))
+				{
+					bAnyPackBound = true;
+					std::vector<std::string> PackElems;
+					if (CompilerDetail::DecodePackBinding(BoundArgs[I], PackElems))
+					{
+						bool bDecodedValue = false;
+						for (auto& Elem : PackElems)
+						{
+							if (Elem.rfind("@value:", 0) == 0)
+							{
+								FTemplateArgument Decoded;
+								if (DecodeTemplateArgument(std::string_view(Elem).substr(7), Decoded) &&
+								    Decoded.Kind == ETemplateParameterKind::Value)
+								{
+									Elem = FormatTemplateArgument(Decoded);
+									bDecodedValue = true;
+								}
+							}
+						}
+						if (bDecodedValue)
+						{
+							BoundArgs[I] = CompilerDetail::EncodePackBinding(PackElems);
+						}
+					}
+					continue;
+				}
 				if (BoundArgs[I].rfind("@value:", 0) == 0)
 				{
 					FTemplateArgument Decoded;
@@ -962,7 +1082,19 @@ namespace VeroScript
 					}
 				}
 			}
-			TargetTypeName = SubstituteScopedTypeParameters(TargetTypeName, ParamNames, BoundArgs);
+			if (bAnyPackBound)
+			{
+				std::unordered_map<std::string, std::string> AliasSubst;
+				for (std::size_t I = 0; I < BoundArgs.size() && I < ParamNames.size(); ++I)
+				{
+					AliasSubst.emplace(ParamNames[I], BoundArgs[I]);
+				}
+				TargetTypeName = SubstituteTypeNameWith(TargetTypeName, AliasSubst);
+			}
+			else
+			{
+				TargetTypeName = SubstituteScopedTypeParameters(TargetTypeName, ParamNames, BoundArgs);
+			}
 		}
 		else if (!Arguments.empty())
 		{
@@ -1012,12 +1144,30 @@ namespace VeroScript
 	    std::string TypeName,
 	    const std::string& ReferenceModulePath) const
 	{
+		if (TypeName.find("decltype(") != std::string::npos && TypeName != "decltype(auto)")
+		{
+			std::string Resolved = TypeName;
+			if (ResolveDecltypeInCompoundType(
+			        Resolved, ReferenceModulePath, CurrentEmitLocation, !bInRequiresProbe && !bInPureSignatureQuery))
+			{
+				TypeName = std::move(Resolved);
+			}
+		}
 		if (Runtime::IsReferenceTypeName(TypeName))
 		{
-			const std::string Prefix = Runtime::IsConstReferenceTypeName(TypeName)
-			    ? "const ref "
-			    : "ref ";
-			return Prefix + NormalizeTypeAlias(std::string(Runtime::StripReferenceTypeName(TypeName)), ReferenceModulePath);
+			bool bConstRef = Runtime::IsConstReferenceTypeName(TypeName);
+			std::string Inner = NormalizeTypeAlias(std::string(Runtime::StripReferenceTypeName(TypeName)), ReferenceModulePath);
+			if (Runtime::HasTrailingConstQualifier(Inner))
+			{
+				Inner.erase(Inner.size() - 6);
+				bConstRef = true;
+			}
+			return (bConstRef ? "const ref " : "ref ") + Inner;
+		}
+		if (std::string Transformed;
+		    TryEvaluateTypeTraitTransform(TypeName, ReferenceModulePath, Transformed))
+		{
+			return Transformed;
 		}
 		if (Runtime::HasLeadingConstQualifier(TypeName) || Runtime::HasTrailingConstQualifier(TypeName))
 		{
@@ -2076,6 +2226,14 @@ namespace VeroScript
 				continue;
 			}
 			const std::uint16_t Slot = AddGlobal(GlobalName);
+			if (auto* Scope = FCompileEmissionScope::Current; Scope && Scope->ActiveTransaction.bActive)
+			{
+				Scope->RecordSideEffectRegistration(
+				    FCompileEmissionScope::FSideEffectRegistration::EKind::Global,
+				    ECaptureSideEffectCategory::GenericStaticField,
+				    GlobalName,
+				    Slot);
+			}
 			const std::string PreviousModulePath = CurrentModulePath;
 			CurrentModulePath = ModulePath;
 			// `ActiveTypeSubst` (live during a generic instantiation) maps `static T`

@@ -48,6 +48,10 @@ namespace VeroScript
 		std::string PendingLeadingName;
 		std::string PendingDefaultSource;
 		FSourceLocation PendingDefaultLocation;
+		// 0.8.1 PACK-01 / GEN-01: parameter pack identity (distinct from homogeneous
+		// array variadic `bIsVariadic`) and shorthand `auto` generic parameter marker.
+		bool bIsParameterPack = false;
+		bool bIsAnonymousShorthand = false;
 	};
 
 	/** Canonical parameter records with read-only, precomputed transport views. */
@@ -84,6 +88,42 @@ namespace VeroScript
 		bool IsEmpty() const noexcept
 		{
 			return Parameters.empty();
+		}
+
+		bool HasParameterPack() const noexcept
+		{
+			for (const auto &Param : Parameters)
+			{
+				if (Param.bIsParameterPack)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		bool HasOwnParameterPack() const noexcept
+		{
+			for (std::size_t Index = EnclosingCount; Index < Parameters.size(); ++Index)
+			{
+				if (Parameters[Index].bIsParameterPack)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		const FTemplateParameter *GetOwnParameterPack() const noexcept
+		{
+			for (std::size_t Index = EnclosingCount; Index < Parameters.size(); ++Index)
+			{
+				if (Parameters[Index].bIsParameterPack)
+				{
+					return &Parameters[Index];
+				}
+			}
+			return nullptr;
 		}
 
 	  private:

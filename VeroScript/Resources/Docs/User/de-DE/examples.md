@@ -81,6 +81,7 @@ Wählen Sie ein Thema, lesen Sie den Dateikommentar und die verlinkte Referenz, 
 | `constexpr.vs` | Skalare Werte zur Kompilierzeit, reine Funktionen und Laufzeitaufrufe. |
 | `template_methods_main.vs` (mit `template_methods_decl.vs`, `template_methods_impl.vs`) | Dateiübergreifende Deklarationen und Definitionen von Template-Methoden; die Begleitdateien dienen nur zum Import. |
 | `generic_constraints.vs` | Generische Constraints und `where`. |
+| `type_traits.vs` | [Compilezeit-Typmerkmale](standard-library/traits.md) (`std::traits`), variadische Packs und Fold-Ausdrücke, benannte Initialisierer, `decltype`, generische Lambdas, `if`-Initialisierer und strukturierte Bindungen. |
 | `lambda.vs` | Lambdas, initialisierte Wert-/Referenz-Captures, gemeinsam genutzte veränderliche Zähler und lokale `static`-Variablen bei erstem Durchlauf. |
 | `delegates.vs` | `std::delegate` / `std::multicast_delegate`, kleingeschriebene Member, Captures, Umbindung und Broadcast-Snapshots. |
 | `delegate_functions.vs` | Delegates auf benannte Funktionen, null bis drei Argumente; VM sowie C++-/C#-/Python-AOT. |

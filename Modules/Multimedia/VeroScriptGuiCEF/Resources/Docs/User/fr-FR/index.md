@@ -9,7 +9,7 @@ Créez la vue avec `FCefViewWidget::Create(Host, Service, Options, Error)`, liez
 ## SDK et intégration
 
 ```cmake
-find_package(VeroScriptGuiCEF 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptGuiCEF 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::GuiCEF)
 ```
 

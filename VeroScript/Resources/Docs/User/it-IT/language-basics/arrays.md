@@ -15,10 +15,10 @@ print(values[0]);
 print(len(values));
 ```
 
-È supportata anche l'inizializzazione con parentesi graffe:
+È supportata anche l'inizializzazione con parentesi graffe (sia nella forma copy-list sia in quella diretta con parentesi graffe, valutata rigorosamente da sinistra a destra); le forme multi-elemento tra parentesi tonde come `array<int> a(3, 4);` vengono rifiutate:
 
 ```VeroScript
-array<int> values = array<int>{1, 2, 3};
+array<int> values{1, 2, 3};
 ```
 
 Le operazioni comuni includono:
@@ -40,10 +40,10 @@ Gli array dinamici sono archiviati tramite un handle di contenitore condiviso. A
 
 ## Array nativi a dimensione fissa
 
-Un array nativo colloca la propria lunghezza dopo il tipo dell'elemento:
+Un array nativo colloca la propria lunghezza dopo il tipo dell'elemento e supporta sia `= {...}` sia l'inizializzazione diretta con parentesi graffe (`int numbers[3]{10, 20, 30};`), nonché gli structured binding a singolo livello (`auto [a, b, c] = numbers;`):
 
 ```VeroScript
-int numbers[3] = {10, 20, 30};
+int numbers[3]{10, 20, 30};
 ```
 
 La lunghezza fa parte del tipo. `int[3]`, `int[4]` e `array<int>` sono tipi diversi. Gli array nativi possono essere campi di struct e possono essere multidimensionali:
@@ -74,7 +74,7 @@ string first = names[0];
 names[1] = "Grace";
 ```
 
-Il risultato di un'espressione di indicizzazione ha il tipo dell'elemento. L'indice deve essere un intero compreso nell'intervallo valido dell'array corrente; un accesso fuori intervallo produce un errore di runtime.
+Il risultato di un'espressione di indicizzazione ha il tipo dell'elemento. Gli indici non interi (come `string`, `bool` o `double`) vengono rifiutati in fase di compilazione; un indice intero esterno all'intervallo valido dell'array corrente produce un errore di runtime.
 
 ## Iterazione su intervalli
 

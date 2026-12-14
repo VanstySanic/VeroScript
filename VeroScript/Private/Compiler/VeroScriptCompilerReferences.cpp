@@ -1025,6 +1025,13 @@ namespace VeroScript
 		const FSourceLocation& Location,
 		const bool bBorrow)
 	{
+		{
+			std::string ValidatedElementType;
+			if (!TryResolveExprTypeName(IndexExpression, ValidatedElementType) && HasError())
+			{
+				return false;
+			}
+		}
 		if (!CanEmitGetIndexRefChain(IndexExpression))
 		{
 			std::vector<const FExpr*> Indices;

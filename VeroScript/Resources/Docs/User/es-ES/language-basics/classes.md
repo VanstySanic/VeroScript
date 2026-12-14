@@ -45,7 +45,9 @@ public:
 Counter counter = Counter(10);
 ```
 
-Una lista de inicializadores de constructor puede invocar constructores de bases directas e inicializar campos de instancia directos antes del cuerpo del constructor. Las entradas de campos de la lista se inicializan en el orden de declaración de los campos. Un campo con inicializador de declaración no puede aparecer también en esta lista; consulta [Constantes](constants.md) para ver las reglas de los campos `const`.
+Una lista de inicializadores de constructor puede invocar constructores de bases directas e inicializar campos de instancia directos antes del cuerpo del constructor. Las entradas de campos de la lista se inicializan en el orden de declaración de los campos. Una lista de inicializadores de constructor puede anular el inicializador predeterminado de declaración de un campo (incluidos los campos `const`), omitiendo la evaluación del valor predeterminado anulado; los campos omitidos siguen utilizando sus valores predeterminados. Consulta [Constantes](constants.md) para ver las reglas de los campos `const`.
+
+Las clases no son agregados (a diferencia de los tipos `struct` que cumplen los requisitos), por lo que se inicializan a través de sus constructores. Las clases genéricas admiten la deducción de argumentos de plantilla de clase (CTAD) cuando los argumentos del constructor determinan los parámetros de tipo (por ejemplo, `Box b(42);` o `Box{42}` deduciendo `Box<int>`), y los constructores de clase pueden declarar un parámetro variádico tipado final (por ejemplo, `Counter(int... values)`).
 
 Durante la construcción o destrucción, las llamadas virtuales sobre el objeto utilizan la implementación perteneciente al tipo cuyo constructor o destructor se está ejecutando en ese momento, incluidas las llamadas a través de funciones auxiliares o métodos vinculados. Un constructor base no llama a una sobrescritura de la parte derivada aún sin inicializar. Llamar a un método virtual puro sin implementación en esa fase produce un error en tiempo de ejecución. Una vez finalizada la construcción, el despacho dinámico ordinario utiliza el tipo derivado real.
 

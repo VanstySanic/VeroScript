@@ -35,8 +35,25 @@ Namen unterscheiden standardmäßig zwischen Groß- und Kleinschreibung. Eine Er
 
 Die Regeln für ein führendes `@`-Präfix unterscheiden sich je nach Abfragemethode:
 
-- `has_annotation(name)` akzeptiert ein optionales führendes `@`-Präfix (beispielsweise stimmen sowohl `has_annotation("@GuiWidget")` als auch `has_annotation("GuiWidget")` mit `@GuiWidget` überein).
-- `find_annotations(name)` und `annotation_info.matches_name(name)` erfordern, dass die Abfrage der gespeicherten `@`-Präfixform entspricht: Für `@GuiWidget` (mit `@` gespeichert) passen `find_annotations("@guiwidget")` und `matches_name("@gUIwIDGET")` bei `case_sensitive = false`, während `find_annotations("guiwidget")` ein leeres Array zurückgibt. Makroähnliche Annotationen, die ohne `@` registriert wurden (wie `guimeta(...)`), werden ohne `@` abgeglichen.
+- `has_annotation(name)` akzeptiert ein optionales führendes `@`-Präfix (beispielsweise stimmen sowohl `has_annotation("@Note")` als auch `has_annotation("Note")` mit `@Note` überein).
+- `find_annotations(name)` und `annotation_info.matches_name(name)` erfordern, dass die Abfrage der gespeicherten `@`-Präfixform entspricht: Für `@Note` (mit `@` gespeichert) passt `find_annotations("@Note")`, während `find_annotations("Note")` ein leeres Array zurückgibt. Bei `case_sensitive = false` passen `find_annotations("@guiwidget")` und `matches_name("@gUIwIDGET")` auf `@GuiWidget`, während `find_annotations("guiwidget")` ein leeres Array zurückgibt. Makroähnliche Annotationen, die ohne `@` registriert wurden (wie `guimeta(...)`), werden ohne `@` abgeglichen.
+
+```VeroScript
+@Note(text="example")
+class Marked
+{
+};
+
+int main()
+{
+	type<Marked> info = type<Marked>();
+	assert(info.has_annotation("@Note"));
+	assert(info.has_annotation("Note"));
+	assert(len(info.find_annotations("@Note")) == 1);
+	assert(len(info.find_annotations("Note")) == 0);
+	return 0;
+}
+```
 
 ## Annotationen an Aufzählungsmitgliedern und Parametern
 

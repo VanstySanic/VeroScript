@@ -128,7 +128,8 @@ namespace VeroScript::Application
 				if (Input.read(reinterpret_cast<char*>(Footer.data()), Footer.size()) && std::equal(Magic.begin(), Magic.end(), Footer.begin()))
 				{
 					std::array<char, 7> Zeros{};
-					if (Padding && (!Input.read(Zeros.data(), Padding) || std::any_of(Zeros.begin(), Zeros.begin() + Padding, [](char C)
+					if (Padding && (!Input.read(Zeros.data(), static_cast<std::streamsize>(Padding)) ||
+					                std::any_of(Zeros.begin(), Zeros.begin() + static_cast<std::ptrdiff_t>(Padding), [](char C)
 					{
 						return C != 0;
 					})))

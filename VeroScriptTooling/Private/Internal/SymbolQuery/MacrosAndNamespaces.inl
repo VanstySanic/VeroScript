@@ -181,9 +181,11 @@ struct FPreprocessorDirectiveCompletionContext
 {
 	enum class EKind : std::uint8_t
 	{
-		// Completing `define` / `ifdef` / … right after `#`.
+		// Completing `define` / `export define` / `ifdef` / … right after `#`.
 		DirectiveName,
-		// Completing the macro name after `#define` / `#ifdef` / `#ifndef` / `#undef`.
+		// Completing `define` after `#export `.
+		ExportSecondWord,
+		// Completing the macro name after `#define` / `#export define` / `#ifdef` / `#ifndef` / `#undef`.
 		MacroName,
 		// Completing inside `#if` / `#elif` expression (`defined`, macros).
 		IfExpr,

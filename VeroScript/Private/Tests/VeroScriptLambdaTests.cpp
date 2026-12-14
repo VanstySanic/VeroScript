@@ -117,13 +117,26 @@ void main()
 	{
 		return EXIT_FAILURE;
 	}
-	for (const char* Type : {"auto", "fn()->int"})
+	for (const char* Type : {"auto", "fn(int)->int"})
 	{
-		if (!Expect(!CompileSource(std::string("void main(){") + Type + " f=[callback=[](){return 42;}]()->int{return callback();};}"),
-		        "an untyped initializer lambda cannot borrow the enclosing lambda target"))
+		if (!Expect(!CompileSource(std::string("void main(){") + Type + " f=[callback=[](x){return x;}](int v)->int{return callback(v);};}"),
+		        "an untyped-parameter initializer lambda cannot borrow the enclosing lambda target"))
 		{
 			return EXIT_FAILURE;
 		}
+	}
+	if (!RunSource(R"vs(
+void main()
+{
+	auto f = [callback = []() { return 42; }]() -> int { return callback(); };
+	fn()->int g = [callback = []() { return 42; }]() { return callback(); };
+	print(f());
+	print(g());
+}
+)vs",
+	        "42\n42\n", "0.8.1 LAM-01: zero-param capture initializer lambda deduces its own return type"))
+	{
+		return EXIT_FAILURE;
 	}
 	if (!RunSource(R"vs(
 int make(){return 99;}
@@ -414,8 +427,25 @@ void main()
 	{
 		return EXIT_FAILURE;
 	}
-	if (!Expect(!CompileSource("void main(){auto callback=[count=0]() mutable {++count;};}"),
-	        "auto lambda still requires an explicit return type"))
+	if (!RunSource(R"vs(
+void main()
+{
+	auto callback = [count = 0]() mutable { print(++count); };
+	callback();
+	callback();
+}
+)vs",
+	        "1\n2\n", "0.8.1 LAM-01: mutable auto lambda without return arrow deduces void"))
+	{
+		return EXIT_FAILURE;
+	}
+	if (!Expect(!CompileSource("void main(){auto bad = [](int x) -> auto { return x; };}"),
+	        "0.8.1 LAM-01: -> auto on lambda is rejected"))
+	{
+		return EXIT_FAILURE;
+	}
+	if (!Expect(!CompileSource("void main(){auto bad = [](x) { return x; };}"),
+	        "0.8.1 LAM-01: untyped parameter lambda without function context is rejected"))
 	{
 		return EXIT_FAILURE;
 	}

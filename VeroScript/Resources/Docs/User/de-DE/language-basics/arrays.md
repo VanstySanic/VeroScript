@@ -15,10 +15,10 @@ print(values[0]);
 print(len(values));
 ```
 
-Initialisierung mit geschweiften Klammern wird ebenfalls unterstützt:
+Initialisierung mit geschweiften Klammern (sowohl Kopierlisten- als auch direkte geschweifte Formen, strikt von links nach rechts ausgewertet) wird ebenfalls unterstützt; geklammerte Mehrelementformen wie `array<int> a(3, 4);` werden abgelehnt:
 
 ```VeroScript
-array<int> values = array<int>{1, 2, 3};
+array<int> values{1, 2, 3};
 ```
 
 Häufige Operationen umfassen:
@@ -40,10 +40,10 @@ Dynamische Arrays werden über ein gemeinsam genutztes Container-Handle gespeich
 
 ## Native Arrays fester Größe
 
-Ein natives Array gibt seine Länge hinter dem Elementtyp an:
+Ein natives Array gibt seine Länge hinter dem Elementtyp an und unterstützt sowohl `= {...}` als auch direkte geschweifte Initialisierung (`int numbers[3]{10, 20, 30};`) sowie einstufige Structured Bindings (`auto [a, b, c] = numbers;`):
 
 ```VeroScript
-int numbers[3] = {10, 20, 30};
+int numbers[3]{10, 20, 30};
 ```
 
 Die Länge ist Teil des Typs. `int[3]`, `int[4]` und `array<int>` sind unterschiedliche Typen. Native Arrays können Strukturfelder und mehrdimensional sein:
@@ -74,7 +74,7 @@ string first = names[0];
 names[1] = "Grace";
 ```
 
-Das Ergebnis eines Indizierungsausdrucks hat den Elementtyp. Der Index muss eine Ganzzahl im gültigen Bereich des aktuellen Arrays sein; ein Zugriff außerhalb des gültigen Bereichs verursacht einen Laufzeitfehler.
+Das Ergebnis eines Indizierungsausdrucks hat den Elementtyp. Nicht-ganzzahlige Indizes (wie `string`, `bool` oder `double`) werden zur Kompilierzeit abgelehnt; ein ganzzahliger Index außerhalb des gültigen Bereichs des aktuellen Arrays verursacht einen Laufzeitfehler.
 
 ## Bereichsiteration
 

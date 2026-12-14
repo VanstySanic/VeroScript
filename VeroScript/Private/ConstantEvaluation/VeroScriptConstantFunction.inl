@@ -179,7 +179,10 @@
 					}
 					return Result;
 				}
-				if (ValidatedFunctions.find(Function.Identity) == ValidatedFunctions.end())
+				const std::string ValidationKey = std::to_string(Function.Identity.size()) + ":" + Function.Identity + "|" +
+				    std::to_string(reinterpret_cast<std::uintptr_t>(Function.DeclarationContext)) + ":" +
+				    std::to_string(reinterpret_cast<std::uintptr_t>(Function.DefaultContext));
+				if (ValidatedFunctions.find(ValidationKey) == ValidatedFunctions.end())
 				{
 					auto Validation = ExecuteFunction(Function, {}, true, Depth + 1);
 					if (!Validation.Succeeded())
@@ -187,9 +190,9 @@
 						Validation.Reason += " [in " + Function.Identity + "]";
 						return Validation;
 					}
-					if (CanCache(Function.Identity.size() + 64))
+					if (CanCache(ValidationKey.size() + 64))
 					{
-						ValidatedFunctions.insert(Function.Identity);
+						ValidatedFunctions.insert(ValidationKey);
 					}
 				}
 				auto Result = ExecuteFunction(Function, Arguments, false, Depth + 1);
@@ -212,12 +215,34 @@
 				{
 					return Failure(EStatus::LimitExceeded, "constexpr call depth exceeded", Function.Body->Location);
 				}
-				std::string Key = Function.Identity;
+				std::string Key = std::to_string(Function.Identity.size()) + ":" + Function.Identity + "|" +
+				    std::to_string(reinterpret_cast<std::uintptr_t>(Function.DeclarationContext)) + ":" +
+				    std::to_string(reinterpret_cast<std::uintptr_t>(Function.DefaultContext)) + "|" +
+				    std::to_string(Arguments.size()) + "|";
+				bool bCacheable = !Validation;
 				for (const auto &Argument : Arguments)
 				{
-					Key += EncodeTemplateArgument({ETemplateParameterKind::Value, {}, Argument.Value});
+					if (!Argument.Succeeded())
+					{
+						bCacheable = false;
+					}
+					const std::string Encoded = EncodeTemplateArgument({ETemplateParameterKind::Value, {}, Argument.Value});
+					if (Encoded.empty())
+					{
+						bCacheable = false;
+						const auto &Type = Argument.Value.Type;
+						const std::string Fallback = Type.Name + "#" + std::to_string(Type.Width) + "#" +
+						    std::to_string((Type.bUnsigned ? 1u : 0u) | (Type.bBoolean ? 2u : 0u) | (Type.bEnum ? 4u : 0u) |
+						        (Type.bScopedEnum ? 8u : 0u)) +
+						    "#" + std::to_string(Argument.Value.Bits);
+						Key += "F" + std::to_string(Fallback.size()) + ":" + Fallback + ";";
+					}
+					else
+					{
+						Key += std::to_string(Encoded.size()) + ":" + Encoded + ";";
+					}
 				}
-				if (!Validation)
+				if (bCacheable)
 				{
 					if (const auto Found = CallCache.find(Key); Found != CallCache.end()) return Found->second;
 				}
@@ -302,7 +327,7 @@
 				if (Validation) return Constant({Function.ReturnType, 0}, Function.Body->Location);
 				if (Flow.Kind != EFlow::Return) return Failure(EStatus::Invalid, "constexpr call reached the end without returning", Function.Body->Location);
 				auto Result = ConvertTemplateConstant(Flow.Result.Value, Function.ReturnType, false, Function.Body->Location);
-				if (Result.Succeeded() && CanCache(Key.size() + 256))
+				if (bCacheable && Result.Succeeded() && CanCache(Key.size() + 256))
 				{
 					CallCache.emplace(Key, Result);
 				}

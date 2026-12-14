@@ -5,10 +5,13 @@
 `core.vs` 是标准库的聚合入口，通过 `export import` 重新导出以下模块：
 
 - `i18n.vs`
+- `traits.vs`
 - `memory.vs`
 - `math.vs`
 - `algorithm.vs`
 - `numeric.vs`
+- `bigint.vs`
+- `rational.vs`
 - `random.vs`
 - `io.vs`
 - `string.vs`
@@ -29,6 +32,7 @@ import "core.vs";
 字符串格式化、文件操作、并发任务和事件委托的具体签名分别见对应模块文档。
 
 - [应用国际化 — std::i18n](i18n.md): `std::i18n`
+- [编译期类型萃取 — std::traits](traits.md): `std::traits`
 
 编译扩展显式导入 `compiler.vs`。`core.vs` 不重导出此模块，普通运行时代码仅导入它不会获得编译权限。
 

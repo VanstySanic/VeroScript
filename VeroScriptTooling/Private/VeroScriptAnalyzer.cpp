@@ -8,6 +8,7 @@
 #include "VeroScriptDiagnosticUtil.h"
 #include "VeroScriptOverlayUtil.h"
 #include "VeroScriptPath.h"
+#include "Internal/VeroScriptEditingHints.inl"
 
 #include <fstream>
 #include <sstream>
@@ -55,6 +56,7 @@ namespace VeroScript::Tooling
 					Map = It->second;
 					return true;
 				});
+			Detail::EditingHints::AppendEditingHints(CompileResult, Source, FallbackFileLabel, Result);
 			return Result;
 		}
 

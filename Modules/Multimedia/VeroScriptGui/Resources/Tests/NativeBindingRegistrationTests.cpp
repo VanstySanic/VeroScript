@@ -9,6 +9,7 @@
 #include "VeroScriptApplication.h"
 #include "VeroScriptGuiContext.h"
 #include "VeroScriptModuleEnvironment.h"
+#include "VeroScriptNativeScriptServices.h"
 #include "VeroScriptPath.h"
 #include <filesystem>
 #endif
@@ -290,6 +291,104 @@ namespace
 		}
 	}
 
+	void CheckGui01LegacyFallbackAndProjectionConflicts()
+	{
+		// 1. Legacy 0.3.1 service fallback vs single-pass path must produce byte-for-byte identical output.
+		const std::string EntryPath = "C:/gui01-native-test/app/main.vs";
+		auto Compiled = VeroScriptCompile::CompileSource(
+		    "int gCount = 5;\n"
+		    "int main() { return gCount; }\n",
+		    EntryPath);
+		Require(Compiled.bSuccess && Compiled.Module, "GUI-01 legacy fallback compile failed");
+		Compiled.Module->StringPool.push_back("veroscript.gui.module:C:/gui01-native-test/app/sub/page.vswml");
+
+		FPackageBuildOptions Package;
+		Package.Kind = EPackageKind::Application;
+		Package.PackageName = "gui01.legacy.compare";
+		Package.PackageVersion = 4;
+		Package.bStripDebugInfo = true;
+
+		std::vector<std::uint8_t> SinglePassBytes, LegacyBytes;
+		std::string Error;
+		Gui::ResetGuiArtifactWorkloadCounters();
+		ResetPackageWorkloadCounters();
+		Require(Gui::BuildGuiArtifact(Compiled, Package, SinglePassBytes, Error),
+		    "GUI-01 single-pass BuildGuiArtifact failed: " + Error);
+		const auto SinglePassStats = Gui::GetGuiArtifactWorkloadCounters();
+		Require(SinglePassStats.IntermediatePackageEncodes == 0 &&
+		        SinglePassStats.IntermediatePackageDecodes == 0 &&
+		        SinglePassStats.FinalPackageEncodes == 1 &&
+		        SinglePassStats.LegacyFallbackBuilds == 0,
+		    "GUI-01 single-pass path counters mismatch");
+
+		Gui::ResetGuiArtifactWorkloadCounters();
+		ResetPackageWorkloadCounters();
+		Require(Gui::BuildGuiArtifactWithLegacyPackageService(Compiled, Package, LegacyBytes, Error),
+		    "GUI-01 legacy 0.3.1 fallback BuildGuiArtifact failed: " + Error);
+		const auto LegacyStats = Gui::GetGuiArtifactWorkloadCounters();
+		Require(LegacyStats.LegacyFallbackBuilds == 1 &&
+		        LegacyStats.IntermediatePackageEncodes == 1 &&
+		        LegacyStats.IntermediatePackageDecodes == 1 &&
+		        LegacyStats.FinalPackageEncodes == 1 &&
+		        LegacyBytes == SinglePassBytes,
+		    "GUI-01 legacy 0.3.1 fallback must produce identical bytes to single-pass path");
+
+		// 2. Projection base conflict & slot mismatch must be explicitly rejected.
+		FBytecodeModule Portable;
+		Portable.EntryModulePath = "<vslib:pkg:module-entry>";
+		FBytecodeFunction Fn0, Fn1;
+		Fn0.ModulePath = "<vslib:pkg:module-shared>";
+		Fn1.ModulePath = "<vslib:pkg:module-shared>";
+		Portable.Functions.push_back(Fn0);
+		Portable.Functions.push_back(Fn1);
+
+		// Two different original relative bases projecting to the SAME packaged path -> conflict!
+		FPackagePathProjection ConflictProjection;
+		ConflictProjection.Entry = {EntryPath, Portable.EntryModulePath};
+		ConflictProjection.Functions = {
+		    {"C:/gui01-native-test/app/a.vs", "<vslib:pkg:module-shared>"},
+		    {"C:/gui01-native-test/app/b.vs", "<vslib:pkg:module-shared>"}
+		};
+		Require(!Gui::ValidateGuiArtifactPathProjectionForTest(Portable, ConflictProjection, EntryPath, {}, Error) &&
+		        Error.rfind("gui.artifact.module_base_conflict:", 0) == 0,
+		    "GUI-01 base conflict was not rejected: " + Error);
+
+		// Same original relative base projecting to the same packaged path -> deduplicated, succeeds!
+		FPackagePathProjection DedupProjection;
+		DedupProjection.Entry = {EntryPath, Portable.EntryModulePath};
+		DedupProjection.Functions = {
+		    {"C:/gui01-native-test/app/a.vs", "<vslib:pkg:module-shared>"},
+		    {"C:/gui01-native-test/app/a.vs", "<vslib:pkg:module-shared>"}
+		};
+		Require(Gui::ValidateGuiArtifactPathProjectionForTest(Portable, DedupProjection, EntryPath, {}, Error),
+		    "GUI-01 identical mapping deduplication failed: " + Error);
+
+		// Framework vs non-framework projecting to the same packaged path -> conflict!
+		FPackagePathProjection FrameworkConflictProjection;
+		FrameworkConflictProjection.Entry = {EntryPath, Portable.EntryModulePath};
+		FrameworkConflictProjection.Functions = {
+		    {"veroscript.gui.framework/Widget.vs", "<vslib:pkg:module-shared>"},
+		    {"C:/gui01-native-test/app/a.vs", "<vslib:pkg:module-shared>"}
+		};
+		Require(!Gui::ValidateGuiArtifactPathProjectionForTest(Portable, FrameworkConflictProjection, EntryPath, {}, Error) &&
+		        Error.rfind("gui.artifact.module_base_conflict:", 0) == 0,
+		    "GUI-01 framework vs non-framework conflict was not rejected: " + Error);
+
+		// Slot mismatch (packaged path in projection does not match portable module slot) -> rejected!
+		FPackagePathProjection SlotMismatchProjection = DedupProjection;
+		SlotMismatchProjection.Functions[1].PackagedPath = "<vslib:pkg:module-other>";
+		Require(!Gui::ValidateGuiArtifactPathProjectionForTest(Portable, SlotMismatchProjection, EntryPath, {}, Error) &&
+		        Error == "gui.artifact.module_mapping_mismatch",
+		    "GUI-01 slot mismatch was not rejected: " + Error);
+
+		// Empty/non-empty mismatch -> rejected!
+		FPackagePathProjection EmptyMismatchProjection = DedupProjection;
+		EmptyMismatchProjection.Functions[0].OriginalPath.clear();
+		Require(!Gui::ValidateGuiArtifactPathProjectionForTest(Portable, EmptyMismatchProjection, EntryPath, {}, Error) &&
+		        Error == "gui.artifact.module_mapping_mismatch",
+		    "GUI-01 empty original path with non-empty packaged path was not rejected: " + Error);
+	}
+
 #endif
 } // namespace
 
@@ -313,6 +412,7 @@ int main()
 #if defined(VEROSCRIPT_WITH_APPLICATION)
 			CheckPreparation(Registry);
 			CheckStyleEnvironmentIsolation(Registry);
+			CheckGui01LegacyFallbackAndProjectionConflicts();
 #else
 			std::cout << "Application style environment isolation not covered: Application support disabled\n";
 #endif

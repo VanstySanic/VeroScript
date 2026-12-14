@@ -49,7 +49,11 @@ int number = 1;
 update(number); // sélectionne int& (une lvalue modifiable préfère T& à const T&)
 ```
 
-Plusieurs surcharges viables sont comparées par paires selon la dominance de Pareto : un candidat gagne s'il n'est pas moins bon sur aucun paramètre et strictement meilleur sur au moins un. Pour une correspondance de type exacte sur une lvalue mutable, `T&` l'emporte sur `const T&`, et tous deux l'emportent sur les conversions numériques implicites (par exemple, `f(int&)` l'emporte sur `f(double)` lorsqu'elle est appelée avec une variable `int` `a` ; écrivez `f(cast<double>(a))` pour sélectionner la surcharge `double` par valeur). Une surcharge par valeur `f(T)` et une surcharge par référence `f(T&)` du même type exact sont ambiguës sur `f(x)` et peuvent être désambiguïsées avec `f(&x)`.
+Plusieurs surcharges viables sont comparées par paires selon la dominance de Pareto : un candidat gagne s'il n'est pas moins bon sur aucun paramètre et strictement meilleur sur au moins un :
+
+- **Un paramètre unique de même type préfère le passage par valeur** : lorsque `f(T)` et `f(T&)` (ou `f(const T&)`) présentent des correspondances également exactes sur un seul paramètre, `f(x)` sélectionne `f(T)` par valeur (et un temporaire préfère également `f(T)` à `f(const T&)`) ; écrivez `f(&x)` pour sélectionner `f(T&)`. Lorsque seules `f(T&)` et `f(const T&)` sont viables, une lvalue mutable préfère `f(T&)` et une lvalue en lecture seule préfère `f(const T&)`. Toutes deux l'emportent sur les conversions numériques implicites (par exemple, `f(int&)` l'emporte sur `f(double)` pour une variable `int` `a` ; écrivez `f(cast<double>(a))` pour sélectionner `f(double)`).
+- **Ambiguïté réelle multiparamètre** : lorsque différents paramètres favorisent différents candidats (par exemple `f(int, int&)` contre `f(int&, int)` appelé avec `f(a, b)`), aucun candidat ne domine sur tous les paramètres et l'appel est rejeté comme réellement ambigu ; levez l'ambiguïté avec `f(a, &b)` ou `f(&a, b)`.
+- **Le `&x` sur site d'appel ne s'applique pas aux opérateurs** : le `&x` explicite est un marqueur d'argument d'appel uniquement pour les fonctions, méthodes et constructeurs, jamais pour les expressions d'opérateurs (`a + b`, `a[i]`).
 
 ## Surcharges génériques
 
@@ -69,7 +73,7 @@ Fournissez des arguments de type explicites ou ajustez les paramètres lorsque l
 
 ## Surcharges des opérateurs
 
-Les surcharges d'opérateurs suivent les mêmes règles de correspondance des candidats. Un opérateur membre inclut l'objet actuel implicite, tandis qu'un opérateur non membre utilise des opérandes explicites ; ses types de paramètres et de retour doivent satisfaire aux règles d’implémentation de l’opérateur. Voir [Opérateurs](../language-basics/operators.md) pour les déclarations.
+Les surcharges d'opérateurs suivent les mêmes règles de correspondance des candidats par dominance de Pareto (y compris la préférence par valeur sur opérande unique par opposition à l'ambiguïté réelle multi-opérande lorsque les opérandes favorisent différents candidats), sans le marqueur `&x` sur site d'appel. Un opérateur membre inclut l'objet actuel implicite, tandis qu'un opérateur non membre utilise des opérandes explicites ; ses types de paramètres et de retour doivent satisfaire aux règles d’implémentation de l’opérateur. Voir [Opérateurs](../language-basics/operators.md) pour les déclarations.
 
 <!-- docs-navigation -->
 

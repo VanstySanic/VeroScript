@@ -83,7 +83,9 @@ Les templates de classes, structures et fonctions libres dont les paramètres
 sont uniquement `typename`/`class` sont abaissés en génériques ouverts VeroScript,
 avec des types par défaut finaux autorisés.
 Les attributs sont abaissés en annotations VeroScript ; les attributs de
-paramètres restent réservés à BindGen. Les définitions hors classe et membres
+paramètres C++ sont rejetés par le transpileur C++ (qui ne les mappe pas encore
+vers les annotations de paramètres VeroScript) et restent conservés par BindGen.
+Les définitions hors classe et membres
 statiques correspondants sont fusionnés en mode projet.
 
 Les opérations de propriété, pointeurs arbitraires, RTTI, coroutines, formes

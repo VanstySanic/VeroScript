@@ -36,6 +36,7 @@ veroscript definite_assignment.vs
 veroscript generic_type_aliases.vs
 veroscript two_level_const.vs
 veroscript parameter_annotations.vs
+veroscript type_traits.vs
 veroscript --check language_features.vs
 veroscript --backend=vm portable_basics.vs
 ```
@@ -75,7 +76,8 @@ The examples are grouped by purpose:
 - Templates: `method_templates.vs` shows instance/static method parameters and
   typed callable references; `value_template_parameters.vs` shows checked integer,
   enum and dependent-type constants and fixed array extents.
-  `template_methods_main.vs` imports a declaration and its separate implementation.
+  `template_methods_main.vs` (with `template_methods_decl.vs` and
+  `template_methods_impl.vs`) imports a declaration and its separate implementation.
   These use Core VM/Mixed/JIT or Core AOT. Independent source exporters report
   unsupported template features before producing output.
 
@@ -92,7 +94,7 @@ The examples are grouped by purpose:
   `integer_aliases.vs`,
   `numeric_primitives.vs`, `parameter_annotations.vs`,
   `pure_virtual_out_of_class.vs`, `template_prefix.vs`, `static_members.vs`,
-  `two_level_const.vs`,
+  `two_level_const.vs`, `type_traits.vs`,
   `operators.vs`, `ref_foreach.vs`, `reference_returns.vs`, `reflection.vs`,
   `reflection_executable.vs`,
   and `language_features.vs`. `definite_assignment.vs` demonstrates deferred
@@ -104,7 +106,10 @@ The examples are grouped by purpose:
   `shared<T>`/`handle<T>` construction, `get()`, direct method forwarding,
   `weak<const C>::lock()`, and `const_cast<T>`; `parameter_annotations.vs`
   demonstrates enum member and callable parameter prefix annotations with
-  reflection. `standard_namespace.vs` also demonstrates
+  reflection. `type_traits.vs` demonstrates `std::traits` compile-time queries
+  and transformations, variadic parameter packs and fold expressions, designated
+  initializers, `decltype`, generic lambdas, `if`-initializers, and local
+  structured bindings. `standard_namespace.vs` also demonstrates
   explicit `cast<T>` and non-throwing `try_cast<T>` conversions.
   `reflection.vs` also demonstrates a `mutable` field and its reflected
   `is_mutable()` metadata.
@@ -144,7 +149,7 @@ The examples are grouped by purpose:
   `reexport_main.vs`. Run `macro_scope.vs` to see that `import` makes an
   exported function available while ordinary `#define` macros stay private.
   `macro_exports.vs` imports `macro_exports_facade.vs`, which re-exports
-  `macro_exports_module.vs`; it exercises `#define_export`, object/function/variadic
+  `macro_exports_module.vs`; it exercises `#export define`, object/function/variadic
   macros and private isolation, printing `public=42 private-result=7`.
   `alias_exports.vs` imports `alias_exports_module.vs` directly and prints
   `alias exports: direct 42`; `alias_reexports.vs` imports the same declarations
@@ -177,6 +182,7 @@ The examples are grouped by purpose:
   complete `.vslib` library and `.vsapp` application workflow.
 
 Most files are standalone. A file that is imported by another example, such as
+`template_methods_decl.vs`, `template_methods_impl.vs`,
 `macro_scope_module.vs`, `macro_exports_module.vs`, `macro_exports_facade.vs`,
 `alias_exports_module.vs`, `alias_exports_facade.vs`, `reexport_facade.vs`,
 or `package/package_library.vs`,

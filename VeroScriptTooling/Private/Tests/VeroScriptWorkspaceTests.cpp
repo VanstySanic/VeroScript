@@ -172,8 +172,48 @@ namespace
 		}
 		catch (const FAnalysisCancelled&)
 		{
-			return true;
 		}
+
+		// UP-06: Dual-thread same-key sharing plus old-vs-new draft comparison.
+		const auto OldSession = std::make_shared<FPreparedQuerySession>();
+		auto DraftV1A = Load();
+		auto DraftV1B = Load();
+		auto PeerA = std::async(std::launch::async, [&]()
+		{
+			const FPreparedQueryScope PeerScope(OldSession);
+			return Prepare(DraftV1A);
+		});
+		auto PeerB = std::async(std::launch::async, [&]()
+		{
+			const FPreparedQueryScope PeerScope(OldSession);
+			return Prepare(DraftV1B);
+		});
+		const auto ResA = PeerA.get();
+		const auto ResB = PeerB.get();
+		if (!Expect(ResA && ResA->Succeeded() && ResB && ResB->Succeeded() && ResA->Prepared == ResB->Prepared,
+		        "dual-thread same-draft preparation shares immutable result"))
+		{
+			return false;
+		}
+
+		// Edit produces next session version: old session retires, new draft prepares fresh,
+		// and previous validated immutable snapshot remains available as cross-edit candidate.
+		const auto NextSession = FPreparedQuerySession::CreateNextVersion(*OldSession);
+		OldSession->Retire();
+		VeroScriptModuleLoader NewLoader("");
+		NewLoader.SetBuildPreprocessLineMaps(true);
+		auto DraftV2 = NewLoader.LoadSourceModule(
+		    "class Box{public:int read();};int Box::read(){return 99;}", "prepare-share.vs");
+		if (!Expect(DraftV2 != nullptr, "load updated draft fixture"))
+		{
+			return false;
+		}
+		const auto PrevCandidate = NextSession->FindPreviousCandidate(*DraftV2, {}, {}, {}, {}, nullptr);
+		const FPreparedQueryScope NextScope(NextSession);
+		const auto ResV2 = Prepare(DraftV2);
+		return Expect(PrevCandidate != nullptr && PrevCandidate->Prepared == ResA->Prepared &&
+		        ResV2 && ResV2->Succeeded() && ResV2->Prepared != ResA->Prepared,
+		    "new draft does not reuse old exact result while preserving previous immutable candidate");
 	}
 
 	bool TestPreparedWorkspaceVersions()
@@ -2801,7 +2841,7 @@ public:
 		Workspace.OpenDocument(Path, Initial);
 		Workspace.OpenDocument("module-analysis/library.vs", "export import \"numbers.vs\";");
 		Workspace.OpenDocument("module-analysis/numbers.vs",
-		    "#define_export OFFSET 3\nexport int next(int count,int step){return count+step;}");
+		    "#export define OFFSET 3\nexport int next(int count,int step){return count+step;}");
 		if (!Expect(Workspace.SemanticTokensDocument(Path).bSuccess, "prime module analysis session"))
 		{
 			return EXIT_FAILURE;

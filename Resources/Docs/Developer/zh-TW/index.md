@@ -60,7 +60,7 @@ python Resources/Tools/Packaging/veroscript_docs.py verify-publication --audienc
 
 [本專案開發與貢獻規範](../../Standards/zh-TW/README.md) 僅適用於 VeroScript 儲存庫開發與貢獻，不是 SDK 使用要求或 MIT 授權的附加條件。`documentation.json` 的 `standardsAudience` 固定為 `Developer`：Standards 僅作為開發者資料進入 `All`，不進入 `User`、Resources 中的使用者文件、Runtime/SDK/擴充套件發行包或安裝程式。原始碼著作權與授權聲明繼續保留。
 
-本專案開發與貢獻規範維護在 `Resources/Docs/Standards/<locale>`：`zh-CN` 定義規則，其他五種語言保持等價。出版直接讀取正本。本獨立儲存庫沒有 IDE 規範鏡像；`sync-standards` 僅在透過文件設定發現 ValenceStudio 使用方時更新受管參考副本，否則不會建立鏡像。
+本專案開發與貢獻規範維護在 `Resources/Docs/Standards/<locale>`：`zh-CN` 定義規則，其他已登記語言保持等價。出版直接讀取正本。本獨立儲存庫沒有 IDE 規範鏡像；`sync-standards` 僅在透過文件設定發現 ValenceStudio 使用方時更新受管參考副本，否則不會建立鏡像。
 
 需要 Python 3.11+。`check` 驗證原始文件和 已發現的規範使用方；`check-collection` 驗證暫存完整集合；`build/verify` 預覽 User 擷取；`publish/verify-publication` 從目前正本出版並核驗 All 或 User。自訂 `-SourceRoot` 匯出明確提供的目錄，不能與 `-Audience` 混用。缺失或越界連結、缺失錨點、空目錄樹、檔案系統連結和特殊項目會被拒絕；來源與輸出不能重疊。ZIP 包含隱藏資源與空目錄，替換失敗時復原舊產物，回復失敗則保留復原備份。線上原始碼引用需要連網；HTML 呈現器須轉換 `.md` 連結並保留標題 ID。產品建置、承載內容驗證與執行驗收狀態記錄見[發行驗收流程](../../../../VeroScriptInstaller/Resources/Docs/Developer/zh-TW/release-validation.md)。
 

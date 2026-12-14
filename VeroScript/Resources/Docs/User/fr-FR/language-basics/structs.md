@@ -61,9 +61,35 @@ Point point = Point(3, 4);
 Point literal = Point{7, 8};
 ```
 
-Une liste d'initialisation de constructeur peut initialiser les champs d'instance directs avant le corps du constructeur. Les entrées de champ de cette liste sont initialisées dans l'ordre de déclaration des champs. Un champ qui possède un initialiseur de déclaration ne peut pas aussi apparaître dans cette liste ; consultez [Constantes](constants.md) pour les règles des champs `const`.
+Une liste d'initialisation de constructeur peut initialiser les champs d'instance directs avant le corps du constructeur. Les entrées de champ de cette liste sont initialisées dans l'ordre de déclaration des champs. Une liste d'initialisation de constructeur peut remplacer l'initialiseur par défaut de déclaration d'un champ (y compris pour les champs `const`) : l'expression par défaut n'est pas évaluée lorsqu'elle est remplacée, et les champs omis continuent d'utiliser leurs valeurs par défaut de déclaration ; consultez [Constantes](constants.md) pour les règles des champs `const`. Un même champ ne peut pas apparaître plus d'une fois dans la même liste d'initialisation.
 
-La forme entre accolades est une initialisation typée et suit les mêmes règles de correspondance de constructeur. Lorsqu'aucun constructeur explicite n'est déclaré, les valeurs par défaut des champs participent toujours à la construction par défaut.
+### Construction par agrégat, par désignateurs et variadique
+
+Une `struct` ne contenant que des champs non statiques publics, sans classe de base, sans champ référence et sans constructeur ni destructeur déclaré par l'utilisateur est un **agrégat** et prend en charge trois formes d'initialisation supplémentaires (toutes évaluées strictement de gauche à droite) :
+
+- **Initialisation d'agrégat entre accolades** : `Point p{3, 4};`, `Point p = {3, 4};` ou `Point{3}` (les champs de fin omis utilisent leurs valeurs par défaut de déclaration). Les listes entre accolades rejettent les conversions réductrices (par exemple `int{3.25}` est rejeté).
+- **Initialisation d'agrégat entre parenthèses** : `Point p(3, 4);` ou `Point(3)`. L'initialisation d'agrégat entre parenthèses suit les règles habituelles de conversion implicite plutôt que les règles anti-réduction des accolades.
+- **Initialiseurs désignés** : `Point p{.x = 3, .y = 4};` ou `Point{.y = 4};` initialise les champs par nom dans l'ordre de déclaration. Les champs omis utilisent leurs valeurs par défaut (les valeurs par défaut remplacées ne sont pas évaluées). Les noms en double, les noms hors ordre, le mélange d'entrées positionnelles et désignées au même niveau et les désignateurs entre parenthèses sont rejetés.
+
+Les structures et classes génériques prennent également en charge la **déduction d'arguments de modèle de classe (CTAD)** (par exemple `Duo p(3, 4)` ou `Duo{3, 4}` pour `template<typename T> struct Duo { T x; T y; };`, ainsi que le type intégré `pair(1, "x")` / `pair{1, "x"}`), et les constructeurs peuvent déclarer un **paramètre variadique typé** en fin de liste tel que `S(int... xs)` (rassemblé dans un `array<int>`).
+
+```VeroScript
+struct Config
+{
+	int width = 800;
+	int height = 600;
+	bool fullscreen = false;
+};
+
+int main()
+{
+	Config a{.height = 720};
+	Config b(1280, 600, true);
+	assert(a.width == 800 && a.height == 720 && !a.fullscreen);
+	assert(b.width == 1280 && b.height == 600 && b.fullscreen);
+	return 0;
+}
+```
 
 ## Sémantique des valeurs
 

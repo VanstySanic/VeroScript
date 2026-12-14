@@ -94,6 +94,10 @@ struct Token
 
 0.5.1부터 `typedef`는 `typedef Type Alias;` 구문을 사용합니다(기존 `typedef Alias = Type;`은 마이그레이션 진단을 보고합니다). `using`과 `typedef` 모두 모듈 및 네임스페이스 수준의 제네릭 타입 별칭(`template<typename T> using Boxed = shared<T>;` 또는 `template<typename T> typedef array<T> List;`), 기본 타입 인수, 추론, 재귀 검사 및 `.vslib` 내보내기를 지원합니다.
 
+## 식 타입 지정자 (`decltype`)
+
+`decltype(expr)`는 변수 선언, 후행 반환 타입, 비참조 타입 별칭 등 타입 이름이 올 수 있는 모든 위치에서 사용할 수 있습니다. 피연산자는 평가되지 않으므로 부작용이 실행되지 않으며, 좌측값 식을 괄호로 감싸면(`decltype((x))`) 참조 타입(`T&` 또는 `const T&`)이 됩니다. 일반 타입 별칭은 여전히 원시 참조 타입을 허용하지 않으므로 참조를 제거해야 할 때는 `std::traits::remove_reference_t<decltype((x))>`를 사용하세요.
+
 <!-- docs-navigation -->
 
 ---

@@ -1305,8 +1305,8 @@ namespace VeroScript
 		{
 			const auto &A = Left.GetParameters()[Index];
 			const auto &B = Right.GetParameters()[Index];
-			if (std::tie(A.Id, A.Name, A.Namespace, A.Kind, A.ValueTypeName, A.DefaultTypeName, A.DefaultSource) !=
-			    std::tie(B.Id, B.Name, B.Namespace, B.Kind, B.ValueTypeName, B.DefaultTypeName, B.DefaultSource))
+			if (std::tie(A.Id, A.Name, A.Namespace, A.Kind, A.bIsParameterPack, A.bIsAnonymousShorthand, A.ValueTypeName, A.DefaultTypeName, A.DefaultSource) !=
+			    std::tie(B.Id, B.Name, B.Namespace, B.Kind, B.bIsParameterPack, B.bIsAnonymousShorthand, B.ValueTypeName, B.DefaultTypeName, B.DefaultSource))
 			{
 				return false;
 			}

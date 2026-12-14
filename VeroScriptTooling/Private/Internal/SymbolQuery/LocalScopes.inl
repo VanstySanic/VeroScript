@@ -50,16 +50,66 @@
 					    (Token.Location.Line == Location.Line && Token.Location.Column < Location.Column);
 				});
 			}
-			// A trailing where-clause or requires-clause may itself contain parentheses
-			// such as `Guard<fn()->int>` or `requires (N > 0)`. Those ')' tokens belong
-			// to the constraint, not this callable's parameter list.
+			// A trailing where-clause, requires-clause, or `-> trailing_return` may itself
+			// contain parentheses such as `Guard<fn()->int>`, `requires (N > 0)`, or
+			// `-> decltype(a + 1)`. Those ')' tokens belong after this callable's parameter list.
+			int ProbeParenDepth = 0;
+			int ProbeAngleDepth = 0;
 			for (auto Probe = ParameterEnd; Probe != Tokens.begin();)
 			{
 				--Probe;
-				if ((Probe->Kind == ETokenKind::Keyword && Probe->Lexeme == "where")
-					|| (Probe->Kind == ETokenKind::Identifier && Probe->Lexeme == "requires"))
+				if (Probe->Kind == ETokenKind::Symbol)
+				{
+					if (Probe->Lexeme == ")") ++ProbeParenDepth;
+					else if (Probe->Lexeme == "(" && ProbeParenDepth > 0) --ProbeParenDepth;
+					else if (Probe->Lexeme == ">") ++ProbeAngleDepth;
+					else if (Probe->Lexeme == "<" && ProbeAngleDepth > 0) --ProbeAngleDepth;
+				}
+				if (ProbeParenDepth == 0 && ProbeAngleDepth == 0 &&
+				    ((Probe->Kind == ETokenKind::Keyword && Probe->Lexeme == "where")
+				     || (Probe->Kind == ETokenKind::Identifier && Probe->Lexeme == "requires")))
 				{
 					ParameterEnd = Probe;
+				}
+				else if (ProbeParenDepth == 0 && ProbeAngleDepth == 0 &&
+				         Probe->Kind == ETokenKind::Symbol && Probe->Lexeme == "->")
+				{
+					// Only treat `->` as a trailing return if it is NOT a leading `fn(...) -> R` return type.
+					auto BeforeArrow = Probe;
+					while (BeforeArrow != Tokens.begin())
+					{
+						--BeforeArrow;
+						if (BeforeArrow->Kind == ETokenKind::Keyword &&
+						    (BeforeArrow->Lexeme == "const" || BeforeArrow->Lexeme == "override" || BeforeArrow->Lexeme == "final"))
+						{
+							continue;
+						}
+						break;
+					}
+					bool bIsFnTypeArrow = false;
+					if (BeforeArrow != Probe && BeforeArrow->Kind == ETokenKind::Symbol && BeforeArrow->Lexeme == ")")
+					{
+						int D = 1;
+						auto OpenParen = BeforeArrow;
+						while (OpenParen != Tokens.begin() && D > 0)
+						{
+							--OpenParen;
+							if (OpenParen->Lexeme == ")") ++D;
+							else if (OpenParen->Lexeme == "(") --D;
+						}
+						if (D == 0 && OpenParen != Tokens.begin())
+						{
+							const auto Prev = OpenParen - 1;
+							if (Prev->Lexeme == "fn" || Prev->Lexeme == "function")
+							{
+								bIsFnTypeArrow = true;
+							}
+						}
+						if (!bIsFnTypeArrow)
+						{
+							ParameterEnd = Probe;
+						}
+					}
 				}
 				if (Probe->Kind == ETokenKind::Symbol && (Probe->Lexeme == ";" || Probe->Lexeme == "{" || Probe->Lexeme == "}"))
 				{
@@ -570,6 +620,10 @@
 			{
 				return Program == &Candidate;
 			}
+			const FProgram* GetProgram() const
+			{
+				return Program;
+			}
 			std::string CallableInitializerType(const FSourceRange& Range, const IHostBindingCatalog* Bindings,
 			    const std::function<std::string()>& Compute)
 			{
@@ -796,7 +850,11 @@
 			if (TypeName == "auto" && VarDecl.Initializer)
 			{
 				Hit.InitializerRange = VarDecl.Initializer->SourceRange;
-				const std::string Inferred = InferMemoryInitializerType(*VarDecl.Initializer, Stack);
+				std::string Inferred = InferMemoryInitializerType(*VarDecl.Initializer, Stack);
+				if (Inferred.empty() && ActiveCallableQueryScope)
+				{
+					Inferred = ActiveCallableQueryScope->LiteralType(*VarDecl.Initializer);
+				}
 				if (!Inferred.empty())
 				{
 					TypeName = Inferred;
@@ -945,11 +1003,104 @@
 
 		void BindLocal(FScopeStack& Stack, FSymbolQueryHit Hit)
 		{
+			// B4: Never expose synthetic structured-binding temporaries (`$sb_*`).
+			if (Hit.Name.rfind("$sb_", 0) == 0)
+			{
+				return;
+			}
 			if (Stack.empty())
 			{
 				Stack.emplace_back();
 			}
 			Stack.back()[Hit.Name] = std::move(Hit);
+		}
+
+		std::vector<std::string> DecomposeStructuredBindingTypes(
+		    const std::string& RawSourceType,
+		    const std::size_t Count)
+		{
+			std::vector<std::string> Result(Count, "auto");
+			if (Count == 0 || RawSourceType.empty() || RawSourceType == "auto")
+			{
+				return Result;
+			}
+			std::string Clean = RawSourceType;
+			while (Clean.rfind("const ", 0) == 0) Clean.erase(0, 6);
+			while (Clean.size() > 6 && Clean.compare(Clean.size() - 6, 6, " const") == 0) Clean.erase(Clean.size() - 6);
+			if (!Clean.empty() && Clean.back() == '&') Clean.pop_back();
+			while (!Clean.empty() && Clean.back() == ' ') Clean.pop_back();
+			if (Clean.rfind("std::", 0) == 0) Clean.erase(0, 5);
+			else if (Clean.rfind("std.", 0) == 0) Clean.erase(0, 4);
+
+			// 1. `pair<A, B>`
+			if (Clean.rfind("pair<", 0) == 0 && Clean.back() == '>')
+			{
+				const std::string_view Inner(Clean.data() + 5, Clean.size() - 6);
+				int Depth = 0;
+				std::size_t Split = std::string_view::npos;
+				for (std::size_t I = 0; I < Inner.size(); ++I)
+				{
+					if (Inner[I] == '<' || Inner[I] == '(' || Inner[I] == '[') ++Depth;
+					else if (Inner[I] == '>' || Inner[I] == ')' || Inner[I] == ']') --Depth;
+					else if (Inner[I] == ',' && Depth == 0)
+					{
+						Split = I;
+						break;
+					}
+				}
+				if (Split != std::string_view::npos)
+				{
+					auto Trim = [](std::string_view S)
+					{
+						while (!S.empty() && S.front() == ' ') S.remove_prefix(1);
+						while (!S.empty() && S.back() == ' ') S.remove_suffix(1);
+						return std::string(S);
+					};
+					if (Count >= 1) Result[0] = Trim(Inner.substr(0, Split));
+					if (Count >= 2) Result[1] = Trim(Inner.substr(Split + 1));
+					return Result;
+				}
+			}
+
+			// 2. Fixed array `T[N]`
+			if (const std::size_t Bracket = Clean.rfind('[');
+			    Bracket != std::string::npos && Clean.back() == ']')
+			{
+				const std::string Elem = Clean.substr(0, Bracket);
+				if (!Elem.empty())
+				{
+					Result.assign(Count, Elem);
+					return Result;
+				}
+			}
+
+			// 3. Script struct aggregate fields
+			const FProgram* ActiveProg = ActiveCallableQueryScope ? ActiveCallableQueryScope->GetProgram() : nullptr;
+			if (!ActiveProg) return Result;
+			std::string Bare = Clean;
+			if (const std::size_t Angle = Bare.find('<'); Angle != std::string::npos) Bare.erase(Angle);
+			const std::size_t Sep = Bare.find_last_of(".:");
+			const std::string Leaf = Sep == std::string::npos ? Bare : Bare.substr(Sep + 1);
+			for (const auto& Struct : ActiveProg->Structs)
+			{
+				const std::size_t SSep = Struct.Name.find_last_of(".:");
+				const std::string SLeaf = SSep == std::string::npos ? Struct.Name : Struct.Name.substr(SSep + 1);
+				if (Struct.Name == Bare || SLeaf == Leaf)
+				{
+					std::size_t FieldIndex = 0;
+					for (const auto& Field : Struct.Fields)
+					{
+						if (Field.bIsStatic) continue;
+						if (FieldIndex < Count)
+						{
+							Result[FieldIndex] = Field.TypeName;
+						}
+						++FieldIndex;
+					}
+					return Result;
+				}
+			}
+			return Result;
 		}
 
 		const FSymbolQueryHit* LookupLocal(const FScopeStack& Stack, const std::string_view Name)
@@ -1480,6 +1631,42 @@
 					}
 					break;
 				}
+			case EStmtKind::StructuredBinding:
+				{
+					const auto& SB = static_cast<const FStructuredBindingStmt&>(Statement);
+					if (LocationAtOrBefore(Statement.Location, Position))
+					{
+						std::string InitType;
+						if (SB.Initializer)
+						{
+							(void)TryResolveCollectionExprType(Stack, *SB.Initializer, InitType);
+						}
+						const auto ComponentTypes = DecomposeStructuredBindingTypes(InitType, SB.Names.size());
+						for (std::size_t I = 0; I < SB.Names.size(); ++I)
+						{
+							const auto& Entry = SB.Names[I];
+							if (Entry.Name.empty()) continue;
+							FSymbolQueryHit Hit;
+							Hit.Kind = SB.bIsConst ? EDocumentSymbolKind::Constant : EDocumentSymbolKind::Variable;
+							Hit.Name = Entry.Name;
+							std::ostringstream Detail;
+							if (SB.bIsConst) Detail << "const ";
+							Detail << ComponentTypes[I];
+							if (SB.bIsRef) Detail << '&';
+							Hit.Detail = Detail.str();
+							const FSourceLocation Loc = Entry.Location.Line != 0 ? Entry.Location : SB.Location;
+							Hit.FileLabel.assign(Loc.FileLabel.data(), Loc.FileLabel.size());
+							Hit.DefLine = Loc.Line;
+							Hit.DefColumn = Loc.Column;
+							BindLocal(Stack, std::move(Hit));
+						}
+					}
+					if (SB.Initializer)
+					{
+						WalkExprForLocals(*SB.Initializer, EndExclusive, Position, Stack);
+					}
+					break;
+				}
 			case EStmtKind::TypeAlias:
 				{
 					if (LocationAtOrBefore(Statement.Location, Position))
@@ -1617,6 +1804,17 @@
 						break;
 					}
 					const auto& IfStmt = static_cast<const FIfStmt&>(Statement);
+					if (IfStmt.Init)
+					{
+						Stack.emplace_back();
+						const FSourceLocation InitEnd = IfStmt.Condition
+						    ? IfStmt.Condition->Location
+						    : (IfStmt.ThenBranch ? IfStmt.ThenBranch->Location : StmtEnd);
+						if (LocationAtOrBefore(IfStmt.Init->Location, Position))
+						{
+							WalkStmtForLocals(*IfStmt.Init, InitEnd, Position, Stack);
+						}
+					}
 					if (IfStmt.Condition)
 					{
 						const FSourceLocation CondEnd = IfStmt.ThenBranch
@@ -1836,6 +2034,59 @@
 								    ElementTypeName);
 							}
 						}
+						if (!ForEachStmt.StructuredBindings.empty())
+						{
+							std::string CollectionType;
+							if (ForEachStmt.Collection)
+							{
+								(void)TryResolveCollectionExprType(Stack, *ForEachStmt.Collection, CollectionType);
+							}
+							std::vector<std::string> BindingTypes(ForEachStmt.StructuredBindings.size(), "auto");
+							bool bMapPair = false;
+							if (ForEachStmt.StructuredBindings.size() == 2 && !CollectionType.empty())
+							{
+								std::string KType = "auto";
+								std::string VType = "auto";
+								if (InferForeachBindingTypes(CollectionType, true, KType, VType) &&
+								    (KType != "auto" || VType != "auto"))
+								{
+									BindingTypes[0] = KType;
+									BindingTypes[1] = VType;
+									bMapPair = true;
+								}
+							}
+							if (!bMapPair && !CollectionType.empty())
+							{
+								std::string DummyKey;
+								std::string ElemType = "auto";
+								if (InferForeachBindingTypes(CollectionType, false, DummyKey, ElemType) &&
+								    ElemType != "auto")
+								{
+									BindingTypes = DecomposeStructuredBindingTypes(
+									    ElemType, ForEachStmt.StructuredBindings.size());
+								}
+							}
+							for (std::size_t I = 0; I < ForEachStmt.StructuredBindings.size(); ++I)
+							{
+								const auto& Entry = ForEachStmt.StructuredBindings[I];
+								if (Entry.Name.empty()) continue;
+								FSymbolQueryHit Hit;
+								const bool bIsConstBinding = ForEachStmt.bIsConst || (bMapPair && I == 0 && ForEachStmt.bKeyIsConst);
+								const bool bIsRefBinding = ForEachStmt.bIsRef && !(bMapPair && I == 0);
+								Hit.Kind = bIsConstBinding ? EDocumentSymbolKind::Constant : EDocumentSymbolKind::Variable;
+								Hit.Name = Entry.Name;
+								std::ostringstream Detail;
+								if (bIsConstBinding) Detail << "const ";
+								Detail << BindingTypes[I];
+								if (bIsRefBinding) Detail << '&';
+								Hit.Detail = Detail.str();
+								const FSourceLocation Loc = Entry.Location.Line != 0 ? Entry.Location : ForEachStmt.Location;
+								Hit.FileLabel.assign(Loc.FileLabel.data(), Loc.FileLabel.size());
+								Hit.DefLine = Loc.Line;
+								Hit.DefColumn = Loc.Column;
+								BindLocal(Stack, std::move(Hit));
+							}
+						}
 						if (ForEachStmt.bHasKeyBinding && !ForEachStmt.KeyName.empty())
 						{
 							FSymbolQueryHit KeyHit;
@@ -1907,6 +2158,19 @@
 						break;
 					}
 					const auto& SwitchStmt = static_cast<const FSwitchStmt&>(Statement);
+					if (SwitchStmt.Init)
+					{
+						Stack.emplace_back();
+						const FSourceLocation InitEnd = SwitchStmt.Discriminant
+						    ? SwitchStmt.Discriminant->Location
+						    : ((!SwitchStmt.Cases.empty() && SwitchStmt.Cases.front().Body)
+						              ? SwitchStmt.Cases.front().Body->Location
+						              : StmtEnd);
+						if (LocationAtOrBefore(SwitchStmt.Init->Location, Position))
+						{
+							WalkStmtForLocals(*SwitchStmt.Init, InitEnd, Position, Stack);
+						}
+					}
 					if (SwitchStmt.Discriminant)
 					{
 						const FSourceLocation DiscEnd = (!SwitchStmt.Cases.empty() && SwitchStmt.Cases.front().Body)
@@ -1983,6 +2247,45 @@
 							{
 								BindLocal(Stack, MakeVarHit(*Declaration, Stack));
 							}
+						}
+					}
+					else if (Statement->Kind == EStmtKind::StructuredBinding)
+					{
+						const auto& SB = static_cast<const FStructuredBindingStmt&>(*Statement);
+						std::string InitType;
+						if (SB.Initializer)
+						{
+							if (SB.Initializer->Kind == EExprKind::Identifier)
+							{
+								const auto& Ident = static_cast<const FIdentifierExpr&>(*SB.Initializer);
+								if (const FSymbolQueryHit* Found = LookupLocal(Stack, Ident.Name))
+								{
+									InitType = Found->Detail;
+								}
+							}
+							if (InitType.empty())
+							{
+								(void)TryResolveCollectionExprType(Stack, *SB.Initializer, InitType);
+							}
+						}
+						const auto ComponentTypes = DecomposeStructuredBindingTypes(InitType, SB.Names.size());
+						for (std::size_t I = 0; I < SB.Names.size(); ++I)
+						{
+							const auto& Entry = SB.Names[I];
+							if (Entry.Name.empty()) continue;
+							FSymbolQueryHit Hit;
+							Hit.Kind = SB.bIsConst ? EDocumentSymbolKind::Constant : EDocumentSymbolKind::Variable;
+							Hit.Name = Entry.Name;
+							std::ostringstream Detail;
+							if (SB.bIsConst) Detail << "const ";
+							Detail << ComponentTypes[I];
+							if (SB.bIsRef) Detail << '&';
+							Hit.Detail = Detail.str();
+							const FSourceLocation Loc = Entry.Location.Line != 0 ? Entry.Location : SB.Location;
+							Hit.FileLabel.assign(Loc.FileLabel.data(), Loc.FileLabel.size());
+							Hit.DefLine = Loc.Line;
+							Hit.DefColumn = Loc.Column;
+							BindLocal(Stack, std::move(Hit));
 						}
 					}
 					else if (Statement->Kind == EStmtKind::TypeAlias)

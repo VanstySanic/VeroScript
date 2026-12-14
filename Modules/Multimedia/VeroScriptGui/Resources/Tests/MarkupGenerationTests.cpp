@@ -12,6 +12,7 @@
 #include "VeroScriptProgramPreparation.h"
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <map>
@@ -729,7 +730,18 @@ void main()
 				Data = {1, 2, 3, 4, 5};
 				return true;
 			};
+			ResetGuiArtifactWorkloadCounters();
+			ResetPackageWorkloadCounters();
 			Require(BakeGuiApplication(Artifact, Package, Assets, Bytes, Error), Error);
+			const auto MarkupArtifactStats = GetGuiArtifactWorkloadCounters();
+			const auto MarkupCoreStats = GetPackageWorkloadCounters();
+			Require(MarkupArtifactStats.ModuleDeepCopies <= 1 &&
+			        MarkupArtifactStats.IntermediatePackageEncodes == 0 &&
+			        MarkupArtifactStats.IntermediatePackageDecodes == 0 &&
+			        MarkupArtifactStats.FinalPackageEncodes == 1 &&
+			        MarkupCoreStats.PackageEncodes == 1 &&
+			        MarkupCoreStats.PackageDecodes == 0,
+			    "markup artifact bake did not use single-pass package encoding");
 			const auto LocalPath = PathUtil::ToUtf8(Directory);
 			Require(std::search(Bytes.begin(), Bytes.end(), LocalPath.begin(), LocalPath.end()) == Bytes.end(),
 			    "release GUI artifact retained its development resource directory");
@@ -992,6 +1004,127 @@ void main() {
 			const auto BadMixLoad = CollSession.LoadSource("import \"badmix.vswml\"; void main() {}", PathUtil::ToUtf8(MlDir / "badmix.vs"));
 			Require(!BadMixLoad.bSuccess && BadMixLoad.Error.Message.find("gui.collection_items_conflicts_with_children") != std::string::npos,
 			    "GUI-15 conflicting children diagnostic missing: " + BadMixLoad.Error.Message);
+		}
+		// UP-04 (J10): GUI processor capability matrix audit, elements/AddInternalChild
+		// member re-processing, and per-module metadata refresh on ordinary body edit.
+		{
+			VeroScript::FEngineConfig AuditCfg;
+			std::string AuditErr;
+			Require(ConfigureGuiScriptEngine(AuditCfg, AuditErr) && AuditCfg.CompileProcessing.Registry != nullptr,
+			    "UP-04 J10: configure GUI engine: " + AuditErr);
+			const auto& Reg = *AuditCfg.CompileProcessing.Registry;
+			Require(!Reg.RequiresSyntaxNodes(), "UP-04 J10: GUI registry does not require syntax nodes");
+			Require(!Reg.BodyPhaseCanAffectDeclarations(), "UP-04 J10: GUI Bodies phase does not affect declarations");
+			Require(!Reg.ReadsBodyInPhase(ECompileProcessingPhase::Types), "UP-04 J10: GUI Types does not read bodies");
+			Require(Reg.ReadsBodyInPhase(ECompileProcessingPhase::Members), "UP-04 J10: GUI Members reads BodySource");
+			Require(Reg.ReadsBodyInPhase(ECompileProcessingPhase::Bodies), "UP-04 J10: GUI Bodies reads BodySource");
+
+			bool FoundDeclProc = false, FoundMarkupProc = false;
+			for (const auto& P : Reg.GetProcessors())
+			{
+				if (P.ProcessorId == "veroscript.gui.declarations")
+				{
+					FoundDeclProc = true;
+					Require(!P.Capabilities.bRequiresSyntaxNodes && !P.Capabilities.bBodyPhaseCanAffectDeclarations &&
+					        P.Capabilities.BodyReadPhases ==
+					            (CompilePhaseMask(ECompileProcessingPhase::Members) |
+					                CompilePhaseMask(ECompileProcessingPhase::Bodies)),
+					    "UP-04 J10: veroscript.gui.declarations capability audit mismatch");
+				}
+				else if (P.ProcessorId == "veroscript.gui.markup")
+				{
+					FoundMarkupProc = true;
+					Require(!P.Capabilities.bRequiresSyntaxNodes && !P.Capabilities.bBodyPhaseCanAffectDeclarations &&
+					        P.Capabilities.BodyReadPhases == CompilePhaseMask(ECompileProcessingPhase::Bodies),
+					    "UP-04 J10: veroscript.gui.markup capability audit mismatch");
+				}
+			}
+			Require(FoundDeclProc && FoundMarkupProc, "UP-04 J10: expected both GUI processors registered");
+
+			const auto AuditDir = Directory / "up04_j10_gui_audit";
+			std::filesystem::create_directories(AuditDir);
+			const auto HelperPath = PathUtil::ToUtf8(AuditDir / "gui_helper.vs");
+			const auto WidgetPath = PathUtil::ToUtf8(AuditDir / "gui_widget.vs");
+			{
+				std::ofstream Out(AuditDir / "gui_helper.vs", std::ios::binary);
+				Out << "export int helper_id() { return 1; }\n";
+			}
+			auto AuditSession = std::make_shared<FCompileReuseSession>();
+			FHostBindingRegistry AuditBindings;
+			FScriptServices AuditSvcs;
+			Require(RegisterScriptBindings(AuditBindings, std::move(AuditSvcs), AuditErr),
+			    "UP-04 J10: register GUI bindings: " + AuditErr);
+			FCompileOptions AuditOpts;
+			AuditOpts.ReuseSession = AuditSession;
+			AuditOpts.Bindings = &AuditBindings;
+			AuditOpts.ModuleEnvironment = AuditCfg.ModuleEnvironment;
+			AuditOpts.CompileProcessing = AuditCfg.CompileProcessing;
+			AuditOpts.SourceOverlays = AuditCfg.SourceOverlays;
+			for (const auto& Path : AuditCfg.StdlibSearchPaths)
+			{
+				AuditOpts.StdlibSearchPaths.push_back(Path);
+			}
+			for (const auto& Path : AuditCfg.ImportPaths)
+			{
+				AuditOpts.ImportPaths.push_back(Path);
+			}
+			for (const auto& Path : AuditCfg.ImplicitImportPaths)
+			{
+				AuditOpts.ImplicitImportPaths.push_back(Path);
+			}
+			const std::string AuditDirUtf8 = PathUtil::ToUtf8(AuditDir);
+			AuditOpts.ImportPaths.push_back(AuditDirUtf8);
+
+			const auto HasScopedHelper = [&](const FPreparedProgram& Prep)
+			{
+				for (const auto& D : Prep.GetDeclarations())
+				{
+					if (D.ModulePath == WidgetPath &&
+					    D.Name.find("VsguiScopedAddInternalChild") != std::string::npos)
+					{
+						return true;
+					}
+				}
+				return false;
+			};
+
+			const std::string SrcPlain =
+			    "import \"gui_helper.vs\";\n"
+			    "@GuiWidget class AuditBox : public VS::Gui::Widget {\n"
+			    "  public: void Setup() { int k = helper_id(); }\n"
+			    "  public: int Calc() { return 10; }\n"
+			    "}\nvoid main() { AuditBox b = AuditBox::Create(); }\n";
+			const auto ResA = VeroScriptCompile::CompileSource(SrcPlain, WidgetPath, AuditOpts);
+			Require(ResA.bSuccess && ResA.PreparedProgram != nullptr,
+			    "UP-04 J10: plain GUI widget compile failed: " + ResA.Error.Message);
+			Require(!HasScopedHelper(*ResA.PreparedProgram),
+			    "UP-04 J10: plain widget without elements/AddInternalChild should not generate scoped child helper");
+
+			// Modifying body to add AddInternalChild must re-process Members and emit VsguiScopedAddInternalChild!
+			const std::string SrcWithInternalChild =
+			    "import \"gui_helper.vs\";\n"
+			    "@GuiWidget class AuditBox : public VS::Gui::Widget {\n"
+			    "  public: void Setup() { AddInternalChild(VS::Gui::Widget()); }\n"
+			    "  public: int Calc() { return 10; }\n"
+			    "}\nvoid main() { AuditBox b = AuditBox::Create(); }\n";
+			const auto ResB = VeroScriptCompile::CompileSource(SrcWithInternalChild, WidgetPath, AuditOpts);
+			Require(ResB.bSuccess && ResB.PreparedProgram != nullptr,
+			    "UP-04 J10: AddInternalChild widget compile failed: " + ResB.Error.Message);
+			Require(HasScopedHelper(*ResB.PreparedProgram),
+			    "UP-04 J10: adding AddInternalChild must re-process Members and emit scoped child helper");
+
+			// Modifying ordinary un-observed body refreshes only affected module metadata (ReusedMetadataGroups > 0).
+			const std::string SrcOrdinaryEdit =
+			    "import \"gui_helper.vs\";\n"
+			    "@GuiWidget class AuditBox : public VS::Gui::Widget {\n"
+			    "  public: void Setup() { AddInternalChild(VS::Gui::Widget()); }\n"
+			    "  public: int Calc() { return 20; }\n"
+			    "}\nvoid main() { AuditBox b = AuditBox::Create(); }\n";
+			const auto ResC = VeroScriptCompile::CompileSource(SrcOrdinaryEdit, WidgetPath, AuditOpts);
+			Require(ResC.bSuccess && ResC.PreparedProgram != nullptr,
+			    "UP-04 J10: ordinary body edit compile failed: " + ResC.Error.Message);
+			Require(ResC.ReuseStatistics.ReusedMetadataGroups > 0,
+			    "UP-04 J10: ordinary body edit must reuse untouched modules' metadata groups");
 		}
 		std::cout << "GUI ML imports, script inheritance and generated bindings passed\n";
 		return 0;

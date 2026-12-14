@@ -67,16 +67,62 @@ void increment()
 
 跨模块访问全局变量需要满足模块导入和导出规则。变量的可见范围与其作用域不同：作用域描述名称在哪里有效，可见性规则还会受到模块和访问修饰符影响。
 
-## `auto` 变量
+## `auto`、`decltype` 与结构化绑定
 
-`auto` 根据初始化表达式推导类型：
+`auto` 根据初始化表达式推导类型，支持等号（`=`）、圆括号直接初始化（`auto a(1)`）和单项花括号直接初始化（`auto b{1}`），也支持同型声明组（`auto x(1), y{2}, z = x + y;`）：
 
 ```VeroScript
-auto answer = 42;
-auto text = "hello";
+int main()
+{
+	auto a(1);
+	auto b{2};
+	auto c = a + b;
+	auto first = 1, second = first + 1;
+	assert(c == 3 && second == 2);
+	return 0;
+}
 ```
 
-`auto` 变量必须初始化。类型推导完成后，变量仍然是静态类型变量，不能在后续赋值中变成另一种类型。
+`auto` 变量必须初始化。空列表或多项列表（`auto x{}`、`auto x{1, 2}`）、拷贝列表形式（`auto x = {1}`）、无目标类型的裸 `null`/`nullptr` 以及异型 `auto` 声明组（`auto a = 1, b = 2.0;`）都会被拒绝。推导完成后，变量保持其静态类型。
+
+### `decltype(expr)` 与 `decltype(auto)`
+
+- **`decltype(expr)`** 提取表达式 `expr` 的静态类型，且**不会对 `expr` 求值**（`++x` 或函数调用等副作用均不执行）。对普通变量名或字段名 `x`，`decltype(x)` 取其声明类型；对带内层括号的左值表达式 `(x)`，`decltype((x))` 得到引用类型（`T&` 或 `const T&`）。
+- **`decltype(auto)`** 按 `decltype` 规则精确保留引用与限定，而普通 `auto` 会剥离引用与顶层 `const`。直接初始化的圆括号分隔符（`decltype(auto) v(a);`）不算表达式内层括号，因此 `v` 推导为值副本，而 `decltype(auto) r = (a);` 推导为 `int&`：
+
+```VeroScript
+int main()
+{
+	int a = 1;
+	auto copy = a;
+	decltype(auto) exact_val(a);
+	decltype(auto) exact_ref = (a);
+	exact_ref = 4;
+	assert(copy == 1 && exact_val == 1 && a == 4);
+	return 0;
+}
+```
+
+### 局部结构化绑定
+
+单层结构化绑定可将 `pair<A, B>`、定长数组和满足条件的聚合结构体分解为局部变量（`auto [a, b] = ...;` 为按值副本，`auto& [c, d] = ...;` 或 `const auto& [c, d] = ...;` 为引用绑定）：
+
+```VeroScript
+int main()
+{
+	auto p = pair(1, 2);
+	auto [x, y] = p;
+	x = 10;
+	assert(p.first == 1 && x == 10 && y == 2);
+
+	auto& [rx, ry] = p;
+	rx = 7;
+	assert(p.first == 7 && ry == 2);
+	return 0;
+}
+```
+
+来源表达式仅求值一次。不支持多层嵌套解构（如 `auto [a, [b, c]] = ...;`）或动态长度容器（`array<T>`）。
 
 ## 确定赋值、双层 `const` 与保留字 `null`
 

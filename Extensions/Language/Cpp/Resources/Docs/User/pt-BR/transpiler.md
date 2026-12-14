@@ -93,9 +93,9 @@ mesmo avaliador verificado do frontend. Membros de dados `inline static` e
 membros de dados estáticos não inline com uma definição correspondente são suportados.
 
 Atributos de declaração são rebaixados para anotações do VeroScript. Atributos
-explícitos usam `@Name`; atributos de parâmetro são rejeitados pela conversão de código-fonte
-porque o VeroScript não tem slot de anotação de parâmetro, embora o BindGen os preserve
-no catálogo. Destrutores e declarações `friend` suportadas são
+explícitos usam `@Name`; atributos de parâmetro C++ são rejeitados pelo transpilador C++
+porque ele ainda não oferece suporte ao mapeamento para anotações de parâmetro do VeroScript,
+embora o BindGen os preserve no catálogo. Destrutores e declarações `friend` suportadas são
 rebaixados quando sua semântica é representável; definições `friend` inline não são
 aceitas. O modo de projeto resolve declarações correspondentes entre entradas. Corpos de
 métodos comuns permanecem em seu módulo definidor; membros especiais e dados estáticos

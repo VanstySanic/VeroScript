@@ -45,7 +45,9 @@ public:
 Counter counter = Counter(10);
 ```
 
-A constructor initializer list can call direct base constructors and initialize direct instance fields before the constructor body. Field entries in the list are initialized in field declaration order. A field with a declaration initializer cannot also appear in this list; see [Constants](constants.md) for `const` field rules.
+A constructor initializer list can call direct base constructors and initialize direct instance fields before the constructor body. Field entries in the list are initialized in field declaration order. A constructor initializer list may override a field's declaration default initializer (including `const` fields), skipping evaluation of the overridden default; omitted fields continue to use their defaults. See [Constants](constants.md) for `const` field rules.
+
+Classes are not aggregates (unlike qualifying `struct` types), so they are initialized through their constructors. Generic classes support class template argument deduction (CTAD) when constructor arguments determine the type parameters (for example `Box b(42);` or `Box{42}` deducing `Box<int>`), and class constructors may declare a trailing typed variadic parameter (for example `Counter(int... values)`).
 
 During construction or destruction, virtual calls on the object use the implementation belonging to the type whose constructor or destructor is currently executing, including calls through helpers or bound methods. A base constructor does not call an override on the still uninitialized derived part. Calling a pure virtual method without an implementation at that stage produces a runtime error. Once construction completes, ordinary dynamic dispatch uses the actual derived type.
 

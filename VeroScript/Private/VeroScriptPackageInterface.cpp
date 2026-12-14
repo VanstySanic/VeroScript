@@ -59,6 +59,58 @@ namespace VeroScript
 			return Name;
 		}
 
+		// Convert internal canonical '.' type separators (e.g. `library.api.Foo`,
+		// `array<library.api.Bar>`, `Outer<int>.Inner`) back to valid VeroScript
+		// `::` syntax while leaving `...`, floating literals, and quoted strings intact.
+		std::string SourceQualifiedTypeName(const std::string_view TypeName)
+		{
+			std::string Out;
+			Out.reserve(TypeName.size() + 8);
+			char Quote = '\0';
+			bool bEscaped = false;
+			for (std::size_t I = 0; I < TypeName.size(); ++I)
+			{
+				const char Ch = TypeName[I];
+				if (Quote != '\0')
+				{
+					Out.push_back(Ch);
+					if (bEscaped)
+					{
+						bEscaped = false;
+					}
+					else if (Ch == '\\')
+					{
+						bEscaped = true;
+					}
+					else if (Ch == Quote)
+					{
+						Quote = '\0';
+					}
+					continue;
+				}
+				if (Ch == '"' || Ch == '\'')
+				{
+					Quote = Ch;
+					Out.push_back(Ch);
+					continue;
+				}
+				if (Ch == '.' && I > 0 && I + 1 < TypeName.size())
+				{
+					const unsigned char Prev = static_cast<unsigned char>(TypeName[I - 1]);
+					const unsigned char Next = static_cast<unsigned char>(TypeName[I + 1]);
+					const bool bPrevQualifier = std::isalnum(Prev) || Prev == '_' || Prev == '>';
+					const bool bNextIdentStart = std::isalpha(Next) || Next == '_';
+					if (bPrevQualifier && bNextIdentStart)
+					{
+						Out += "::";
+						continue;
+					}
+				}
+				Out.push_back(Ch);
+			}
+			return Out;
+		}
+
 		std::string BeginQualifiedDeclaration(
 		    std::string& Out,
 		    const std::string& QualifiedName)
@@ -311,56 +363,57 @@ namespace VeroScript
 					Out += ", ";
 				}
 				const FFunctionParam& Param = Parameters[Index];
+				const std::string ParamType = SourceQualifiedTypeName(Param.TypeName);
 				if (Param.bIsRef)
 				{
 					if (Param.bIsConst)
 					{
-						if (Runtime::IsNativeArrayTypeName(Param.TypeName))
+						if (Runtime::IsNativeArrayTypeName(ParamType))
 						{
-							const std::size_t ClosingAngle = Param.TypeName.rfind('>');
-							const std::size_t Bracket = Param.TypeName.find(
+							const std::size_t ClosingAngle = ParamType.rfind('>');
+							const std::size_t Bracket = ParamType.find(
 							    '[',
 							    ClosingAngle == std::string::npos ? 0 : ClosingAngle + 1);
 							if (Bracket != std::string::npos)
 							{
-								Out += Param.TypeName.substr(0, Bracket);
+								Out += ParamType.substr(0, Bracket);
 								Out += " const";
-								Out += Param.TypeName.substr(Bracket);
+								Out += ParamType.substr(Bracket);
 							}
 							else
 							{
-								Out += Param.TypeName;
+								Out += ParamType;
 								Out += " const";
 							}
 						}
 						else
 						{
-							Out += Param.TypeName;
+							Out += ParamType;
 							Out += " const";
 						}
 					}
 					else
 					{
-						Out += Param.TypeName;
+						Out += ParamType;
 					}
 					Out.push_back('&');
 				}
 				else if (Param.bIsConst)
 				{
-					if (Runtime::HasLeadingConstQualifier(Param.TypeName))
+					if (Runtime::HasLeadingConstQualifier(ParamType))
 					{
-						Out += Param.TypeName;
+						Out += ParamType;
 						Out += " const";
 					}
 					else
 					{
 						Out += "const ";
-						Out += Param.TypeName;
+						Out += ParamType;
 					}
 				}
 				else
 				{
-					Out += Param.TypeName;
+					Out += ParamType;
 				}
 				if (Param.bIsVariadic)
 				{
@@ -403,7 +456,7 @@ namespace VeroScript
 			{
 				Out += "virtual ";
 			}
-			Out += Method.ReturnType + " " + Method.Name;
+			Out += SourceQualifiedTypeName(Method.ReturnType) + " " + Method.Name;
 			if (!AppendParameters(Out, Method.Parameters, OutError))
 			{
 				return false;
@@ -470,7 +523,7 @@ namespace VeroScript
 			// `int` is a parser-only opaque placeholder. Prelinked bytecode keeps
 			// the real field type and layout; access validation rejects the member
 			// before an importing module can observe this placeholder type.
-			Out += (bHideImplementationType ? "int" : Field.TypeName);
+			Out += (bHideImplementationType ? std::string("int") : SourceQualifiedTypeName(Field.TypeName));
 			Out += " " + Field.Name + ";\n";
 		}
 
@@ -806,7 +859,7 @@ namespace VeroScript
 				}
 				const std::string SimpleName =
 				    BeginQualifiedDeclaration(OutSource, Alias.Name);
-				OutSource += "export using " + SimpleName + " = " + Alias.TypeName + ";\n";
+				OutSource += "export using " + SimpleName + " = " + SourceQualifiedTypeName(Alias.TypeName) + ";\n";
 				EndQualifiedDeclaration(OutSource, Alias.Name);
 			}
 		}
@@ -906,7 +959,7 @@ namespace VeroScript
 			    ++Index)
 			{
 				OutSource += Index == 0 ? " : " : ", ";
-				OutSource += Interface.BaseInterfaceNames[Index];
+				OutSource += SourceQualifiedTypeName(Interface.BaseInterfaceNames[Index]);
 			}
 			if (!AppendTypeBody(
 			        OutSource,
@@ -963,13 +1016,13 @@ namespace VeroScript
 			{
 				OutSource += " : ";
 				OutSource += AccessName(Struct.BaseInheritanceAccess);
-				OutSource += " " + Struct.BaseTypeName;
+				OutSource += " " + SourceQualifiedTypeName(Struct.BaseTypeName);
 				bHasBase = true;
 			}
 			for (const std::string& InterfaceName : Struct.InterfaceTypeNames)
 			{
 				OutSource += bHasBase ? ", " : " : ";
-				OutSource += InterfaceName;
+				OutSource += SourceQualifiedTypeName(InterfaceName);
 				bHasBase = true;
 			}
 			if (!AppendTypeBody(
@@ -1050,13 +1103,13 @@ namespace VeroScript
 				    ? Class.BaseInheritanceAccess[Index]
 				    : EMemberAccess::Private;
 				OutSource += AccessName(Access);
-				OutSource += " " + Class.BaseTypeNames[Index];
+				OutSource += " " + SourceQualifiedTypeName(Class.BaseTypeNames[Index]);
 				bHasBase = true;
 			}
 			for (const std::string& InterfaceName : Class.InterfaceTypeNames)
 			{
 				OutSource += bHasBase ? ", " : " : ";
-				OutSource += InterfaceName;
+				OutSource += SourceQualifiedTypeName(InterfaceName);
 				bHasBase = true;
 			}
 			if (!AppendTypeBody(
@@ -1122,7 +1175,7 @@ namespace VeroScript
 			// Top-level declarations syntactically require an initializer. The
 			// imported declaration is marked precompiled and never emits this
 			// placeholder; the dependency module owns the real initializer.
-			OutSource += GlobalType + " " + SimpleName + " = 0;\n";
+			OutSource += SourceQualifiedTypeName(GlobalType) + " " + SimpleName + " = 0;\n";
 			EndQualifiedDeclaration(OutSource, Global.Name);
 		}
 		for (const FFunctionDecl& Function : Program.Functions)
@@ -1155,7 +1208,7 @@ namespace VeroScript
 			}
 			const std::string SimpleName =
 			    BeginQualifiedDeclaration(OutSource, Function.Name);
-			OutSource += std::string("export ") + (Function.bConstexpr ? "constexpr " : "") + Function.ReturnType + " " + SimpleName;
+			OutSource += std::string("export ") + (Function.bConstexpr ? "constexpr " : "") + SourceQualifiedTypeName(Function.ReturnType) + " " + SimpleName;
 			if (!AppendParameters(
 			        OutSource, Function.Parameters, OutError))
 			{

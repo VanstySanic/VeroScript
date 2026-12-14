@@ -102,7 +102,7 @@ Uma entrada nativa que combina `cli` com `bindings` ou outra função obrigatór
 Lançamentos de JIT e da base habilitada para scripts fornecem arquivos `.vspkg` instaláveis ao lado dos arquivos portáveis ZIP/tar existentes com um diretório de produto. Apenas um arquivo com `veroscript-package.json` na raiz é instalável. A instalação usa o projeto atual por padrão; `--path` aceita um caminho de projeto relativo ou absoluto e `--root` seleciona um ambiente Runtime/SDK.
 
 ```text
-veroscript install ./vs-asmjit-0.7.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.8.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 

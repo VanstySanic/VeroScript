@@ -5,5 +5,8 @@
   "tooling.builtin_type.documentation": "VeroScript の組み込み型。",
   "tooling.hover.builtin": "組み込みシンボル。",
   "tooling.source_documentation.parameter": "パラメーター `{0}`:",
-  "tooling.source_documentation.returns": "戻り値:"
+  "tooling.source_documentation.returns": "戻り値:",
+  "tooling.hint.temporary_field_write": "一時値 '{1}' のフィールド '{0}' への代入は破棄されるコピーを変更します。変数に保存して変更し、必要に応じて書き戻してください",
+  "tooling.hint.mixed_equality_relational_grouping": "括弧なしで '{0}' と '{1}' を混在させると '{2}' が '{3}' より強く結合されます。意図したグループ化を明示するため括弧を追加してください",
+  "tooling.hint.wrapper_field_access": "'{0}' は '{2}' ではなくペイロード型 '{1}' のフィールドです。アクセスするには '.value.{0}' または '.get().{0}' を使用してください"
 }

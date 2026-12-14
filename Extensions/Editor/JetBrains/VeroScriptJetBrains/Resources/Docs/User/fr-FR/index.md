@@ -79,7 +79,7 @@ Avec les outils Runtime actuels correspondants, LSP fournit la complétion, le s
 
 ## Extensions de compilation et sources générées
 
-Les outils actuels prennent en charge les macros publiques (`#define_export`, `export import`) et les extensions de compilation source (`import compiler "extension.vs";`). Utilisez des outils CLI/LSP/DAP correspondants et les mêmes chemins d’importation. Les méthodes générées et modules virtuels avec un `sourceReference` DAP s’ouvrent comme instantanés de débogage en lecture seule. Run, Check, points d’arrêt et synchronisation LSP sont désactivés pour ces instantanés. Un échec de lecture est signalé sans terminer la session suspendue. Les registres de traitement natifs et environnements de modules restent configurés par l’hôte ; le plugin ne les expose pas comme champs JSON sémantiques supplémentaires.
+Les outils actuels prennent en charge les macros publiques (`#export define`, `export import`) et les extensions de compilation source (`import compiler "extension.vs";`). Utilisez des outils CLI/LSP/DAP correspondants et les mêmes chemins d’importation. Les méthodes générées et modules virtuels avec un `sourceReference` DAP s’ouvrent comme instantanés de débogage en lecture seule. Run, Check, points d’arrêt et synchronisation LSP sont désactivés pour ces instantanés. Un échec de lecture est signalé sans terminer la session suspendue. Les registres de traitement natifs et environnements de modules restent configurés par l’hôte ; le plugin ne les expose pas comme champs JSON sémantiques supplémentaires.
 
 ## Débogage des cibles préparées par un hôte
 

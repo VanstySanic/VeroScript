@@ -20,6 +20,7 @@ Use o namespace público completo ao chamar funções pertencentes a módulos, c
 - [Memória gerenciada](memory.md): identidade de referência de `std::memory`, buffers binários, ordem de bytes e visualizações compartilhadas.
 - [Atributos e chamáveis de método](attribute.md): valores observáveis `std::attribute<T>` e chamáveis de método `std::bind_method<F>`.
 - [Internacionalização de aplicações — std::i18n](i18n.md): catálogos de localidade, consulta de mensagens e formatação de `std::i18n`.
+- [Traits de tipo em tempo de compilação — std::traits](traits.md): consultas de tipo em tempo de compilação e transformações `*_t` de `std::traits` (`traits.vs` / `core.vs`).
 - [Fundação da biblioteca padrão](foundation.md): utilitários fundamentais de tempo de execução, auxiliares compartilhados e convenções centrais.
 - [variant — Contêiner de valor dinâmico](variant.md): contêineres de valor com tipagem dinâmica e inspeção de tipo em tempo de execução.
 - [Extensões de compilação](compiler.md): APIs de extensão em tempo de compilação (exige `import "compiler.vs";` explícito; não é reexportado por `core.vs`).

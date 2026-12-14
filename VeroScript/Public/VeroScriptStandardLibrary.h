@@ -36,6 +36,9 @@ namespace VeroScript::StandardLibrary
 	// alone never makes a user function a standard-library compiler factory.
 	bool IsMethodBindingFactoryDeclaration(const FFunctionDecl& Function);
 	bool IsAttributeImplementationModule(const FProgram& Program, std::string_view ModulePath);
+	bool IsTraitsImplementationModule(const FProgram& Program, std::string_view ModulePath);
+	bool IsTypeTraitFunction(std::string_view CanonicalName);
+	bool IsTypeTraitTransform(std::string_view CanonicalName);
 
 	// Resolve built-in aliases (`shared`) and `std::` / `std.` type spellings.
 	std::string_view ResolveTypeName(std::string_view QualifiedName);

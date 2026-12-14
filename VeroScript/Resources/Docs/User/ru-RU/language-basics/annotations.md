@@ -35,8 +35,25 @@ int main()
 
 Правила обработки ведущего префикса `@` различаются в зависимости от метода запроса:
 
-- `has_annotation(name)` принимает необязательный ведущий префикс `@` (например, как `has_annotation("@GuiWidget")`, так и `has_annotation("GuiWidget")` соответствуют `@GuiWidget`).
-- `find_annotations(name)` и `annotation_info.matches_name(name)` требуют, чтобы запрос совпадал с сохранённой формой префикса `@`: для `@GuiWidget` (сохранённой с `@`) вызовы `find_annotations("@guiwidget")` и `matches_name("@gUIwIDGET")` находят совпадение при `case_sensitive = false`, тогда как `find_annotations("guiwidget")` возвращает пустой массив. Макроподобные аннотации, зарегистрированные без `@` (например, `guimeta(...)`), сопоставляются без `@`.
+- `has_annotation(name)` принимает необязательный ведущий префикс `@` (например, как `has_annotation("@Note")`, так и `has_annotation("Note")` соответствуют `@Note`).
+- `find_annotations(name)` и `annotation_info.matches_name(name)` требуют, чтобы запрос совпадал с сохранённой формой префикса `@`: для `@Note` (сохранённой с `@`) вызов `find_annotations("@Note")` находит совпадение, тогда как `find_annotations("Note")` возвращает пустой массив. При `case_sensitive = false` вызовы `find_annotations("@guiwidget")` и `matches_name("@gUIwIDGET")` соответствуют `@GuiWidget`, тогда как `find_annotations("guiwidget")` возвращает пустой массив. Макроподобные аннотации, зарегистрированные без `@` (например, `guimeta(...)`), сопоставляются без `@`.
+
+```VeroScript
+@Note(text="example")
+class Marked
+{
+};
+
+int main()
+{
+	type<Marked> info = type<Marked>();
+	assert(info.has_annotation("@Note"));
+	assert(info.has_annotation("Note"));
+	assert(len(info.find_annotations("@Note")) == 1);
+	assert(len(info.find_annotations("Note")) == 0);
+	return 0;
+}
+```
 
 ## Аннотации элементов перечислений и параметров
 

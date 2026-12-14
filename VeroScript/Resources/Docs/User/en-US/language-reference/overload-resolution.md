@@ -49,7 +49,11 @@ int number = 1;
 update(number); // selects int& (writable lvalue prefers T& over const T&)
 ```
 
-Multiple viable overloads are compared pairwise using Pareto dominance: a candidate wins if it is no worse on every parameter and strictly better on at least one. For an exact type match on a mutable lvalue, `T&` beats `const T&`, and both beat implicit numeric conversions (for example, `f(int&)` beats `f(double)` when called with an `int` variable `a`; write `f(cast<double>(a))` to select the by-value `double` overload). By-value `f(T)` and reference `f(T&)` of the same exact type are ambiguous on `f(x)` and can be disambiguated with `f(&x)`.
+Multiple viable overloads are compared pairwise using Pareto dominance: a candidate wins if it is no worse on every parameter and strictly better on at least one:
+
+- **Same-type single parameter prefers by-value**: When `f(T)` and `f(T&)` (or `f(const T&)`) have equally exact matches on a single parameter, `f(x)` selects by-value `f(T)` (and a temporary likewise prefers `f(T)` over `f(const T&)`); write `f(&x)` to select `f(T&)`. When only `f(T&)` and `f(const T&)` are viable, a mutable lvalue prefers `f(T&)` and a read-only lvalue prefers `f(const T&)`. Both beat implicit numeric conversions (for example, `f(int&)` beats `f(double)` for an `int` variable `a`; write `f(cast<double>(a))` to select `f(double)`).
+- **Multi-parameter true ambiguity**: When different parameters favor different candidates (for example `f(int, int&)` vs `f(int&, int)` called as `f(a, b)`), neither candidate dominates across all parameters and the call is rejected as genuinely ambiguous; disambiguate with `f(a, &b)` or `f(&a, b)`.
+- **Call-site `&x` does not apply to operators**: Explicit `&x` is a call-argument marker for functions, methods, and constructors only, never for operator expressions (`a + b`, `a[i]`).
 
 ## Generic overloads
 
@@ -69,7 +73,7 @@ Provide explicit type arguments or adjust the parameters when inference is ambig
 
 ## Operator overloads
 
-Operator overloads follow the same candidate-matching rules. A member operator includes the implicit current object, while a non-member operator uses explicit operands; its parameter and return types must satisfy the operator's implementation rules. See [Operators](../language-basics/operators.md) for declarations.
+Operator overloads follow the same Pareto candidate-matching rules (including single-operand by-value preference vs multi-operand true ambiguity when operands favor different candidates), without the call-site `&x` marker. A member operator includes the implicit current object, while a non-member operator uses explicit operands; its parameter and return types must satisfy the operator's implementation rules. See [Operators](../language-basics/operators.md) for declarations.
 
 <!-- docs-navigation -->
 

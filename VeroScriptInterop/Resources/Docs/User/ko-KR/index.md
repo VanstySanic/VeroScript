@@ -258,12 +258,12 @@ int ConfigureLocale(void)
 ### 공개 매크로와 패키지
 
 `defines`와 `predefined_macros`는 각 소스 모듈의 전처리를 초기화합니다. `#define`은
-비공개이며 `#define_export`는 모듈의 최종 정의를 공개합니다. 명시적 `import`는 경로
+비공개이며 `#export define`는 모듈의 최종 정의를 공개합니다(기존 `#define_export`는 0.8.1에서 컴파일 시점에 거부됩니다). 명시적 `import`는 경로
 문자열 직후부터 공개 매크로를 활성화하며 `export import`와 `#include`는 다시 내보내기도
 합니다. `implicit_import_paths`는 선언만 가져옵니다. `source_overlays`에도 같은 규칙이
 적용됩니다. 공개 함수형 매크로는 호출자 환경에서 확장되며 비공개 보조 매크로를
 캡처하지 않습니다. 서로 다른 출처의 같은 이름은 충돌하므로 의도적으로 바꾸기 전에
-`#undef`를 사용하세요. 순환하는 소스 의존성의 폐포에 `#define_export`가 포함되면
+`#undef`를 사용하세요. 순환하는 소스 의존성의 폐포에 `#export define`가 포함되면
 비활성 분기의 지시문이라도 `allow_circular_imports` 설정과 관계없이 거부됩니다.
 
 C ABI로 만든 라이브러리 패키지는 `strip_debug_info`의 두 값 모두에서 공개 매크로를

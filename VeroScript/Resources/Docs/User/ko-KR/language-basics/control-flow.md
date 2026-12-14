@@ -23,6 +23,49 @@ else
 
 조건은 언어의 부울 규칙으로 평가할 수 있는 표현식이어야 합니다. 중괄호는 분기 경계를 명시적으로 만들기 때문에 단일 문에도 권장됩니다.
 
+### 조건 초기화 (`if` / `switch` / `if constexpr`)
+
+`if`, `switch`, `if constexpr`는 조건 앞에 `;`로 구분된 선택적 초기화 문을 지원합니다.
+
+```VeroScript
+int compute(int x)
+{
+	if (int doubled = x * 2; doubled > 5)
+	{
+		return doubled;
+	}
+	else
+	{
+		return doubled + 1;
+	}
+}
+
+int main()
+{
+	assert(compute(3) == 6);
+	switch (int code = 2; code)
+	{
+	case 2:
+		{
+			assert(code == 2);
+			break;
+		}
+	default:
+		{
+			assert(false);
+			break;
+		}
+	}
+	if constexpr (constexpr int n = 3; n > 0)
+	{
+		assert(n == 3);
+	}
+	return 0;
+}
+```
+
+초기화 문의 스코프는 조건과 모든 분기(`else if`/`else` 또는 `switch` 본문)에 걸쳐 유지되며 해당 문이 끝나면 즉시 종료됩니다. 선언(`auto`, 참조, 같은 형식 그룹, 구조적 바인딩 포함)과 대입이 허용되며, `if constexpr (init; cond)`는 컴파일 타임 `constexpr` 이니셜라이저와 상수 조건을 요구합니다. 빈 초기화 문, 빈 조건 및 불필요한 추가 세미콜론은 거부됩니다.
+
 ## `while`
 
 `while`은 매 반복 전에 해당 조건을 확인합니다.

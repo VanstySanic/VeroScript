@@ -954,7 +954,7 @@ namespace VeroScript::EngineInternal
 					if (PPurpose.ec != std::errc{} || PPurpose.ptr != PurposeStr.data() + PurposeStr.size()) return false;
 					File.Sha256 = std::string(Rest.substr(Sp2 + 1, Sp3 - Sp2 - 1));
 					File.PhysicalPath = std::string(Rest.substr(Sp3 + 1));
-					if (File.Sha256.size() != 64 || File.PhysicalPath.empty()) return false;
+					if (File.Sha256.size() != 64 || File.PhysicalPath.empty() || File.PurposeMask == 0) return false;
 					OutSnapshot.Files.push_back(std::move(File));
 				}
 				else if (Line.rfind("r=", 0) == 0)

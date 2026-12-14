@@ -7,8 +7,8 @@ VeroScript can be embedded in a C++ host. Hosts commonly use `VeroScriptEngine` 
 Core does not provide an implicit interpreter. The examples below use the separately distributed static bytecode VM: find both SDK packages, link both targets, and explicitly configure each engine configuration or Session. Linking alone does not select a backend.
 
 ```cmake
-find_package(VeroScriptCpp 0.7.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.8.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -407,7 +407,7 @@ with `diag.memory_wrong_thread`. Script workers use their own memory domains.
 
 ## Module public macros
 
-`Defines` and `PredefinedMacros` seed each module independently. Engine and Session use the core module loader: explicit imports expose `#define_export` macros, and `export import` forwards them. Ordinary `#define` remains private; `ImplicitImportPaths` exposes declarations only. `SourceOverlays` follows the same rules. See the [preprocessor reference](../../../../../../../VeroScript/Resources/Docs/User/en-US/language-basics/preprocessor.md).
+`Defines` and `PredefinedMacros` seed each module independently. Engine and Session use the core module loader: explicit imports expose `#export define` macros, and `export import` forwards them (the legacy `#define_export` spelling is rejected at compile time in 0.8.1). Ordinary `#define` remains private; `ImplicitImportPaths` exposes declarations only. `SourceOverlays` follows the same rules. See the [preprocessor reference](../../../../../../../VeroScript/Resources/Docs/User/en-US/language-basics/preprocessor.md).
 
 After editing a macro dependency, reload a file Session with `Reload()` and run it again to complete initialization, or load the updated source with `LoadSource()`. With hot reload enabled, `Reload()` migrates compatible global state; `LoadSource()` replaces the module and resets its state. The public macro interface changes the bytecode layout: rebuild deployed `.vslib`/`.vsapp` files with this core, and rebuild native consumers against the matching Core and C++ SDKs.
 
@@ -570,8 +570,8 @@ The start captures the execution limits and cancellation token. Instructions acc
 
 ## Bytecode cache key (`CPP-01`) and incremental compilation options
 
-- **File bytecode cache (`vs-env-vsbc-v2`)**: The C++ SDK file cache key (`vs-env-vsbc-v2`) incorporates the complete effective compile policy (defines, predefined macros, import/stdlib roots, circular-import and project-access policies, and active compile extensions). When compilation produces warnings, the engine falls back to compiling from source so warnings are never silently lost across cached runs (`CPP-01`).
-- **Incremental reuse and parallel compile (`FCompileReuseSession` / `FCompileOptions`)**: `FCompileOptions` appends `MaxParallelCompileThreads`, `IncrementalCacheDirectory`, and `IncrementalCacheMaxBytes` (default 64 MiB) strictly at the tail with defaults, preserving aggregate initialization and C Interop ABI `0x102`. Any `VSIC v1` cache mismatch, corruption, `Cacheable = false` processor, warning, or unwritable directory silently falls back to in-memory compilation.
+- **File bytecode cache (`vs-env-vsbc-v2`)**: The C++ SDK file cache key (`vs-env-vsbc-v2`) incorporates the complete effective compile policy (defines, predefined macros, import/stdlib roots, circular-import and project-access policies, and active compile extensions), and its `vs-env-proof-v1` sidecar records `ver=3` (`CompileInputProofVersion = 3`; legacy `ver=2` entries automatically invalidate and recompile). When compilation produces warnings, the engine falls back to compiling from source so warnings are never silently lost across cached runs (`CPP-01`).
+- **Incremental reuse and parallel compile (`FCompileReuseSession` / `FCompileOptions`)**: `FCompileOptions` appends `MaxParallelCompileThreads`, `IncrementalCacheDirectory`, and `IncrementalCacheMaxBytes` (default 64 MiB) strictly at the tail with defaults, preserving aggregate initialization and C Interop ABI `0x102`. Any `VSIC v3` cache mismatch, legacy `VSIC v1`/`v2` shard, corruption, `Cacheable = false` processor, warning, or unwritable directory silently falls back to in-memory compilation.
 
 <!-- docs-navigation -->
 

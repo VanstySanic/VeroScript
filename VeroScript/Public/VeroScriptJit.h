@@ -146,5 +146,8 @@ namespace VeroScript
 		std::size_t BridgeExecutions = 0;
 		std::size_t LinearExecutions = 0;
 		std::size_t VmTrampolineExecutions = 0;
+		// Actual controlled pure-int32 scalar native loop executions and fallbacks.
+		std::size_t ControlledScalarNativeExecutions = 0;
+		std::size_t ControlledScalarNativeFallbacks = 0;
 	};
 }

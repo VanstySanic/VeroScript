@@ -5,10 +5,13 @@ Moduldatei: `core.vs`
 `core.vs` ist der zentrale Einstiegspunkt der Standardbibliothek. Es re-exportiert die folgenden Module über `export import`:
 
 - `i18n.vs`
+- `traits.vs`
 - `memory.vs`
 - `math.vs`
 - `algorithm.vs`
 - `numeric.vs`
+- `bigint.vs`
+- `rational.vs`
 - `random.vs`
 - `io.vs`
 - `string.vs`
@@ -29,6 +32,7 @@ Einzelne Module können auch direkt importiert werden, um Abhängigkeiten und Na
 Die Signaturen für Formatierungs-, Datei-, Nebenläufigkeits- und Ereignisoperationen finden Sie auf den jeweiligen Modulseiten.
 
 - [Anwendungs-Internationalisierung — std::i18n](i18n.md): `std::i18n`
+- [Kompilierzeit-Typ-Traits — std::traits](traits.md): `std::traits`
 
 Importieren Sie `compiler.vs` explizit in einer Kompiliererweiterung. Es wird nicht von `core.vs` re-exportiert, und ein Import in gewöhnlichem Laufzeitcode verleiht keine Kompilierberechtigung.
 

@@ -23,6 +23,49 @@ else
 
 条件は、言語のブール規則によって評価できる式である必要があります。中括弧は分岐境界を明示するため、単一のステートメントであっても中括弧を使用することをお勧めします。
 
+### 条件付き初期化（`if` / `switch` / `if constexpr`）
+
+`if`、`switch`、および `if constexpr` は、条件の前に `;` で区切った任意の初期化文をサポートします。
+
+```VeroScript
+int compute(int x)
+{
+	if (int doubled = x * 2; doubled > 5)
+	{
+		return doubled;
+	}
+	else
+	{
+		return doubled + 1;
+	}
+}
+
+int main()
+{
+	assert(compute(3) == 6);
+	switch (int code = 2; code)
+	{
+	case 2:
+		{
+			assert(code == 2);
+			break;
+		}
+	default:
+		{
+			assert(false);
+			break;
+		}
+	}
+	if constexpr (constexpr int n = 3; n > 0)
+	{
+		assert(n == 3);
+	}
+	return 0;
+}
+```
+
+初期化子のスコープは条件とすべての分岐（`else if`/`else` または `switch` 本体）に及び、その文の直後で終了します。宣言（`auto`、参照、同型グループ、構造化束縛を含む）および代入が許可されます。`if constexpr (init; cond)` では、コンパイル時 `constexpr` 初期化子と定数条件が必要です。空の初期化子、空の条件、および余分なセミコロンは拒否されます。
+
 ## `while`
 
 `while` は、反復するたびにその状態をチェックします。

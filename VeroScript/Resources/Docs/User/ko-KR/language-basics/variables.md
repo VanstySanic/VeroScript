@@ -67,16 +67,62 @@ void increment()
 
 모듈 전반에 걸쳐 전역에 대한 액세스에는 가져오기 및 내보내기 규칙이 적용됩니다. 범위는 이름이 유효한 위치를 설명합니다. 가시성은 모듈 경계 및 액세스 지정자에 의해서도 영향을 받습니다.
 
-## `auto` 변수
+## `auto`, `decltype` 및 구조적 바인딩
 
-`auto`은 이니셜라이저에서 유형을 유추합니다.
+`auto`는 이니셜라이저에서 타입을 추론하며 복사(`=`), 직접 괄호(`auto a(1)`), 단일 요소 직접 중괄호(`auto b{1}`) 초기화뿐 아니라 같은 형식의 선언 그룹(`auto x(1), y{2}, z = x + y;`)도 지원합니다.
 
 ```VeroScript
-auto answer = 42;
-auto text = "hello";
+int main()
+{
+	auto a(1);
+	auto b{2};
+	auto c = a + b;
+	auto first = 1, second = first + 1;
+	assert(c == 3 && second == 2);
+	return 0;
+}
 ```
 
-`auto` 변수를 초기화해야 합니다. 일단 추론되면 정적으로 유형이 지정된 변수로 유지되며 나중에 다른 유형을 할당할 수 없습니다.
+`auto` 변수는 반드시 초기화해야 합니다. 비어 있거나 여러 요소가 있는 중괄호 목록(`auto x{}`, `auto x{1, 2}`), 복사 목록 형식(`auto x = {1}`), 대상 타입 없는 단독 `null`/`nullptr`, 그리고 이기종 `auto` 그룹(`auto a = 1, b = 2.0;`)은 거부됩니다. 일단 추론되면 변수는 정적으로 타입이 지정된 상태로 유지됩니다.
+
+### `decltype(expr)` 및 `decltype(auto)`
+
+- **`decltype(expr)`**는 **`expr`을 평가하지 않고**(`++x`나 함수 호출 같은 부작용이 실행되지 않음) `expr`의 정적 타입을 구합니다. 일반 식별자나 필드 이름 `x`에 대해 `decltype(x)`는 선언된 타입을 반환하고, 괄호로 감싼 좌측값 식 `(x)`에 대해 `decltype((x))`는 참조 타입(`T&` 또는 `const T&`)을 반환합니다.
+- **`decltype(auto)`**는 참조와 최상위 `const`를 제거하는 일반 `auto`와 달리 `decltype` 규칙에 따라 이니셜라이저의 정확한 타입(참조와 한정자 포함)을 추론합니다. 직접 초기화 괄호(`decltype(auto) v(a);`)는 식 괄호가 아니라 선언 구분 기호이므로 `v`는 값 복사로 추론되는 반면, `decltype(auto) r = (a);`는 `int&`로 추론됩니다.
+
+```VeroScript
+int main()
+{
+	int a = 1;
+	auto copy = a;
+	decltype(auto) exact_val(a);
+	decltype(auto) exact_ref = (a);
+	exact_ref = 4;
+	assert(copy == 1 && exact_val == 1 && a == 4);
+	return 0;
+}
+```
+
+### 지역 구조적 바인딩
+
+단일 수준 구조적 바인딩은 `pair<A, B>`, 고정 크기 배열 및 조건을 충족하는 집계 구조체를 지역 변수로 분해합니다(값 복사에는 `auto [a, b] = ...;`, 참조에는 `auto& [c, d] = ...;` 또는 `const auto& [c, d] = ...;`).
+
+```VeroScript
+int main()
+{
+	auto p = pair(1, 2);
+	auto [x, y] = p;
+	x = 10;
+	assert(p.first == 1 && x == 10 && y == 2);
+
+	auto& [rx, ry] = p;
+	rx = 7;
+	assert(p.first == 7 && ry == 2);
+	return 0;
+}
+```
+
+원본 식은 한 번만 평가됩니다. 중첩 다단계 분해(예: `auto [a, [b, c]] = ...;`)와 가변 길이 컨테이너(`array<T>`)는 지원되지 않습니다.
 
 ## 확정 대입, 2단계 `const` 및 `null`
 

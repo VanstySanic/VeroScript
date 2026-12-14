@@ -179,7 +179,7 @@ SDK の入力プロバイダーの例外や Promise の拒否は現在の実行�
 
 <a id="compiler-and-application-services"></a>
 
-両エンジンは、小文字の `pair<T, U>` / `std::pair`、`std::attribute<T>`、`std::bind_method` と、組み込みの `attribute.vs`、`callable.vs`、`i18n.vs`、`compiler.vs` をサポートします。アプリケーションの `std::i18n::context` はリテラル文字列、型を保持した名前付き書式設定、独立したスナップショットを提供します。その言語設定は SDK の診断言語を変更しません。SDK はアプリケーションのリソースや書式設定のプロバイダーを提供しません。
+両エンジンは、小文字の `pair<T, U>` / `std::pair`、`std::attribute<T>`、`std::bind_method` と、組み込みの `attribute.vs`、`callable.vs`、`i18n.vs`、`compiler.vs`、`traits.vs` をサポートします。アプリケーションの `std::i18n::context` はリテラル文字列、型を保持した名前付き書式設定、独立したスナップショットを提供します。その言語設定は SDK の診断言語を変更しません。SDK はアプリケーションのリソースや書式設定のプロバイダーを提供しません。
 
 `import compiler "builder.vs";` は、`checkSource`、`compileSource`、`runSource` の処理中に `files` からスクリプトのコンパイル拡張を読み込めます。そのため、検査はアプリケーションの `main` を呼び出さなくても拡張コードを実行する場合があります。Core は拡張の既定の制限と権限ポリシーを適用します。フロントエンドからコンパイルを中断できる必要がある場合は Web Worker を使用してください。拡張の失敗は診断として返され、ランタイムは再利用できます。
 

@@ -67,16 +67,62 @@ void increment()
 
 跨模組存取全域變數需要滿足模組匯入和匯出規則。變數的可見範圍與其作用域不同：作用域描述名稱在哪裡有效，可見性規則也會受到模組和存取修飾符影響。
 
-## `auto` 變數
+## `auto`、`decltype` 與結構化繫結
 
-`auto` 根據初始化運算式推導類型：
+`auto` 根據初始化運算式推導型別，支援等號（`=`）、圓括號直接初始化（`auto a(1)`）與單項花括號直接初始化（`auto b{1}`），也支援同型宣告群組（`auto x(1), y{2}, z = x + y;`）：
 
 ```VeroScript
-auto answer = 42;
-auto text = "hello";
+int main()
+{
+	auto a(1);
+	auto b{2};
+	auto c = a + b;
+	auto first = 1, second = first + 1;
+	assert(c == 3 && second == 2);
+	return 0;
+}
 ```
 
-`auto` 變數必須初始化。類型推導完成後，變數仍然是靜態類型變數，不能在後續賦值中變成另一種類型。
+`auto` 變數必須初始化。空列表或多個元素的列表（`auto x{}`、`auto x{1, 2}`）、複製列表形式（`auto x = {1}`）、無目標型別的裸 `null`/`nullptr` 以及異型 `auto` 宣告群組（`auto a = 1, b = 2.0;`）都會被拒絕。推導完成後，變數維持其靜態型別。
+
+### `decltype(expr)` 與 `decltype(auto)`
+
+- **`decltype(expr)`** 擷取運算式 `expr` 的靜態型別，且**不會對 `expr` 求值**（`++x` 或函式呼叫等副作用皆不執行）。對一般變數名稱或欄位名稱 `x`，`decltype(x)` 取得其宣告型別；對帶內層括號的左值運算式 `(x)`，`decltype((x))` 得到參考型別（`T&` 或 `const T&`）。
+- **`decltype(auto)`** 依 `decltype` 規則精確保留參考與限定，而一般 `auto` 會剝離參考與頂層 `const`。直接初始化的圓括號分隔符（`decltype(auto) v(a);`）不算運算式內層括號，因此 `v` 推導為值副本，而 `decltype(auto) r = (a);` 推導為 `int&`：
+
+```VeroScript
+int main()
+{
+	int a = 1;
+	auto copy = a;
+	decltype(auto) exact_val(a);
+	decltype(auto) exact_ref = (a);
+	exact_ref = 4;
+	assert(copy == 1 && exact_val == 1 && a == 4);
+	return 0;
+}
+```
+
+### 區域結構化繫結
+
+單層結構化繫結可將 `pair<A, B>`、定長陣列與滿足條件的聚合結構體分解為區域變數（`auto [a, b] = ...;` 為傳值副本，`auto& [c, d] = ...;` 或 `const auto& [c, d] = ...;` 為參考繫結）：
+
+```VeroScript
+int main()
+{
+	auto p = pair(1, 2);
+	auto [x, y] = p;
+	x = 10;
+	assert(p.first == 1 && x == 10 && y == 2);
+
+	auto& [rx, ry] = p;
+	rx = 7;
+	assert(p.first == 7 && ry == 2);
+	return 0;
+}
+```
+
+來源運算式僅求值一次。不支援多層巢狀解構（如 `auto [a, [b, c]] = ...;`）或動態長度容器（`array<T>`）。
 
 ## 確定賦值、雙層 `const` 與保留字 `null`
 

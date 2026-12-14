@@ -39,7 +39,7 @@ Core のバイトコード形式には独立したバージョンがあり、`ve
 - **外側 `.vsapp` ZIP コンテナ**: `veroscript-app.json` と `veroscript-app.files.json` で検証され、`requirements.coreVersion` の対象 Core 完全一致と依存ロック識別子を確認します。`source` エントリは対象 Core でコンパイルされ、`compiled-image`（`program/entry.bin`）は埋め込み `VSPK` イメージも検証します。
 - **埋め込み `VSPK` バイナリパッケージイメージ**: `.vslib` とコンパイル済み `.vsapp` エントリに用いる恒久固定マジック `VSPK`（`1.1`）。非互換な旧アーティファクトは読み込み前に拒否されるためソースから再ビルドしてください。
 - **管理対象 `.vsbc` 起動キャッシュ**: 恒久固定マジック `VSBC` と独立バイトコードバージョン（`0.7.1`）。古い `.vsbc` 起動キャッシュは自動的に無効化され再構築されます。
-- **ローカル `VSIC v2` ディスクインクリメンタルキャッシュ**: 任意のモジュール単位コンパイラキャッシュ（`mod_<sha256_24>.vsic`、`VEROSCRIPT_CORE_IMPLEMENTATION_ID` と SHA-256 ダイジェストで検証）。不一致・破損・警告・書き込み不可時は無音でメモリ内コンパイルへフォールバックし、`VSBC`・`VSPK`・C Interop ABI `0x102` は変更しません。
+- **ローカル `VSIC v3` ディスクインクリメンタルキャッシュ**: 任意のモジュール単位コンパイラキャッシュ（`mod_<sha256_24>.vsic`、`FormatVersion = 3`、`VEROSCRIPT_CORE_IMPLEMENTATION_ID` と SHA-256 ダイジェストで検証；コンパイル入力証明バージョン `CompileInputProofVersion = 3` とは別管理）。従来の `VSIC v1`/`v2` シャードや不一致・破損・警告・書き込み不可時は無音でメモリ内コンパイルへフォールバックし、`VSBC`・`VSPK`・C Interop ABI `0x102` は変更しません。
 
 <!-- docs-navigation -->
 

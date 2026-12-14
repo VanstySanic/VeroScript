@@ -162,9 +162,34 @@ The call rules for reference parameters, reference returns, and safe reference s
 
 See the Lambda entry in the [Examples index](../examples.md) for a complete example.
 
+## Return deduction, generic lambdas, and explicit template lambdas
+
+Lambdas can omit the explicit `-> ReturnType` in both expression-body and block-body forms, even without an expected `function` target type:
+
+- **Return deduction**: Without a target function type, the return type is deduced by value from the body (for example `auto inc = [](int x) { return x + 1; };`, or `void` when no value is returned). Use an explicit `-> T&` or `-> decltype(auto)` when a reference return is required; `-> auto` is rejected.
+- **Typed variadic lambdas**: Lambdas accept a trailing homogeneous variadic parameter such as `auto count = [](int... xs) { return len(xs); };`, and can also convert to `fn(array<int>) -> int`.
+- **Generic lambdas**: Use `auto` parameters (`[](auto x, auto y) { return x + y; }`) to accept different argument types on each call.
+- **Explicit template lambdas**: Bracket lambdas support an explicit template header `[]<typename T>(T a, T b) { return a + b; }` (and `[]<class T>`, `[]<T>`, value parameters, `requires`, and parameter packs with fold expressions). `fn(...)` and `function(...)` lambdas do not take `<...>` template headers.
+
+```VeroScript
+int main()
+{
+	auto inc = [](int x) { return x + 1; };
+	auto same_add = []<typename T>(T a, T b) { return a + b; };
+	auto sum_all = []<typename... Ts>(Ts... xs) { return (0 + ... + xs); };
+	auto count_ints = [](int... xs) { return len(xs); };
+
+	assert(inc(2) == 3);
+	assert(same_add(1, 2) == 3);
+	assert(sum_all(1, 2, 3) == 6);
+	assert(count_ints(4, 5) == 2);
+	return 0;
+}
+```
+
 ## Initialized captures, mutable and local statics
 
-With `auto`, write an explicit Lambda return type, such as `() mutable -> void { ... }`. An expected function type such as `function() -> void` allows the Lambda return arrow to be omitted. This follows the existing contextual typing rule; `mutable` does not infer a return type from the body.
+`mutable` allows modifying value-captured state across calls and works with both deduced and explicit return types (for example `[count = 0]() mutable { return ++count; }` or `[count = 0]() mutable -> int { return ++count; }`).
 
 For local static constants, `static const int value = 42;` and `const static int value = 42;` are equivalent. Prefer `static const` for consistent spelling.
 

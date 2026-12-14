@@ -300,13 +300,13 @@ identity across calls; it does not reset the context's compilation quota.
 ### Public macros and packages
 
 `defines` and `predefined_macros` seed each source module. `#define` is private;
-`#define_export` publishes the module's final definition. Explicit `import`
+`#export define` publishes the module's final definition (legacy `#define_export` is rejected at compile time in 0.8.1). Explicit `import`
 activates public macros after its path string; `export import` and `#include`
 also re-export them. `implicit_import_paths` exposes declarations only. These
 rules also apply to `source_overlays`. Public function-like macros expand in
 the caller's environment and do not capture private helper macros. Different
 origins with the same macro name conflict; use `#undef` before replacing one.
-A cyclic source dependency closure containing any `#define_export`, including an
+A cyclic source dependency closure containing any `#export define`, including an
 inactive directive, is rejected regardless of `allow_circular_imports`.
 
 Library packages built through the C ABI retain public macros with either value

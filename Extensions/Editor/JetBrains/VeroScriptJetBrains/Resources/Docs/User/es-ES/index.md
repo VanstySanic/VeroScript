@@ -77,7 +77,7 @@ Con herramientas actuales coincidentes del Runtime, el autocompletado, hover y c
 
 ## Extensiones de compilación y fuentes generadas
 
-Las herramientas actuales admiten macros públicas (`#define_export`, `export import`) y extensiones de compilación de código fuente (`import compiler "extension.vs";`). Usa herramientas CLI/LSP/DAP coincidentes y las mismas rutas de importación. Los métodos generados y los módulos virtuales con un `sourceReference` de DAP se abren como instantáneas de depuración de solo lectura. Estas instantáneas no son fuentes de proyecto: Run, Check, puntos de interrupción y sincronización LSP están deshabilitados para ellas. Un fallo al recuperar código fuente se informa sin finalizar la sesión pausada. Los registros nativos de procesamiento del host y los entornos de módulos siguen siendo configuración del host; el complemento no los expone como campos JSON semánticos adicionales.
+Las herramientas actuales admiten macros públicas (`#export define`, `export import`) y extensiones de compilación de código fuente (`import compiler "extension.vs";`). Usa herramientas CLI/LSP/DAP coincidentes y las mismas rutas de importación. Los métodos generados y los módulos virtuales con un `sourceReference` de DAP se abren como instantáneas de depuración de solo lectura. Estas instantáneas no son fuentes de proyecto: Run, Check, puntos de interrupción y sincronización LSP están deshabilitados para ellas. Un fallo al recuperar código fuente se informa sin finalizar la sesión pausada. Los registros nativos de procesamiento del host y los entornos de módulos siguen siendo configuración del host; el complemento no los expone como campos JSON semánticos adicionales.
 
 ## Depuración de host preparado
 

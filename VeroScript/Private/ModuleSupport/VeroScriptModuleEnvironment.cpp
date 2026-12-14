@@ -679,7 +679,9 @@ namespace VeroScript
 			}
 			else
 			{
-				Inputs->Read(Value.PhysicalPath, {reinterpret_cast<const char*>(Value.Bytes.data()), Value.Bytes.size()}, ECompileInputPurpose::Resource);
+				const std::string_view ResourceBytes{reinterpret_cast<const char*>(Value.Bytes.data()), Value.Bytes.size()};
+				Inputs->Read(Value.PhysicalPath, ResourceBytes, ECompileInputPurpose::Resource);
+				Inputs->Read(Value.PhysicalPath, ResourceBytes, ECompileInputPurpose::ProcessorDependency);
 			}
 		}
 		if (Value.bExists && Description.ArtifactDecoder)

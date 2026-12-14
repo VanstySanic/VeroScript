@@ -94,7 +94,7 @@ for (int index = 0, end = 3; index < end; index++)
 }
 ```
 
-Ogni elemento mantiene il proprio inizializzatore e i normali controlli di dichiarazione. In particolare, `auto first = 1, second = 2;` viene intenzionalmente rifiutato, e un suffisso di array per singolo nome non è un modo per dichiarare forme miste; inserisci invece una dimensione di array condivisa nel prefisso di tipo.
+Ogni elemento mantiene il proprio inizializzatore e i normali controlli di dichiarazione. I gruppi di dichiarazioni `auto` dello stesso tipo (ad esempio `auto a = 1, b = a + 1;` o `auto x(1), y{2}, z = x + y;`) sono supportati quando ogni elemento deduce lo stesso tipo canonico; i gruppi `auto` eterogenei (come `auto a = 1, b = 2.0;`), gli inizializzatori mancanti, i qualificatori di riferimento misti e la combinazione di structured binding in un gruppo vengono rifiutati. Un suffisso di array per singolo nome non è un modo per dichiarare forme miste; inserisci invece una dimensione di array condivisa nel prefisso di tipo.
 
 Le stringhe UTF-8 raw usano la forma fissa `r"..."`. Preservano le barre rovesciate e le interruzioni di riga senza elaborazione degli escape:
 
@@ -122,7 +122,7 @@ VeroScript preserva intenzionalmente un piccolo insieme di grafie sorgente equiv
 
 ## Confini sintattici intenzionali
 
-VeroScript rifiuta un'istruzione vuota isolata `;`; usa `{}` per un corpo intenzionalmente vuoto. Non supporta espressioni virgola generiche, argomenti con nome come `f(value: 1)`, tipi di ritorno `auto` inferiti, structured bindings o operatori di layout C++ come `sizeof` e `alignof`. Usa i gruppi di dichiarazioni solo per dichiarazioni dello stesso tipo, tipi di ritorno espliciti e le API del linguaggio/dei contenitori.
+VeroScript rifiuta un'istruzione vuota isolata `;`; usa `{}` per un corpo intenzionalmente vuoto. Non supporta espressioni virgola generiche, argomenti con nome come `f(value: 1)`, operatori di layout C++ come `sizeof` e `alignof`, structured binding annidati multilivello, `-> auto`, parameter pack `auto...`, `array<auto>` o parametri `auto` abbreviati su metodi virtuali, `main` o costruttori. Usa tipi espliciti, structured binding a singolo livello e le API del linguaggio/dei contenitori in tali posizioni.
 
 ## Limiti di sicurezza del parser
 

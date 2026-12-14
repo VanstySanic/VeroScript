@@ -5,10 +5,13 @@ File del modulo: `core.vs`
 `core.vs` è il punto di ingresso aggregato della libreria standard. Riesporta questi moduli tramite `export import`:
 
 - `i18n.vs`
+- `traits.vs`
 - `memory.vs`
 - `math.vs`
 - `algorithm.vs`
 - `numeric.vs`
+- `bigint.vs`
+- `rational.vs`
 - `random.vs`
 - `io.vs`
 - `string.vs`
@@ -29,6 +32,7 @@ I singoli moduli possono anche essere importati direttamente per rendere esplici
 Consultare le pagine dei rispettivi moduli per le firme delle operazioni di formattazione, file, concorrenza ed eventi.
 
 - [Internazionalizzazione delle applicazioni — std::i18n](i18n.md): `std::i18n`
+- [Type traits a tempo di compilazione — std::traits](traits.md): `std::traits`
 
 Importare `compiler.vs` esplicitamente in un'estensione di compilazione. Non viene riesportato da `core.vs`, e importarlo nel normale codice runtime non conferisce privilegi di compilazione.
 

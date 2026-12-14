@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <functional>
 #include <optional>
 #include <unordered_map>
@@ -352,7 +353,9 @@ namespace VeroScript::Tooling
 
 	void VeroScriptWorkspace::InvalidatePreparedAnalysis()
 	{
-		auto Next = std::make_shared<Detail::FPreparedQuerySession>();
+		auto Next = PreparedAnalysis
+		    ? Detail::FPreparedQuerySession::CreateNextVersion(*PreparedAnalysis)
+		    : std::make_shared<Detail::FPreparedQuerySession>();
 		if (PreparedAnalysis)
 		{
 			PreparedAnalysis->Retire();
@@ -362,6 +365,10 @@ namespace VeroScript::Tooling
 
 	void VeroScriptWorkspace::SetOptions(const FWorkspaceOptions& InOptions)
 	{
+		if (PreparedAnalysis)
+		{
+			PreparedAnalysis->RevokeAllCandidates();
+		}
 		InvalidatePreparedAnalysis();
 		Options = InOptions;
 		bDefaultWorkspaceSymbolIndexDirty = true;
@@ -396,6 +403,10 @@ namespace VeroScript::Tooling
 		const auto Existing = FindDocument(Documents, Key, Options.bDistinguishDocumentAliases);
 		if (Existing != Documents.end())
 		{
+			if (PreparedAnalysis)
+			{
+				PreparedAnalysis->RevokeCandidatesForPath(Key);
+			}
 			InvalidatePreparedAnalysis();
 			Documents.erase(Existing);
 			bDefaultWorkspaceSymbolIndexDirty = true;
@@ -440,42 +451,99 @@ namespace VeroScript::Tooling
 
 	FAnalyzeResult VeroScriptWorkspace::AnalyzeDocument(const std::string_view Path) const
 	{
+		const auto Start = std::chrono::steady_clock::now();
 		FModuleAnalysisScope AnalysisScope(ModuleAnalysis);
-		Detail::FPreparedQueryScope PreparationScope(ModuleAnalysis ? PreparedAnalysis : nullptr);
+		Detail::FPreparedQueryScope PreparationScope(
+			ModuleAnalysis ? PreparedAnalysis : nullptr, EWorkspaceQueryKind::Diagnostics);
 		FDocumentOverlay Document;
 		if (!TryGetDocument(Path, Document))
 		{
 			return MissingDocumentResult(NormalizePathKey(std::string(Path)));
 		}
 
-		return VeroScriptAnalyzer::AnalyzeSource(
+		auto Result = VeroScriptAnalyzer::AnalyzeSource(
 		    Document.Source,
 		    Document.Path,
 		    MakeAnalyzeOptions());
+		if (PreparedAnalysis)
+		{
+			const double ElapsedMs = std::chrono::duration<double, std::milli>(
+				std::chrono::steady_clock::now() - Start).count();
+			PreparedAnalysis->RecordQueryKindMetrics(EWorkspaceQueryKind::Diagnostics, ElapsedMs);
+		}
+		return Result;
+	}
+
+	FCancellableAnalyzeResult VeroScriptWorkspace::AnalyzeDocument(
+		const std::string_view Path,
+		const FWorkspaceQueryControl& ControlOptions) const
+	{
+		try
+		{
+			auto ShouldCancel = ControlOptions.ShouldCancel;
+			auto RecordStage = ControlOptions.RecordStage;
+			if (const auto* Previous = ActiveAnalysisControl)
+			{
+				if (!ShouldCancel && Previous->ShouldCancel)
+				{
+					ShouldCancel = [Previous]() { return Previous->ShouldCancel(); };
+				}
+				if (!RecordStage && Previous->RecordStage)
+				{
+					RecordStage = [Previous](std::string_view Stage, double Milliseconds)
+					{
+						Previous->RecordStage(Stage, Milliseconds);
+					};
+				}
+			}
+			const FAnalysisControlScope Control(std::move(ShouldCancel), std::move(RecordStage));
+			CheckAnalysisCancellation();
+			FCancellableAnalyzeResult Wrapped;
+			Wrapped.Result = AnalyzeDocument(Path);
+			Detail::FPreparedQueryScope::CheckCurrent();
+			return Wrapped;
+		}
+		catch (const FAnalysisCancelled&)
+		{
+			FCancellableAnalyzeResult Cancelled;
+			Cancelled.bCancelled = true;
+			return Cancelled;
+		}
 	}
 
 	FAnalyzeResult VeroScriptWorkspace::AnalyzeAll() const
 	{
-		return AnalyzeAll({});
+		return AnalyzeAll(std::function<void(std::string_view, const FAnalyzeResult&)>{});
+	}
+
+	FCancellableAnalyzeResult VeroScriptWorkspace::AnalyzeAll(
+		const FWorkspaceQueryControl& ControlOptions) const
+	{
+		return AnalyzeAll(std::function<void(std::string_view, const FAnalyzeResult&)>{}, ControlOptions);
 	}
 
 	FAnalyzeResult VeroScriptWorkspace::AnalyzeAll(
 	    const std::function<void(std::string_view, const FAnalyzeResult&)>& OnDocument) const
 	{
+		const auto Start = std::chrono::steady_clock::now();
 		FModuleAnalysisScope AnalysisScope(ModuleAnalysis);
-		Detail::FPreparedQueryScope PreparationScope(ModuleAnalysis ? PreparedAnalysis : nullptr);
+		Detail::FPreparedQueryScope PreparationScope(
+			ModuleAnalysis ? PreparedAnalysis : nullptr, EWorkspaceQueryKind::Diagnostics);
 		FAnalyzeResult Aggregated;
 		Aggregated.bSuccess = true;
 		const FAnalyzeOptions AnalyzeOptions = MakeAnalyzeOptions();
 		for (const FDocumentOverlay& Document : Documents)
 		{
+			CheckAnalysisCancellation();
 			const FAnalyzeResult One = VeroScriptAnalyzer::AnalyzeSource(
 			    Document.Source,
 			    Document.Path,
 			    AnalyzeOptions);
+			CheckAnalysisCancellation();
 			if (OnDocument)
 			{
 				OnDocument(Document.Path, One);
+				CheckAnalysisCancellation();
 			}
 			for (const auto& Doc : One.GeneratedDocuments)
 			{
@@ -508,13 +576,59 @@ namespace VeroScript::Tooling
 				}
 			}
 		}
+		if (PreparedAnalysis)
+		{
+			const double ElapsedMs = std::chrono::duration<double, std::milli>(
+				std::chrono::steady_clock::now() - Start).count();
+			PreparedAnalysis->RecordQueryKindMetrics(EWorkspaceQueryKind::Diagnostics, ElapsedMs);
+		}
 		return Aggregated;
+	}
+
+	FCancellableAnalyzeResult VeroScriptWorkspace::AnalyzeAll(
+		const std::function<void(std::string_view, const FAnalyzeResult&)>& OnDocument,
+		const FWorkspaceQueryControl& ControlOptions) const
+	{
+		try
+		{
+			auto ShouldCancel = ControlOptions.ShouldCancel;
+			auto RecordStage = ControlOptions.RecordStage;
+			if (const auto* Previous = ActiveAnalysisControl)
+			{
+				if (!ShouldCancel && Previous->ShouldCancel)
+				{
+					ShouldCancel = [Previous]() { return Previous->ShouldCancel(); };
+				}
+				if (!RecordStage && Previous->RecordStage)
+				{
+					RecordStage = [Previous](std::string_view Stage, double Milliseconds)
+					{
+						Previous->RecordStage(Stage, Milliseconds);
+					};
+				}
+			}
+			const FAnalysisControlScope Control(std::move(ShouldCancel), std::move(RecordStage));
+			CheckAnalysisCancellation();
+			FCancellableAnalyzeResult Wrapped;
+			Wrapped.Result = AnalyzeAll(OnDocument);
+			Detail::FPreparedQueryScope::CheckCurrent();
+			return Wrapped;
+		}
+		catch (const FAnalysisCancelled&)
+		{
+			FCancellableAnalyzeResult Cancelled;
+			Cancelled.bCancelled = true;
+			Cancelled.Result.bSuccess = false;
+			return Cancelled;
+		}
 	}
 
 	FOutlineResult VeroScriptWorkspace::OutlineDocument(const std::string_view Path) const
 	{
+		const auto Start = std::chrono::steady_clock::now();
 		FModuleAnalysisScope AnalysisScope(ModuleAnalysis);
-		Detail::FPreparedQueryScope PreparationScope(ModuleAnalysis ? PreparedAnalysis : nullptr);
+		Detail::FPreparedQueryScope PreparationScope(
+			ModuleAnalysis ? PreparedAnalysis : nullptr, EWorkspaceQueryKind::Outline);
 		FDocumentOverlay Document;
 		if (!TryGetDocument(Path, Document))
 		{
@@ -522,9 +636,53 @@ namespace VeroScript::Tooling
 			Result.Diagnostics = MissingDocumentResult(NormalizePathKey(std::string(Path))).Diagnostics;
 			return Result;
 		}
-		return Detail::CollectOutlineFromSource(
+		auto Result = Detail::CollectOutlineFromSource(
 		    Document.Source, Document.Path, MakeOutlineOptions(),
 		    Detail::FindDocumentOutlineProgram(*this, Document.Source, Document.Path));
+		if (PreparedAnalysis)
+		{
+			const double ElapsedMs = std::chrono::duration<double, std::milli>(
+				std::chrono::steady_clock::now() - Start).count();
+			PreparedAnalysis->RecordQueryKindMetrics(EWorkspaceQueryKind::Outline, ElapsedMs);
+		}
+		return Result;
+	}
+
+	FCancellableOutlineResult VeroScriptWorkspace::OutlineDocument(
+		const std::string_view Path,
+		const FWorkspaceQueryControl& ControlOptions) const
+	{
+		try
+		{
+			auto ShouldCancel = ControlOptions.ShouldCancel;
+			auto RecordStage = ControlOptions.RecordStage;
+			if (const auto* Previous = ActiveAnalysisControl)
+			{
+				if (!ShouldCancel && Previous->ShouldCancel)
+				{
+					ShouldCancel = [Previous]() { return Previous->ShouldCancel(); };
+				}
+				if (!RecordStage && Previous->RecordStage)
+				{
+					RecordStage = [Previous](std::string_view Stage, double Milliseconds)
+					{
+						Previous->RecordStage(Stage, Milliseconds);
+					};
+				}
+			}
+			const FAnalysisControlScope Control(std::move(ShouldCancel), std::move(RecordStage));
+			CheckAnalysisCancellation();
+			FCancellableOutlineResult Wrapped;
+			Wrapped.Result = OutlineDocument(Path);
+			Detail::FPreparedQueryScope::CheckCurrent();
+			return Wrapped;
+		}
+		catch (const FAnalysisCancelled&)
+		{
+			FCancellableOutlineResult Cancelled;
+			Cancelled.bCancelled = true;
+			return Cancelled;
+		}
 	}
 
 	FSemanticTokensResult VeroScriptWorkspace::SemanticTokensDocument(
@@ -538,8 +696,10 @@ namespace VeroScript::Tooling
 	{
 		try
 		{
+			const auto Start = std::chrono::steady_clock::now();
 			FModuleAnalysisScope AnalysisScope(ModuleAnalysis);
-			Detail::FPreparedQueryScope PreparationScope(ModuleAnalysis ? PreparedAnalysis : nullptr);
+			Detail::FPreparedQueryScope PreparationScope(
+				ModuleAnalysis ? PreparedAnalysis : nullptr, EWorkspaceQueryKind::SemanticTokens);
 			auto ShouldCancel = ControlOptions.ShouldCancel;
 			auto RecordStage = ControlOptions.RecordStage;
 			if (const auto* Previous = ActiveAnalysisControl)
@@ -613,6 +773,12 @@ namespace VeroScript::Tooling
 				Result.Diagnostics.push_back(ToToolingDiagnostic(Diagnostic, Document.Path));
 			}
 			Detail::FPreparedQueryScope::CheckCurrent();
+			if (PreparedAnalysis)
+			{
+				const double ElapsedMs = std::chrono::duration<double, std::milli>(
+					std::chrono::steady_clock::now() - Start).count();
+				PreparedAnalysis->RecordQueryKindMetrics(EWorkspaceQueryKind::SemanticTokens, ElapsedMs);
+			}
 			return Result;
 		}
 		catch (const FAnalysisCancelled&)
@@ -913,8 +1079,10 @@ namespace VeroScript::Tooling
 	    const std::string_view Path,
 	    const FTextPosition Position) const
 	{
+		const auto Start = std::chrono::steady_clock::now();
 		FModuleAnalysisScope AnalysisScope(ModuleAnalysis);
-		Detail::FPreparedQueryScope PreparationScope(ModuleAnalysis ? PreparedAnalysis : nullptr);
+		Detail::FPreparedQueryScope PreparationScope(
+			ModuleAnalysis ? PreparedAnalysis : nullptr, EWorkspaceQueryKind::Completion);
 		FDocumentOverlay Document;
 		if (!TryGetDocument(Path, Document))
 		{
@@ -922,11 +1090,18 @@ namespace VeroScript::Tooling
 			Result.Diagnostics = MissingDocumentResult(NormalizePathKey(std::string(Path))).Diagnostics;
 			return Result;
 		}
-		return VeroScriptComplete::CompleteAtSource(
+		auto Result = VeroScriptComplete::CompleteAtSource(
 		    Document.Source,
 		    Position,
 		    Document.Path,
 		    MakeCompletionOptions());
+		if (PreparedAnalysis)
+		{
+			const double ElapsedMs = std::chrono::duration<double, std::milli>(
+				std::chrono::steady_clock::now() - Start).count();
+			PreparedAnalysis->RecordQueryKindMetrics(EWorkspaceQueryKind::Completion, ElapsedMs);
+		}
+		return Result;
 	}
 
 	FSignatureHelpResult VeroScriptWorkspace::SignatureHelpDocument(
@@ -953,8 +1128,10 @@ namespace VeroScript::Tooling
 	    const std::string_view Path,
 	    const FTextPosition Position) const
 	{
+		const auto Start = std::chrono::steady_clock::now();
 		FModuleAnalysisScope AnalysisScope(ModuleAnalysis);
-		Detail::FPreparedQueryScope PreparationScope(ModuleAnalysis ? PreparedAnalysis : nullptr);
+		Detail::FPreparedQueryScope PreparationScope(
+			ModuleAnalysis ? PreparedAnalysis : nullptr, EWorkspaceQueryKind::References);
 		FDocumentOverlay Document;
 		if (!TryGetDocument(Path, Document))
 		{
@@ -962,11 +1139,18 @@ namespace VeroScript::Tooling
 			Result.Diagnostics = MissingDocumentResult(NormalizePathKey(std::string(Path))).Diagnostics;
 			return Result;
 		}
-		return VeroScriptFindReferences::FindAtSource(
+		auto Result = VeroScriptFindReferences::FindAtSource(
 		    Document.Source,
 		    Position,
 		    Document.Path,
 		    MakeReferencesOptions());
+		if (PreparedAnalysis)
+		{
+			const double ElapsedMs = std::chrono::duration<double, std::milli>(
+				std::chrono::steady_clock::now() - Start).count();
+			PreparedAnalysis->RecordQueryKindMetrics(EWorkspaceQueryKind::References, ElapsedMs);
+		}
+		return Result;
 	}
 
 	FDocumentHighlightResult VeroScriptWorkspace::HighlightDocument(
@@ -1479,5 +1663,26 @@ namespace VeroScript::Tooling
 		FillDefines(FormatOptions.Defines);
 		FormatOptions.PredefinedMacros = Options.PredefinedMacros;
 		return FormatOptions;
+	}
+
+	FPreparedQueryStatsSnapshot VeroScriptWorkspace::GetPreparedQueryStats() const
+	{
+		return PreparedAnalysis ? PreparedAnalysis->GetStats() : FPreparedQueryStatsSnapshot{};
+	}
+
+	void VeroScriptWorkspace::ResetPreparedQueryStats() const
+	{
+		if (PreparedAnalysis)
+		{
+			PreparedAnalysis->ResetStats();
+		}
+	}
+
+	void VeroScriptWorkspace::RecordQueryStaleVersion(const EWorkspaceQueryKind Kind) const
+	{
+		if (PreparedAnalysis)
+		{
+			PreparedAnalysis->RecordQueryKindMetrics(Kind, 0.0, true);
+		}
 	}
 }

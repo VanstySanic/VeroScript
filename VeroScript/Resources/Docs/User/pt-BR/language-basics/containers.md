@@ -4,17 +4,19 @@ Os tipos de contêiner do VeroScript usam argumentos genéricos para descrever s
 
 ## Regras comuns
 
-Os tipos de contêiner usam colchetes angulares para argumentos de tipo, e `len` retorna a contagem de elementos ou entradas:
+Os tipos de contêiner usam colchetes angulares para argumentos de tipo, oferecem suporte tanto à inicialização copy-list (`= {...}`) quanto à inicialização direta com chaves (`array<int> values{1, 2, 3};`, avaliadas estritamente da esquerda para a direita), e `len` retorna a contagem de elementos ou entradas:
 
 ```VeroScript
-array<int> values = array<int>{1, 2, 3};
+array<int> values{1, 2, 3};
 map<string, int> counts = map<string, int>();
+auto item = pair(1, "x");
 
 print(len(values));
 print(len(counts));
+print(item.first);
 ```
 
-Os elementos inseridos devem corresponder ao tipo de elemento declarado. Tipos de valor, como structs, são copiados na inserção; classes e outros tipos handle mantêm sua semântica de handle.
+O tipo integrado `pair<A, B>` oferece suporte à construção com dois valores e à CTAD (`pair(1, "x")` / `pair{1, "x"}`), e é desempacotado de forma limpa com structured bindings locais (`auto [k, v] = item;`). Os elementos inseridos devem corresponder ao tipo de elemento declarado; tipos incorretos de índice ou de chave de mapa (como indexar `map<int, int>` com `string` ou `int64`) são rejeitados em tempo de compilação. Tipos de valor, como structs, são copiados na inserção; classes e outros tipos handle mantêm sua semântica de handle.
 
 A maioria dos contêineres oferece suporte à iteração por intervalo. Uma variável de laço por valor recebe uma cópia do elemento; uma variável de laço `T&` pode modificar o elemento no contêiner. Mapas também oferecem suporte à iteração por valor, chave e entrada chave/valor.
 

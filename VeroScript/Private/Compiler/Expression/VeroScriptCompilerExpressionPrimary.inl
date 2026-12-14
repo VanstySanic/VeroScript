@@ -3,7 +3,12 @@
 
 	case EExprKind::Lambda:
 		{
-			return CompileLambdaExpression(static_cast<const FLambdaExpr&>(Expression), Emitter);
+			const auto& Lambda = static_cast<const FLambdaExpr&>(Expression);
+			if (IsGenericLambdaExpr(Lambda))
+			{
+				return CompileGenericLambdaToFunctionValue(Lambda, nullptr, Emitter, Expression.Location);
+			}
+			return CompileLambdaExpression(Lambda, Emitter);
 		}
 	case EExprKind::Identifier:
 		{
@@ -79,6 +84,10 @@
 			std::uint16_t Slot = 0;
 			if (ResolveLocal(Name, Slot))
 			{
+				if (const auto* GenericBinding = FindLocalGenericLambda(Name))
+				{
+					return CompileGenericLambdaToFunctionValue(*GenericBinding->Lambda, GenericBinding, Emitter, Expression.Location);
+				}
 				Emitter.EmitU16Operand(EOpcode::LoadLocal, Slot);
 				return true;
 			}

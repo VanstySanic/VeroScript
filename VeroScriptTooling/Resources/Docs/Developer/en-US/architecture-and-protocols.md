@@ -408,7 +408,7 @@ On Darwin, `Private/Internal/VeroScriptLspThread.h` creates the protocol and sem
 
 ## Prepared query sharing and incremental reuse
 
-`FPreparedQuerySession` coordinates in-flight and completed preparation sharing, cross-file snapshot reuse, lock-free prepared validation (`CORE-04`), and cancellation-safe generated-declaration parsing across LSP workers. Before reusing any cached program or token snapshot, disk dependencies are verified by both metadata and content digest so equal-size, equal-mtime rewrites invalidate dependent results. When an incremental cache directory is configured (`CORE-11`), `FCompileReuseSession` reuses member-level proofs (`FSymbolProofIndex`, `CompileInputProofVersion = 2`) and `VSIC v1` module shards while falling back silently to in-memory compilation on mismatch, corruption, warnings, `Cacheable = false` processors, or unwritable directories.
+`FPreparedQuerySession` (keyed by `vs-pqs-v3`) coordinates in-flight and completed preparation sharing, cross-file snapshot reuse, lock-free prepared validation (`CORE-04`), and cancellation-safe generated-declaration parsing across LSP workers. Before reusing any cached program or token snapshot, disk dependencies are verified by both metadata and content digest so equal-size, equal-mtime rewrites invalidate dependent results. When an incremental cache directory is configured (`CORE-11`), `FCompileReuseSession` reuses member-level proofs (`FSymbolProofIndex`, `CompileInputProofVersion = 3`) and `VSIC v3` module shards while falling back silently to in-memory compilation on mismatch, corruption, warnings, `Cacheable = false` processors, or unwritable directories.
 
 <!-- docs-navigation -->
 

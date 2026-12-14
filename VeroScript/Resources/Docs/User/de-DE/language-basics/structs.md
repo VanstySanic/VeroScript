@@ -61,9 +61,35 @@ Point point = Point(3, 4);
 Point literal = Point{7, 8};
 ```
 
-Eine Konstruktor-Initialisiererliste kann direkte Instanzfelder vor dem Konstruktorrumpf initialisieren. Feldeinträge in der Liste werden in der Reihenfolge der Felddeklaration initialisiert. Ein Feld mit Deklarationsinitialisierer darf nicht zusätzlich in dieser Liste erscheinen; siehe [Konstanten](constants.md) für die Regeln zu `const`-Feldern.
+Eine Konstruktor-Initialisiererliste kann direkte Instanzfelder vor dem Konstruktorrumpf initialisieren. Feldeinträge in der Liste werden in der Reihenfolge der Felddeklaration initialisiert. Eine Konstruktor-Initialisiererliste darf den Deklarations-Standardinitialisierer eines Felds (einschließlich `const`-Feldern) überschreiben: Der Standardausdruck wird beim Überschreiben nicht ausgewertet, und ausgelassene Felder verwenden weiterhin ihre Deklarations-Standardwerte; siehe [Konstanten](constants.md) für die Regeln zu `const`-Feldern. Ein Feld darf in derselben Initialisiererliste nicht mehrfach vorkommen.
 
-Die Form mit geschweiften Klammern ist typisierte Initialisierung und folgt denselben Regeln für den Konstruktorabgleich. Wenn kein expliziter Konstruktor deklariert ist, nehmen Feld-Standardwerte weiterhin an der Standardkonstruktion teil.
+### Aggregat-, benannte und variadische Konstruktion
+
+Ein `struct` mit ausschließlich öffentlichen, nicht-statischen Feldern, ohne Basisklassen, ohne Referenzfelder und ohne benutzerdeklarierte Konstruktoren oder Destruktoren ist ein **Aggregat** und unterstützt drei zusätzliche Initialisierungsformen (alle strikt von links nach rechts ausgewertet):
+
+- **Geschweifte Aggregatinitialisierung**: `Point p{3, 4};`, `Point p = {3, 4};` oder `Point{3}` (ausgelassene hintere Felder verwenden ihre Deklarations-Standardwerte). Geschweifte Listen lehnen verengende Konvertierungen ab (beispielsweise wird `int{3.25}` abgelehnt).
+- **Geklammerte Aggregatinitialisierung**: `Point p(3, 4);` oder `Point(3)`. Die geklammerte Aggregatinitialisierung folgt den gewöhnlichen impliziten Konvertierungsregeln statt den geschweiften Verengungsregeln.
+- **Benannte Initialisierer (Designated Initializers)**: `Point p{.x = 3, .y = 4};` oder `Point{.y = 4};` initialisiert Felder nach Namen in Deklarationsreihenfolge. Ausgelassene Felder verwenden ihre Standardwerte (überschriebene Standardwerte werden nicht ausgewertet). Doppelte Namen, Namen außerhalb der Deklarationsreihenfolge, das Mischen positionaler und benannter Einträge auf derselben Ebene sowie geklammerte Designatoren werden abgelehnt.
+
+Generische Structs und Klassen unterstützen außerdem **Class Template Argument Deduction (CTAD)** (beispielsweise `Duo p(3, 4)` oder `Duo{3, 4}` für `template<typename T> struct Duo { T x; T y; };` sowie eingebautes `pair(1, "x")` / `pair{1, "x"}`), und Konstruktoren können einen abschließenden **typisierten variadischen Parameter** wie `S(int... xs)` deklarieren (der in einem `array<int>` gesammelt wird).
+
+```VeroScript
+struct Config
+{
+	int width = 800;
+	int height = 600;
+	bool fullscreen = false;
+};
+
+int main()
+{
+	Config a{.height = 720};
+	Config b(1280, 600, true);
+	assert(a.width == 800 && a.height == 720 && !a.fullscreen);
+	assert(b.width == 1280 && b.height == 600 && b.fullscreen);
+	return 0;
+}
+```
 
 ## Wertsemantik
 

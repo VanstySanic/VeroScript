@@ -112,12 +112,12 @@ Core のバインディングカタログ JSON と Tooling の LSP/DAP JSON も�
 
 `Private/Compiler/VeroScriptCompilerTypeSystem.cpp` は裸のクラス／インターフェースハンドル（`const C`、`C const`、`const C const`）とラッパー値型（`shared<T>`、`handle<T>`、`weak<T>`、`optional<T>`）を明確に区別します。`readonly<T>` は移行診断のためにのみ `Private/VeroScriptParser.cpp` で予約されています。
 
-## インクリメンタル再利用・並列コンパイル・`VSIC v1` ディスクキャッシュ
+## インクリメンタル再利用・並列コンパイル・`VSIC v3` ディスクキャッシュ
 
-- **3 段階証明とメンバー粒度依存グラフ（`CORE-03..10`）**: `FCompileReuseSession` は `Types` / `Members` / `Bodies`（`CompileInputProofVersion = 2`）と `FSymbolProofIndex` を追跡し、メモリレイアウトに影響するメンバーと未参照の非仮想メソッドを分離したうえで、`BytecodeRemap::RemapCode` により再配置可能関数を再生します。
+- **3 段階証明とメンバー粒度依存グラフ（`CORE-03..10`）**: `FCompileReuseSession` は `Types` / `Members` / `Bodies`（`CompileInputProofVersion = 3`）と `FSymbolProofIndex`（メモリキー `vs-prep-v2`・`vs-pqs-v3` およびシンボル証明ドメイン `proof:v3`）を追跡し、メモリレイアウトに影響するメンバーと未参照の非仮想メソッドを分離したうえで、`BytecodeRemap::RemapCode` により再配置可能関数を再生します。
 - **末尾追記専用の `FCompileOptions` フィールド**: `MaxParallelCompileThreads`、`IncrementalCacheDirectory`、`IncrementalCacheMaxBytes`（既定 64 MiB）は既定値付きで末尾にのみ追加され、集約初期化と C Interop ABI `0x102` を維持します。
-- **制御付きマルチコア並列コンパイル（`CORE-09`）**: `FCompileThreadArena` と `ResolveEffectiveCompileThreads`（既定 `<= min(75% cores, 8)`、`<= 1` または WASM はオーバーヘッドゼロの単一スレッド経路）により、独立ソースの字句／構文解析、証明事前計算、関数単位最適化を並列化し、100% 決定論的なバイトコードと診断順序を保証します。
-- **永続ディスクキャッシュ（`CORE-11`）**: モジュール単位のシャード `mod_<sha256_24>.vsic`（`Magic="VSIC"`、`FormatVersion=1`、`VEROSCRIPT_CORE_IMPLEMENTATION_ID`、SHA-256 ペイロードダイジェスト、生ポインタなしの `FRelocatableFunctionRecord`、一時ファイル原子的リネーム書き込み、更新時刻ベースの上限退避）は、契約不一致・破損・`Cacheable=false` プロセッサ・警告発生・書き込み不可ディレクトリ時に無音でメモリ内コンパイルへフォールバックします。凍結済み `VSBC`、`.vsapp`/`.vslib`、C Interop ABI `0x102` は変更しません。
+- **制御付きマルチコア並列コンパイル（`CORE-09`）**: `FCompileThreadArena` と `ResolveEffectiveCompileThreads`（`0` は自動上限 `<= min(75% cores, 8)` を選択、`1` は明示的な単一スレッドモードを選択、WebAssembly は常に単一スレッド）により、独立ソースの字句／構文解析、証明事前計算、関数単位最適化を並列化し、100% 決定論的なバイトコードと診断順序を保証します。
+- **永続ディスクキャッシュ（`CORE-11`）**: モジュール単位のシャード `mod_<sha256_24>.vsic`（`Magic="VSIC"`、`FormatVersion=3`、`VEROSCRIPT_CORE_IMPLEMENTATION_ID`、SHA-256 ペイロードダイジェスト、`ProofFormatVersion`・`ProgramSurfaceDigest`・`ParameterScopeDigest` を備えた生ポインタなしの `FRelocatableFunctionRecord`、一時ファイル原子的リネーム書き込み、更新時刻ベースの上限退避）は、従来の `VSIC v1`/`v2` シャードを無効化し、契約不一致・破損・`Cacheable=false` プロセッサ・警告発生・書き込み不可ディレクトリ時に無音でメモリ内コンパイルへフォールバックします。凍結済み `VSBC`、`.vsapp`/`.vslib`、C Interop ABI `0x102` は変更しません。
 - **`Declarations` モードの遅延関数本体（`CORE-12`）**: `EDeclarationInspectionMode::Declarations` でのみ不要な関数本体発コードを省略し、`FullCompile` の診断完全性を損ないません。
 
 ## AsmJit ホットパス境界（`JIT-01`）

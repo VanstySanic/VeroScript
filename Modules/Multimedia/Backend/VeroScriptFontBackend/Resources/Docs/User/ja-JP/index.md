@@ -9,7 +9,7 @@
 ## SDK と統合
 
 ```cmake
-find_package(VeroScriptFontBackend 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptFontBackend 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::FontBackend)
 ```
 

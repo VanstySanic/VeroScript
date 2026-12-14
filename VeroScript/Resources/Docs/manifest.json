@@ -233,6 +233,10 @@
     {
       "source": "User/{locale}/standard-library/variant.md",
       "output": "{locale}/standard-library/variant.md"
+    },
+    {
+      "source": "User/{locale}/standard-library/traits.md",
+      "output": "{locale}/standard-library/traits.md"
     }
   ],
   "developer": true

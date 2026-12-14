@@ -1474,7 +1474,20 @@
 						return NamespaceResult;
 					}
 				}
-				if (!bUsingNamespaceSite && bMemberSite && !bTokenMemberSite)
+				// I17: Do not short-circuit designated-initializer `.` (`Type{.x = 1, .`) to empty completion.
+				bool bDesignatedInitDot = false;
+				{
+					std::size_t Probe = Caret;
+					while (Probe > 0 && (Source[Probe - 1] == ' ' || Source[Probe - 1] == '\t')) --Probe;
+					while (Probe > 0 && (std::isalnum(static_cast<unsigned char>(Source[Probe - 1])) || Source[Probe - 1] == '_')) --Probe;
+					if (Probe > 0 && Source[Probe - 1] == '.')
+					{
+						std::size_t BeforeDot = Probe - 1;
+						while (BeforeDot > 0 && (Source[BeforeDot - 1] == ' ' || Source[BeforeDot - 1] == '\t' || Source[BeforeDot - 1] == '\r' || Source[BeforeDot - 1] == '\n')) --BeforeDot;
+						bDesignatedInitDot = (BeforeDot > 0 && (Source[BeforeDot - 1] == '{' || Source[BeforeDot - 1] == ','));
+					}
+				}
+				if (!bUsingNamespaceSite && !bDesignatedInitDot && bMemberSite && !bTokenMemberSite)
 				{
 					const FCompletionResult SoftNamespace = TryCompleteSoftNamespaceLexically(
 					    Source, FileLabel, Position, Options, true, PreprocessorContext);
@@ -1518,6 +1531,12 @@
 					           Recovered) &&
 					    TryCompleteRecovered(Recovered);
 				};
+
+				// I17: Recover designated-initializer dot (`Type{.x = 1, .`) before semicolon recovery.
+				if (TryRecoverSourceAfterMemberDot(Source, FileLabel, Position, Recovered) && TryCompleteRecovered(Recovered))
+				{
+					return Result;
+				}
 
 				// Prefer semicolon recovery when the primary failure looks like an
 				// unfinished statement elsewhere — avoids several wasted reparses.

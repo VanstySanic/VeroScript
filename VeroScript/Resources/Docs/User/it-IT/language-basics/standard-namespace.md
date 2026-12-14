@@ -97,6 +97,7 @@ I nomi seguenti sono le grafie nel namespace standard delle funzioni esportate d
 | `algorithm.vs` | `std::algorithm::{sort, reverse, find_index, count, lower_bound, binary_search, fill, copy, contains, equal, is_sorted, min_index, max_index, rotate, shuffle}` |
 | `numeric.vs` | `std::numeric::{accumulate, sum, average}` |
 | `random.vs` | `std::random::{make_engine, seed, next_uint, next_bounded_uint, next_int, next_double, next_double_range, next_bool}` |
+| `traits.vs` | Query e trasformazioni di tipo a tempo di compilazione in `std::traits::*` (vedi [Type traits a tempo di compilazione](../standard-library/traits.md)); indipendente da `std::i18n` |
 
 Ad esempio, `std::sqrt` è disponibile nell'esempio precedente perché il file importa `math.vs`. Scrivere semplicemente `std::sqrt` non carica un modulo della libreria standard; `std::format` e `std::formatf` sono punti di ingresso di formattazione forniti dal compilatore e non richiedono `string.vs` solo per essere risolti.
 

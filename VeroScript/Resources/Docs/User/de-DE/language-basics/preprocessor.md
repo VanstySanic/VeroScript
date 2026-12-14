@@ -102,7 +102,7 @@ int feature_level = 1;
 #endif
 ```
 
-Der vollständige Satz an Quelldirektiven umfasst `#include`, `#define`, `#define_export`, `#undef`, `#if`, `#ifdef`, `#ifndef`, `#elif`, `#else`, `#endif` und `#error`. In Bedingungen testen sowohl `defined(NAME)` als auch `defined NAME`, ob ein Makro existiert. Makros werden zuerst expandiert; jeder Bezeichner, der undefiniert bleibt, wird zu null ausgewertet.
+Der vollständige Satz an Quelldirektiven umfasst `#include`, `#define`, `#export define`, `#undef`, `#if`, `#ifdef`, `#ifndef`, `#elif`, `#else`, `#endif` und `#error`. In Bedingungen testen sowohl `defined(NAME)` als auch `defined NAME`, ob ein Makro existiert. Makros werden zuerst expandiert; jeder Bezeichner, der undefiniert bleibt, wird zu null ausgewertet.
 
 `#if`-Ausdrücke verwenden 64-Bit-Ganzzahlkonstanten (dezimal, C-ähnlich mit führender Null oktal oder hexadezimal), Klammern, unäres `+ - ! ~`, arithmetisches `* / % + -`, Bitverschiebungen, Vergleiche, Gleichheit, bitweises `& ^ |`, kurzschließendes `&& ||` und `?:`. Sie verwenden nicht die Skript-Literalregeln für Binärpräfixe oder Zifferntrennzeichen. Division durch null und Überlauf in einem ausgewerteten Zweig sind Fehler; kurzgeschlossene Zweige werden nicht ausgewertet.
 
@@ -133,14 +133,13 @@ Verwenden Sie `import` und `export import`, um Modulabhängigkeiten und Re-Expor
 
 <a id="exported-macro-contract"></a>
 
-Verwenden Sie `#define_export` mit derselben objektähnlichen, funktionsähnlichen und variadischen Syntax wie `#define`. Gewöhnliche Definitionen bleiben privat. Ein explizites `import` macht die finalen öffentlichen Makros des Ziels unmittelbar nach seiner Pfadzeichenkette verfügbar; `export import` re-exportiert sie zusätzlich. `#include` ist ein Alias für `export import` und schließt sowohl öffentliche Deklarationen als auch öffentliche Makros ein. Diese Regeln gelten ebenso für `.vslib`-Bibliotheken. Implizite Host-Importe stellen fertige öffentliche Makros ebenfalls ab Beginn des aufrufenden Quellcodes bereit, ohne sie zu re-exportieren. Anbieter und ihre expliziten Abhängigkeiten legen ihre Schnittstellen zuerst fest; Makroabhängigkeiten zwischen Anbietern erfordern reguläres `import`. Private Makros bleiben privat, und kollidierende Definitionen folgen den regulären Importregeln. Beispielsweise macht `veroscript --implicit-import settings.vs main.vs` die öffentlichen Makros in `settings.vs` ohne `import` in `main.vs` verfügbar.
+Verwenden Sie `#export define` mit derselben objektähnlichen, funktionsähnlichen und variadischen Syntax wie `#define`. Gewöhnliche Definitionen bleiben privat. Ein explizites `import` macht die finalen öffentlichen Makros des Ziels unmittelbar nach seiner Pfadzeichenkette verfügbar; `export import` re-exportiert sie zusätzlich. `#include` ist ein Alias für `export import` und schließt sowohl öffentliche Deklarationen als auch öffentliche Makros ein. Diese Regeln gelten ebenso für `.vslib`-Bibliotheken. Implizite Host-Importe stellen fertige öffentliche Makros ebenfalls ab Beginn des aufrufenden Quellcodes bereit, ohne sie zu re-exportieren. Anbieter und ihre expliziten Abhängigkeiten legen ihre Schnittstellen zuerst fest; Makroabhängigkeiten zwischen Anbietern erfordern reguläres `import`. Private Makros bleiben privat, und kollidierende Definitionen folgen den regulären Importregeln. Beispielsweise macht `veroscript --implicit-import settings.vs main.vs` die öffentlichen Makros in `settings.vs` ohne `import` in `main.vs` verfügbar.
 
 ```VeroScript
 // settings.vs
 #define PRIVATE_VALUE 7
-#define_export VALUE 21
-#define_export DOUBLE(x) ((x) * 2)
-
+#export define VALUE 21
+#export define DOUBLE(x) ((x) * 2)
 ```
 
 ```VeroScript
@@ -155,7 +154,9 @@ int main()
 
 Ein Ersetzungsrumpf wird in der Makroumgebung des Aufrufers expandiert; private Hilfsmakros werden nicht mit erfasst. Exportieren Sie Hilfsmakros bei Bedarf explizit. `__FILE__` und `__LINE__` beschreiben die Aufrufstelle. Verschiedene Definitionen mit demselben Namen stehen im Konflikt, selbst bei identischem Rumpf. Verwenden Sie `#undef`, bevor Sie eine importierte Definition ersetzen. Wiederholte Importe derselben ursprünglichen Definition sind idempotent; ein erneuter Import nach `#undef` stellt sie wieder her. Eine Neudefinition mit gewöhnlichem `#define` macht die finale Definition privat; `#undef` entfernt sie aus der öffentlichen Schnittstelle.
 
-Zyklen ohne öffentliche Makrodefinitionen bleiben unterstützt. Eine zyklische Quellcode-Hülle, die irgendein `#define_export` enthält – einschließlich einer inaktiven Direktive –, wird abgelehnt, da ihre öffentliche Schnittstelle nicht bestimmt werden kann. Entfernen Sie den Quell-Importzyklus. Bibliotheken frieren bedingte Exporte zur Erstellungszeit ein; Anwendungspakete tragen keine öffentliche Makroschnittstelle.
+Zyklen ohne öffentliche Makrodefinitionen bleiben unterstützt. Eine zyklische Quellcode-Hülle, die irgendein `#export define` enthält – einschließlich einer inaktiven Direktive –, wird abgelehnt, da ihre öffentliche Schnittstelle nicht bestimmt werden kann. Entfernen Sie den Quell-Importzyklus. Bibliotheken frieren bedingte Exporte zur Erstellungszeit ein; Anwendungspakete tragen keine öffentliche Makroschnittstelle.
+
+> **Migrationshinweis (0.8.1)**: Die ältere Schreibweise `#define_export` wurde in 0.8.1 entfernt und wird zur Kompilierzeit abgelehnt (auch innerhalb inaktiver `#if 0`-Zweige). Ersetzen Sie alle Vorkommen durch `#export define`.
 
 <a id="preprocess-resource-limits"></a>
 

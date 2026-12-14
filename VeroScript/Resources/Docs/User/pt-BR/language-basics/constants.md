@@ -39,22 +39,50 @@ public:
 };
 ```
 
-Um campo não estático sem inicializador na declaração pode, em vez disso, ser inicializado na lista de inicializadores do construtor:
+Um campo não estático (com ou sem inicializador padrão na declaração) pode ser inicializado ou sobrescrito na lista de inicializadores do construtor:
 
 ```VeroScript
-class Settings
+struct Settings
 {
-public:
-	const int version;
+	const int version = 1;
+
+	Settings()
+	{
+	}
 
 	Settings(int initial_version)
 		: version(initial_version)
 	{
 	}
 };
+
+int main()
+{
+	Settings a = Settings();
+	Settings b = Settings(7);
+	assert(a.version == 1 && b.version == 7);
+	return 0;
+}
 ```
 
-A lista pode nomear apenas campos de instância diretos. As entradas de base direta na lista de inicializadores do construtor são executadas primeiro; as entradas de campo nessa lista são executadas em seguida na ordem de declaração dos campos, antes do corpo do construtor. Um campo com inicializador na declaração não pode aparecer também na lista de inicializadores do construtor, e um campo não pode aparecer nela duas vezes. A atribuição no corpo do construtor continua sendo uma atribuição comum e, portanto, não pode modificar um campo `const`. Inicializadores de declaração e campos omitidos da lista continuam seguindo as regras existentes de construção padrão.
+A lista pode nomear apenas campos de instância diretos. As entradas de base direta na lista de inicializadores do construtor são executadas primeiro; as entradas de campo nessa lista são executadas em seguida na ordem de declaração dos campos, antes do corpo do construtor. Quando uma lista de inicializadores de construtor inicializa explicitamente um campo que também possui um padrão na declaração (usando `x(expr)`, `x{expr}`, `x()` ou `x{}`), o padrão na declaração é ignorado (avaliado 0 vezes); campos omitidos continuam usando seus padrões na declaração. Um campo não pode aparecer duas vezes na mesma lista de inicializadores. A atribuição no corpo do construtor continua sendo uma atribuição comum e, portanto, não pode modificar um campo `const`.
+
+## `const` em dois níveis e permissões de wrappers
+
+Para tipos de valor (escalares e structs), o prefixo `const T` e o sufixo `T const` são equivalentes. Para handles de classe (`class C`) e wrappers compartilhados (`shared<T>` / `handle<T>`), o `const` externo e o `const` interno controlam permissões distintas:
+
+| Declaração | Pode revincular o slot/wrapper? | Pode mutar o objeto/payload de destino? | Observações |
+| --- | --- | --- | --- |
+| `C` | Sim | Sim | Slot de handle mutável e objeto mutável. |
+| `const C` | Sim | Não | O slot de handle pode ser revinculado; o objeto de destino é somente leitura. |
+| `C const` | Não | Sim | O slot de handle é fixo; o objeto de destino permanece mutável. |
+| `const C const` | Não | Não | Tanto o slot de handle quanto o objeto de destino são somente leitura. |
+| `const shared<int>` | Não | Não | O slot do wrapper é somente leitura; o payload inteiro não pode ser mutado por esse caminho. |
+| `const shared<C>` (ou `const handle<C>`) | Não | Sim | O slot do wrapper não pode ser revinculado a outro payload, enquanto o objeto `C` mutável interno permanece gravável. |
+| `shared<const C>` (ou `handle<const C>`) | Sim | Não | O slot do wrapper pode ser revinculado, enquanto o objeto `C` referenciado é somente leitura. |
+| `const shared<const C>` | Não | Não | Tanto o slot do wrapper quanto o objeto `C` referenciado são somente leitura. |
+
+Tipos wrapper não encaminham implicitamente o acesso a campos; acesse campos via `.value.field` ou `.get().field` (métodos encaminham conforme documentado).
 
 ## Funções-membro `const`
 

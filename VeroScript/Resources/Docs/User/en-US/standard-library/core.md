@@ -5,10 +5,13 @@ Module file: `core.vs`
 `core.vs` is the aggregate standard-library entry point. It re-exports these modules with `export import`:
 
 - `i18n.vs`
+- `traits.vs`
 - `memory.vs`
 - `math.vs`
 - `algorithm.vs`
 - `numeric.vs`
+- `bigint.vs`
+- `rational.vs`
 - `random.vs`
 - `io.vs`
 - `string.vs`
@@ -29,6 +32,7 @@ Individual modules can also be imported directly to make dependencies and name s
 See the corresponding module pages for the signatures of formatting, file, concurrency, and event operations.
 
 - [Application internationalization — std::i18n](i18n.md): `std::i18n`
+- [Compile-time type traits — std::traits](traits.md): `std::traits`
 
 Import `compiler.vs` explicitly in a compile extension. It is not re-exported by `core.vs`, and importing it in ordinary runtime code does not grant compilation authority.
 

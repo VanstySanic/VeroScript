@@ -93,9 +93,10 @@ mismo evaluador comprobado que el frontend. Se admiten miembros de datos `inline
 miembros de datos estáticos no en línea con una definición coincidente.
 
 Los atributos de declaración se traducen a anotaciones de VeroScript. Los atributos
-explícitos utilizan `@Name`; los atributos de parámetro se rechazan en la conversión de código fuente
-porque VeroScript no tiene ranura de anotación de parámetros, aunque BindGen los conserva
-en el catálogo. Los destructores y las declaraciones `friend` admitidas se traducen
+explícitos utilizan `@Name`; el transpilador de C++ rechaza los atributos de parámetro
+porque actualmente no admite su asignación a anotaciones de parámetro de VeroScript,
+aunque BindGen los conserva en el catálogo. Los destructores y las declaraciones
+`friend` admitidas se traducen
 donde su semántica es representable; las definiciones `friend` en línea no
 se aceptan. El modo proyecto resuelve declaraciones coincidentes entre entradas. Los cuerpos de métodos
 ordinarios permanecen en su módulo de definición; los miembros especiales y los datos estáticos

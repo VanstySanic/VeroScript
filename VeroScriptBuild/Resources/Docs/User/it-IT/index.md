@@ -72,7 +72,7 @@ Per fornire un writer di pacchetti, impostare `FServices::WriteModulePackage`. S
 }
 ```
 
-- **Aggiornamento incrementale delle risorse d'archivio (`BUILD-01`)**: Le voci di risorse pure d'archivio in `files` aggiornano gli archivi `.vsapp` senza ricompilare `program/entry.bin` solo quando la prova completa degli input di compilazione a tre fasi (`CompileInputProofVersion = 2`) è invariata e non era attivo alcun processore di compilazione con `Cacheable = false`. I file a doppio uso, le letture non verificate o i processori non memorizzabili in cache ricadono automaticamente su una ricompilazione completa.
+- **Aggiornamento incrementale delle risorse d'archivio (`BUILD-01`)**: Le voci di risorse pure d'archivio in `files` aggiornano gli archivi `.vsapp` senza ricompilare `program/entry.bin` solo quando la prova completa degli input di compilazione a tre fasi (`CompileInputProofVersion = 3`, ricevuta Build `cacheRevision = 7`) è invariata e non era attivo alcun processore di compilazione con `Cacheable = false`. I file a doppio uso, le letture non verificate o i processori non memorizzabili in cache ricadono automaticamente su una ricompilazione completa.
 
 <!-- docs-navigation -->
 

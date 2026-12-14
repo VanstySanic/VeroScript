@@ -75,7 +75,7 @@ Windows Runtime の一覧には、配置済みの MSVC 再頒布可能ライブ�
 }
 ```
 
-- **アーカイブ資源の増分更新（`BUILD-01`）**: 3 段階コンパイル入力証明（`CompileInputProofVersion = 2`）が変化しておらず、`Cacheable = false` プロセッサが有効でない場合に限り、`files` 配下の純粋なアーカイブ資源は `program/entry.bin` を再コンパイルせず `.vsapp` を更新します。二重用途ファイルや未検証読み取り、非キャッシュ可能プロセッサでは自動的にフルリビルドへフォールバックします。
+- **アーカイブ資源の増分更新（`BUILD-01`）**: 3 段階コンパイル入力証明（`CompileInputProofVersion = 3`、Build レシート `cacheRevision = 7`）が変化しておらず、`Cacheable = false` プロセッサが有効でない場合に限り、`files` 配下の純粋なアーカイブ資源は `program/entry.bin` を再コンパイルせず `.vsapp` を更新します。二重用途ファイルや未検証読み取り、非キャッシュ可能プロセッサでは自動的にフルリビルドへフォールバックします。
 
 <!-- docs-navigation -->
 

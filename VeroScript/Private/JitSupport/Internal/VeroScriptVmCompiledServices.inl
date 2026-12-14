@@ -6,6 +6,108 @@
 			return this;
 		}
 
+		bool QueryControlledScalarBudget(FControlledScalarBudget& OutBudget) const noexcept override
+		{
+			OutBudget = {};
+			if (bCompiledActive || HasError() || HasPendingControlTransfer() ||
+			    Vm.ExternalExecutionCheck || Vm.Debugger || Vm.MutationCallback ||
+			    Vm.InstanceCallInterceptor || Vm.ExecutionCleanup || Vm.RequiresReset() ||
+			    !Vm.ActiveModule || InvocationFunctionIndex >= Vm.ActiveModule->Functions.size())
+			{
+				return false;
+			}
+			const auto& Function = Vm.ActiveModule->Functions[InvocationFunctionIndex];
+			if (Function.bReturnsRef || BytecodeFunctionHasRefParams(Function) ||
+			    !Function.ExceptionRegions.empty() || Function.bUsesLocalStaticStorage ||
+			    !Function.Captures.empty())
+			{
+				return false;
+			}
+			if (Vm.OperandStack.size() > Vm.MaxOperandStackDepth ||
+			    Vm.MaxOperandStackDepth - Vm.OperandStack.size() < 32u)
+			{
+				return false;
+			}
+			const std::uint64_t Limit = Vm.ExecutionLimits.MaxInstructions;
+			const std::uint64_t Executed = Vm.ExecutionGovernance.ExecutedInstructions;
+			OutBudget.bHasInstructionLimit = (Limit != 0);
+			if (Limit != 0)
+			{
+				OutBudget.RemainingInstructions = (Executed >= Limit) ? 0u : (Limit - Executed);
+			}
+			else
+			{
+				OutBudget.RemainingInstructions = std::numeric_limits<std::uint64_t>::max();
+			}
+			const bool bHasDeadline =
+			    Vm.ExecutionGovernance.Deadline != std::chrono::steady_clock::time_point::max() ||
+			    Vm.ExternalExecutionDeadline != std::chrono::steady_clock::time_point::max();
+			OutBudget.bHasPolling = (Vm.ExecutionControl != nullptr) || bHasDeadline;
+			OutBudget.bCanEnter = true;
+			return true;
+		}
+
+		void CommitControlledScalarWork(const std::uint64_t Units) noexcept override
+		{
+			if (Units == 0) return;
+			const std::uint64_t MaxU64 = std::numeric_limits<std::uint64_t>::max();
+			if (Units > MaxU64 - Vm.ExecutionGovernance.ExecutedInstructions)
+			{
+				Vm.ExecutionGovernance.ExecutedInstructions = MaxU64;
+			}
+			else
+			{
+				Vm.ExecutionGovernance.ExecutedInstructions += Units;
+			}
+		}
+
+		void SetControlledScalarActiveOffset(const std::size_t InstructionOffset) noexcept override
+		{
+			if (!bCompiledActive || Vm.Frames.empty() || !Vm.Frames.back().Function) return;
+			if (InstructionOffset < Vm.Frames.back().Function->Code.size())
+			{
+				Vm.ActiveInstructionStart = InstructionOffset;
+				Vm.Frames.back().LastInstructionOffset = InstructionOffset;
+			}
+		}
+
+		void ReportControlledScalarErrorAt(const std::size_t InstructionOffset,
+		    const std::string_view ErrorId, const bool bBeginCleanup) noexcept override
+		{
+			(void)Guard([&]()
+			{
+				SetControlledScalarActiveOffset(InstructionOffset);
+				if (!Vm.bHasError)
+				{
+					Vm.ReportErrorId(std::string(ErrorId));
+				}
+				if (bBeginCleanup)
+				{
+					Vm.BeginExecutionCleanup();
+				}
+				return false;
+			});
+		}
+
+		bool CompleteControlledScalarReturn(FJitCallContext& Context,
+		    const bool bReturnsVoid, const std::int32_t Value) noexcept override
+		{
+			return Guard([&]()
+			{
+				if (!bCompiledActive || CompiledContext != &Context || HasError() || HasPendingControlTransfer())
+				{
+					return false;
+				}
+				if (!bReturnsVoid)
+				{
+					Context.ReturnValue = Value;
+					Context.bHasReturn = true;
+				}
+				bCompiledReturned = true;
+				return true;
+			});
+		}
+
 		bool EnableScalarBlocks() noexcept override
 		{
 			return Guard([&]()

@@ -99,6 +99,7 @@ int main()
 | `algorithm.vs` | `std::algorithm::{sort, reverse, find_index, count, lower_bound, binary_search, fill, copy, contains, equal, is_sorted, min_index, max_index, rotate, shuffle}` |
 | `numeric.vs` | `std::numeric::{accumulate, sum, average}` |
 | `random.vs` | `std::random::{make_engine, seed, next_uint, next_bounded_uint, next_int, next_double, next_double_range, next_bool}` |
+| `traits.vs` | `std::traits::*` 编译期类型查询与类型变换（见[编译期类型萃取](../standard-library/traits.md)），与 `std::i18n` 独立共存 |
 
 例如，`std::sqrt` 在上一个示例中可以使用，是因为示例先导入了 `math.vs`。只写 `std::sqrt` 不会自动加载标准库模块；`std::format` 和 `std::formatf` 是格式化的编译器入口，不需要通过 `string.vs` 才能解析。
 

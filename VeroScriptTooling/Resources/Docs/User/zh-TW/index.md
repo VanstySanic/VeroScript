@@ -23,7 +23,7 @@
 同名多載會合併為一個項目，並在 detail 中逐行列出簽名。LSP 會將產生候選作為明確文字編輯傳送；
 用戶端不支援 snippet 時會收到一般方法文字。
 
-C++ 查詢 API 傳回的原始碼位置從 1 開始。已開啟文件的覆疊內容優先於磁碟檔案，因此工作區查詢可看到尚未儲存的匯入內容。`FWorkspaceOptions` 提供匯入路徑、標準函式庫搜尋根目錄、定義、預先定義巨集、隱含匯入、專案層級存取及選用的宿主繫結中繼資料。`FAnalyzeOptions` 與 `FWorkspaceOptions` 亦共同提供 `IncrementalCacheDirectory`（用於啟用本機 `VSIC v1` 磁碟增量快取）與 `MaxParallelCompileThreads`（`0` 使用預設受控多核策略，`1` 強制單執行緒編譯）。
+C++ 查詢 API 傳回的原始碼位置從 1 開始。已開啟文件的覆疊內容優先於磁碟檔案，因此工作區查詢可看到尚未儲存的匯入內容。`FWorkspaceOptions` 提供匯入路徑、標準函式庫搜尋根目錄、定義、預先定義巨集、隱含匯入、專案層級存取及選用的宿主繫結中繼資料。`FAnalyzeOptions` 與 `FWorkspaceOptions` 亦共同提供 `IncrementalCacheDirectory`（用於啟用本機 `VSIC v3` 磁碟增量快取）與 `MaxParallelCompileThreads`（`0` 使用預設受控多核策略，`1` 強制單執行緒編譯）。
 
 原生嵌入宿主可在工作區／查詢選項、`FLspStdioRunOptions` 及 `FDapStdioRunOptions`／`FDapLaunchArgs` 中提供 `AnnotationProcessing`，並使用與編譯相同的凍結處理器登錄表。LSP 工廠及相依項讀取器須能安全處理協定與分析工作執行緒的並行呼叫。重用前會檢查已記錄的相依內容及存在狀態；`Cacheable=false` 的處理器結果正常傳回，但不進入快取。
 

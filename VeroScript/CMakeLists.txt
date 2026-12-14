@@ -690,6 +690,14 @@ if(BUILD_TESTING)
 	vs_set_solution_folder(VeroScript071ConceptsTests "Tests")
 	add_test(NAME VeroScript071ConceptsTests COMMAND VeroScript071ConceptsTests)
 
+	add_executable(VeroScript081CoreFixATests Private/Tests/VeroScript081CoreFixATests.cpp)
+	target_link_libraries(VeroScript081CoreFixATests PRIVATE VeroScript VeroScriptCpp)
+	target_include_directories(VeroScript081CoreFixATests PRIVATE Private)
+	vs_apply_cxx_defaults(VeroScript081CoreFixATests)
+	vs_enable_large_test_stack(VeroScript081CoreFixATests)
+	vs_set_solution_folder(VeroScript081CoreFixATests "Tests")
+	add_test(NAME VeroScript081CoreFixATests COMMAND VeroScript081CoreFixATests)
+
 	add_executable(VeroScript071StructKeysTests Private/Tests/VeroScript071StructKeysTests.cpp)
 	target_link_libraries(VeroScript071StructKeysTests PRIVATE VeroScript VeroScriptCpp)
 	target_include_directories(VeroScript071StructKeysTests PRIVATE Private)
@@ -697,6 +705,146 @@ if(BUILD_TESTING)
 	vs_enable_large_test_stack(VeroScript071StructKeysTests)
 	vs_set_solution_folder(VeroScript071StructKeysTests "Tests")
 	add_test(NAME VeroScript071StructKeysTests COMMAND VeroScript071StructKeysTests)
+
+	add_executable(VeroScript081CoreFixBTests Private/Tests/VeroScript081CoreFixBTests.cpp)
+	target_link_libraries(VeroScript081CoreFixBTests PRIVATE VeroScript VeroScriptCpp)
+	target_include_directories(VeroScript081CoreFixBTests PRIVATE Private)
+	vs_apply_cxx_defaults(VeroScript081CoreFixBTests)
+	vs_enable_large_test_stack(VeroScript081CoreFixBTests)
+	vs_set_solution_folder(VeroScript081CoreFixBTests "Tests")
+	add_test(NAME VeroScript081CoreFixBTests COMMAND VeroScript081CoreFixBTests)
+
+	add_executable(VeroScript081Up02Tests Private/Tests/VeroScript081Up02Tests.cpp)
+	target_link_libraries(VeroScript081Up02Tests PRIVATE VeroScript)
+	target_include_directories(VeroScript081Up02Tests PRIVATE Private)
+	vs_apply_cxx_defaults(VeroScript081Up02Tests)
+	vs_enable_large_test_stack(VeroScript081Up02Tests)
+	vs_set_solution_folder(VeroScript081Up02Tests "Tests")
+	add_test(NAME VeroScript081Up02Tests COMMAND VeroScript081Up02Tests)
+
+	add_executable(VeroScript081Up03Tests Private/Tests/VeroScript081Up03Tests.cpp)
+	target_link_libraries(VeroScript081Up03Tests PRIVATE VeroScript)
+	target_include_directories(VeroScript081Up03Tests PRIVATE Private)
+	vs_apply_cxx_defaults(VeroScript081Up03Tests)
+	vs_enable_large_test_stack(VeroScript081Up03Tests)
+	vs_set_solution_folder(VeroScript081Up03Tests "Tests")
+	add_test(NAME VeroScript081Up03Tests COMMAND VeroScript081Up03Tests)
+
+	add_executable(VeroScript081Up04Tests Private/Tests/VeroScript081Up04Tests.cpp)
+	target_link_libraries(VeroScript081Up04Tests PRIVATE VeroScript)
+	target_include_directories(VeroScript081Up04Tests PRIVATE Private)
+	vs_apply_cxx_defaults(VeroScript081Up04Tests)
+	vs_enable_large_test_stack(VeroScript081Up04Tests)
+	vs_set_solution_folder(VeroScript081Up04Tests "Tests")
+	add_test(NAME VeroScript081Up04Tests COMMAND VeroScript081Up04Tests)
+
+	add_executable(VeroScript081ParserAstTests Private/Tests/VeroScript081ParserAstTests.cpp)
+	target_link_libraries(VeroScript081ParserAstTests PRIVATE VeroScript)
+	target_include_directories(VeroScript081ParserAstTests PRIVATE Private)
+	vs_apply_cxx_defaults(VeroScript081ParserAstTests)
+	vs_enable_large_test_stack(VeroScript081ParserAstTests)
+	vs_set_solution_folder(VeroScript081ParserAstTests "Tests")
+	add_test(NAME VeroScript081ParserAstTests COMMAND VeroScript081ParserAstTests)
+
+	add_executable(VeroScript081Up01Tests Private/Tests/VeroScript081Up01Tests.cpp)
+	target_link_libraries(VeroScript081Up01Tests PRIVATE VeroScript)
+	target_include_directories(VeroScript081Up01Tests PRIVATE Private)
+	vs_apply_cxx_defaults(VeroScript081Up01Tests)
+	vs_enable_large_test_stack(VeroScript081Up01Tests)
+	vs_set_solution_folder(VeroScript081Up01Tests "Tests")
+	add_test(NAME VeroScript081Up01Tests COMMAND VeroScript081Up01Tests)
+
+	add_executable(VeroScript081PackFoldTests Private/Tests/VeroScript081PackFoldTests.cpp)
+	target_link_libraries(VeroScript081PackFoldTests PRIVATE VeroScript)
+	target_include_directories(VeroScript081PackFoldTests PRIVATE Private)
+	vs_apply_cxx_defaults(VeroScript081PackFoldTests)
+	vs_enable_large_test_stack(VeroScript081PackFoldTests)
+	vs_set_solution_folder(VeroScript081PackFoldTests "Tests")
+	add_test(NAME VeroScript081PackFoldTests COMMAND VeroScript081PackFoldTests)
+
+	add_executable(VeroScript081InitTests Private/Tests/VeroScript081InitTests.cpp)
+	target_link_libraries(VeroScript081InitTests PRIVATE VeroScript VeroScriptCpp)
+	target_include_directories(VeroScript081InitTests PRIVATE Private)
+	vs_apply_cxx_defaults(VeroScript081InitTests)
+	vs_enable_large_test_stack(VeroScript081InitTests)
+	vs_set_solution_folder(VeroScript081InitTests "Tests")
+	add_test(NAME VeroScript081InitTests COMMAND VeroScript081InitTests)
+
+	add_executable(VeroScript081Replay01Tests Private/Tests/VeroScript081Replay01Tests.cpp)
+	target_link_libraries(VeroScript081Replay01Tests PRIVATE VeroScript)
+	target_include_directories(VeroScript081Replay01Tests PRIVATE Private)
+	vs_apply_cxx_defaults(VeroScript081Replay01Tests)
+	vs_enable_large_test_stack(VeroScript081Replay01Tests)
+	vs_set_solution_folder(VeroScript081Replay01Tests "Tests")
+	add_test(NAME VeroScript081Replay01Tests COMMAND VeroScript081Replay01Tests)
+
+	add_executable(VeroScript081TraitsTests Private/Tests/VeroScript081TraitsTests.cpp)
+	target_link_libraries(VeroScript081TraitsTests PRIVATE VeroScript VeroScriptCpp)
+	target_include_directories(VeroScript081TraitsTests PRIVATE Private)
+	target_compile_definitions(VeroScript081TraitsTests PRIVATE
+		VEROSCRIPT_TEST_STDLIB="${CMAKE_CURRENT_SOURCE_DIR}/Resources/Scripts/stdlib")
+	vs_apply_cxx_defaults(VeroScript081TraitsTests)
+	vs_enable_large_test_stack(VeroScript081TraitsTests)
+	vs_set_solution_folder(VeroScript081TraitsTests "Tests")
+	add_test(NAME VeroScript081TraitsTests COMMAND VeroScript081TraitsTests)
+
+	add_executable(VeroScript081RetDecltypeTests Private/Tests/VeroScript081RetDecltypeTests.cpp)
+	target_link_libraries(VeroScript081RetDecltypeTests PRIVATE VeroScript)
+	target_include_directories(VeroScript081RetDecltypeTests PRIVATE Private)
+	vs_apply_cxx_defaults(VeroScript081RetDecltypeTests)
+	vs_enable_large_test_stack(VeroScript081RetDecltypeTests)
+	vs_set_solution_folder(VeroScript081RetDecltypeTests "Tests")
+	add_test(NAME VeroScript081RetDecltypeTests COMMAND VeroScript081RetDecltypeTests)
+
+	add_executable(VeroScript081Up05CoreTests Private/Tests/VeroScript081Up05CoreTests.cpp)
+	target_link_libraries(VeroScript081Up05CoreTests PRIVATE VeroScript)
+	target_include_directories(VeroScript081Up05CoreTests PRIVATE Private)
+	vs_apply_cxx_defaults(VeroScript081Up05CoreTests)
+	vs_set_solution_folder(VeroScript081Up05CoreTests "Tests")
+	add_test(NAME VeroScript081Up05CoreTests COMMAND VeroScript081Up05CoreTests)
+
+	add_executable(VeroScript081Int01Tests Private/Tests/VeroScript081Int01Tests.cpp)
+	target_link_libraries(VeroScript081Int01Tests PRIVATE VeroScript)
+	target_include_directories(VeroScript081Int01Tests PRIVATE Private)
+	target_compile_definitions(VeroScript081Int01Tests PRIVATE
+		VEROSCRIPT_TEST_STDLIB="${CMAKE_CURRENT_SOURCE_DIR}/Resources/Scripts/stdlib")
+	vs_apply_cxx_defaults(VeroScript081Int01Tests)
+	vs_enable_large_test_stack(VeroScript081Int01Tests)
+	vs_set_solution_folder(VeroScript081Int01Tests "Tests")
+	add_test(NAME VeroScript081Int01Tests COMMAND VeroScript081Int01Tests)
+
+	add_executable(VeroScript081LambdaGenVarTests Private/Tests/VeroScript081LambdaGenVarTests.cpp)
+	target_link_libraries(VeroScript081LambdaGenVarTests PRIVATE VeroScript)
+	target_include_directories(VeroScript081LambdaGenVarTests PRIVATE Private)
+	target_compile_definitions(VeroScript081LambdaGenVarTests PRIVATE
+		VEROSCRIPT_TEST_STDLIB="${CMAKE_CURRENT_SOURCE_DIR}/Resources/Scripts/stdlib")
+	vs_apply_cxx_defaults(VeroScript081LambdaGenVarTests)
+	vs_enable_large_test_stack(VeroScript081LambdaGenVarTests)
+	vs_set_solution_folder(VeroScript081LambdaGenVarTests "Tests")
+	add_test(NAME VeroScript081LambdaGenVarTests COMMAND VeroScript081LambdaGenVarTests)
+
+	add_executable(VeroScript081FlowBindDedTests Private/Tests/VeroScript081FlowBindDedTests.cpp)
+	target_link_libraries(VeroScript081FlowBindDedTests PRIVATE VeroScript VeroScriptCpp)
+	target_include_directories(VeroScript081FlowBindDedTests PRIVATE Private)
+	vs_apply_cxx_defaults(VeroScript081FlowBindDedTests)
+	vs_enable_large_test_stack(VeroScript081FlowBindDedTests)
+	vs_set_solution_folder(VeroScript081FlowBindDedTests "Tests")
+	add_test(NAME VeroScript081FlowBindDedTests COMMAND VeroScript081FlowBindDedTests)
+
+	add_executable(VeroScript081Int02Tests Private/Tests/VeroScript081Int02Tests.cpp)
+	target_link_libraries(VeroScript081Int02Tests PRIVATE VeroScript)
+	target_include_directories(VeroScript081Int02Tests PRIVATE Private)
+	target_compile_definitions(VeroScript081Int02Tests PRIVATE
+		VEROSCRIPT_TEST_STDLIB="${CMAKE_CURRENT_SOURCE_DIR}/Resources/Scripts/stdlib"
+		VEROSCRIPT_TEST_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/Resources/Scripts/examples")
+	vs_apply_cxx_defaults(VeroScript081Int02Tests)
+	vs_enable_large_test_stack(VeroScript081Int02Tests)
+	vs_set_solution_folder(VeroScript081Int02Tests "Tests")
+	add_test(NAME VeroScript081Int02Tests COMMAND VeroScript081Int02Tests)
+	if(VEROSCRIPT_TEST_JIT_BACKEND)
+		set_property(TEST VeroScript081Int02Tests APPEND PROPERTY ENVIRONMENT
+			"VEROSCRIPT_TEST_JIT_BACKEND=${VEROSCRIPT_TEST_JIT_BACKEND}")
+	endif()
 
 	add_executable(VeroScriptLocaleTests Private/Tests/VeroScriptLocaleTests.cpp)
 	target_link_libraries(VeroScriptLocaleTests PRIVATE VeroScript)
@@ -860,7 +1008,24 @@ if(BUILD_TESTING)
 		VeroScriptOperatorOverloadTests
 		VeroScript071SemanticsTests
 		VeroScript071ConceptsTests
+		VeroScript081CoreFixATests
 		VeroScript071StructKeysTests
+		VeroScript081CoreFixBTests
+		VeroScript081Up02Tests
+		VeroScript081Up03Tests
+		VeroScript081Up04Tests
+		VeroScript081ParserAstTests
+		VeroScript081Up01Tests
+		VeroScript081PackFoldTests
+		VeroScript081InitTests
+		VeroScript081Replay01Tests
+		VeroScript081TraitsTests
+		VeroScript081RetDecltypeTests
+		VeroScript081Up05CoreTests
+		VeroScript081Int01Tests
+		VeroScript081LambdaGenVarTests
+		VeroScript081FlowBindDedTests
+		VeroScript081Int02Tests
 		VeroScriptLocaleTests
 		VeroScriptEnvironmentTests
 		VeroScriptPreprocessorTests

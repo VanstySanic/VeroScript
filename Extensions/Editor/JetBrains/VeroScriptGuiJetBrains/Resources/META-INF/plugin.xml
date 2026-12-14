@@ -35,6 +35,11 @@
 		<p><a href="https://github.com/VanstySanic/VeroScript">VeroScript project repository</a></p>
 	]]></description>
 	<change-notes><![CDATA[
+		<h3>0.8.1</h3>
+		<ul>
+			<li>Align GUI editing, built-in catalog metadata and native tasks with VeroScript 0.8.1.</li>
+			<li>Support Runtime 0.8.1 GUI preview, checking, single-pass portable package preparation (<code>GUI-01</code>) and refreshed built-in catalog metadata.</li>
+		</ul>
 		<h3>0.7.1</h3>
 		<ul>
 			<li>Align GUI editing, built-in catalog metadata and native tasks with VeroScript 0.7.1.</li>

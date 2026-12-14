@@ -220,12 +220,12 @@ int ConfigureLocale(void)
 ### 公開巨集與套件
 
 `defines` 和 `predefined_macros` 為每個來源模組提供前置處理初始巨集。`#define` 為
-私有巨集，`#define_export` 公開模組的最終巨集定義。明確 `import` 在路徑字串之後
+私有巨集，`#export define` 公開模組的最終巨集定義（舊指令 `#define_export` 在 0.8.1 編譯期拒絕）。明確 `import` 在路徑字串之後
 啟用公開巨集；`export import` 和 `#include` 還會再匯出這些巨集。
 `implicit_import_paths` 僅匯入宣告。這些規則同樣適用於 `source_overlays`。
 公開函式式巨集在呼叫端環境中展開，不擷取私有輔助巨集。不同來源的同名公開巨集
 會衝突；有意替換前先使用 `#undef`。來源匯入環的相依閉包中出現任何
-`#define_export`（包括非作用中分支的指令）時，都會被拒絕，不受
+`#export define`（包括非作用中分支的指令）時，都會被拒絕，不受
 `allow_circular_imports` 影響。
 
 C ABI 建置的程式庫套件在兩種 `strip_debug_info` 設定下都保留公開巨集。條件匯出

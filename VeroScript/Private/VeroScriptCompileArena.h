@@ -13,9 +13,11 @@
 #include <exception>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <new>
+#if !defined(__EMSCRIPTEN__) && !defined(__wasm__)
+#include <mutex>
 #include <thread>
+#endif
 #include <vector>
 
 namespace VeroScript::CompileConcurrency
@@ -286,6 +288,7 @@ namespace VeroScript::CompileConcurrency
 			return;
 		}
 
+#if !defined(__EMSCRIPTEN__) && !defined(__wasm__)
 		const FAnalysisControlScope* ParentControl = ActiveAnalysisControl;
 		std::atomic<std::size_t> NextIndex{0};
 		std::atomic<bool> bStop{false};
@@ -387,5 +390,6 @@ namespace VeroScript::CompileConcurrency
 		{
 			std::rethrow_exception(FirstException);
 		}
+#endif
 	}
 }

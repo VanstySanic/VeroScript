@@ -1,7 +1,7 @@
 {
   "version": 1,
   "package": "vs-gui-media",
-  "moduleVersion": "0.7.1",
+  "moduleVersion": "0.8.1",
   "entryPoint": "GuiMedia/VeroScriptGuiMedia.vs",
   "widgets": [
     {

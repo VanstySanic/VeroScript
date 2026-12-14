@@ -77,7 +77,7 @@ Com ferramentas de Runtime atuais correspondentes, o preenchimento automático, 
 
 ## Extensões de compilação e fontes geradas
 
-As ferramentas atuais suportam macros públicas (`#define_export`, `export import`) e extensões de compilação de origem (`import compiler "extension.vs";`). Use ferramentas CLI/LSP/DAP correspondentes e os mesmos caminhos de importação. Métodos gerados e módulos virtuais com um `sourceReference` DAP abrem como snapshots de depuração somente leitura. Esses snapshots não são fontes do projeto: Run, Check, pontos de interrupção e sincronização LSP são desativados para eles. Uma falha na recuperação de fonte é relatada sem encerrar a sessão pausada. Registros nativos de processamento do host e ambientes de módulo permanecem configuração do host; o plugin não os expõe como campos JSON semânticos adicionais.
+As ferramentas atuais suportam macros públicas (`#export define`, `export import`) e extensões de compilação de origem (`import compiler "extension.vs";`). Use ferramentas CLI/LSP/DAP correspondentes e os mesmos caminhos de importação. Métodos gerados e módulos virtuais com um `sourceReference` DAP abrem como snapshots de depuração somente leitura. Esses snapshots não são fontes do projeto: Run, Check, pontos de interrupção e sincronização LSP são desativados para eles. Uma falha na recuperação de fonte é relatada sem encerrar a sessão pausada. Registros nativos de processamento do host e ambientes de módulo permanecem configuração do host; o plugin não os expõe como campos JSON semânticos adicionais.
 
 ## Depuração de host preparado
 

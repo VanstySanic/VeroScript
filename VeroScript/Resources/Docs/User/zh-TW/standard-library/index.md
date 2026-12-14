@@ -20,6 +20,7 @@ VeroScript 標準函式庫以模組形式提供常用的字串、數學、檔案
 - [受管理記憶體](memory.md)：`std::memory` 參照識別、二進位緩衝區、位元組順序與共享檢視。
 - [屬性與方法函式值](attribute.md)：可觀察屬性 `std::attribute<T>` 與方法繫結 `std::bind_method<F>`。
 - [應用程式國際化 — std::i18n](i18n.md)：`std::i18n` 地區語言目錄、訊息查詢與格式化。
+- [編譯期型別萃取 — std::traits](traits.md)：`std::traits` 編譯期型別查詢與 `*_t` 型別變換（`traits.vs` / `core.vs`）。
 - [標準函式庫基礎](foundation.md)：基礎執行階段工具、共享輔助能力與核心約定。
 - [variant — 動態值盒](variant.md)：動態型別值容器與執行階段型別檢查。
 - [編譯擴充](compiler.md)：編譯期擴充 API（需明確 `import "compiler.vs";`，不由 `core.vs` 重新匯出）。

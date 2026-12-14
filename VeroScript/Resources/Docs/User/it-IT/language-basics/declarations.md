@@ -94,6 +94,10 @@ Chiamare un costruttore, metodo, operatore o funzione eliminato produce una diag
 
 A partire dalla versione 0.5.1, `typedef` utilizza la grafia in stile C `typedef Type Alias;` (la vecchia sintassi `typedef Alias = Type;` segnala una diagnostica di migrazione). Sia `using` sia `typedef` supportano alias di tipo generici a livello di modulo e di namespace (`template<typename T> using Boxed = shared<T>;` oppure `template<typename T> typedef array<T> List;`), inclusi argomenti di tipo predefiniti, deduzione degli argomenti, controllo della ricorsione ed esportazione in `.vslib`.
 
+## Specificatori di tipo di espressione (`decltype`)
+
+`decltype(expr)` può essere usato ovunque sia atteso un nome di tipo, incluse dichiarazioni di variabili, tipi di ritorno in coda e alias di tipo non riferimento. Il suo operando non viene valutato (non viene eseguito alcun effetto collaterale), e racchiudere tra parentesi un'espressione lvalue (`decltype((x))`) produce un tipo riferimento (`T&` o `const T&`). Gli alias di tipo ordinari continuano a vietare i tipi riferimento grezzi; usa `std::traits::remove_reference_t<decltype((x))>` quando occorre rimuovere un riferimento.
+
 <!-- docs-navigation -->
 
 ---

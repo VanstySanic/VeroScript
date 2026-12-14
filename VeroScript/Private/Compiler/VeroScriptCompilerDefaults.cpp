@@ -253,6 +253,37 @@ namespace VeroScript
 				ReportError("missing argument for parameter: " + Param.Name, Location);
 				return false;
 			}
+			if (Param.DefaultValue->Kind == EExprKind::ArrayInit)
+			{
+				const std::string ParamType = QualifyTypeName(
+				    NormalizeTypeAlias(SubstituteTypeNameWith(Param.TypeName, Subst), DeclModulePath),
+				    DeclModulePath);
+				if (!CompileBraceListInit(
+				        ParamType,
+				        static_cast<const FArrayInitExpr&>(*Param.DefaultValue),
+				        false,
+				        Emitter,
+				        Param.DefaultValue->Location.Line > 0 ? Param.DefaultValue->Location : Location))
+				{
+					return false;
+				}
+				continue;
+			}
+			if (Param.DefaultValue->Kind == EExprKind::MapInit)
+			{
+				const std::string ParamType = QualifyTypeName(
+				    NormalizeTypeAlias(SubstituteTypeNameWith(Param.TypeName, Subst), DeclModulePath),
+				    DeclModulePath);
+				if (!CompileMapInit(
+				        ParamType,
+				        static_cast<const FMapInitExpr&>(*Param.DefaultValue),
+				        Emitter,
+				        Param.DefaultValue->Location.Line > 0 ? Param.DefaultValue->Location : Location))
+				{
+					return false;
+				}
+				continue;
+			}
 			FBytecodeConstant Constant;
 			if (!TryCompileDefaultConstant(*Param.DefaultValue, Constant))
 			{
@@ -1032,6 +1063,23 @@ namespace VeroScript
 			return FinishFieldDefault();
 		}
 
+		if (Field.DefaultValue->Kind == EExprKind::ArrayInit)
+		{
+			FEmitter InitEmitter = MakeEmitter(OutFieldDesc.InitCode, nullptr);
+			const bool bDirect = (Field.InitializerKind == EInitializerKind::DirectBrace);
+			if (!CompileBraceListInit(
+			        OutFieldDesc.TypeName.empty() ? FieldTypeForDefault : OutFieldDesc.TypeName,
+			        static_cast<const FArrayInitExpr&>(*Field.DefaultValue),
+			        bDirect,
+			        InitEmitter,
+			        Field.Location))
+			{
+				return FailFieldDefaultEarly();
+			}
+			OutFieldDesc.bHasInitCode = true;
+			return FinishFieldDefault();
+		}
+
 		if (Field.DefaultValue->Kind == EExprKind::MapInit && (Runtime::IsMapTypeName(FieldTypeForDefault) || Runtime::IsOrderedMapTypeName(FieldTypeForDefault)))
 		{
 			FEmitter InitEmitter = MakeEmitter(OutFieldDesc.InitCode, nullptr);
@@ -1405,6 +1453,77 @@ namespace VeroScript
 			OutFieldDesc.bHasDefault = true;
 			return FinishFieldDefault();
 		}
+		// If a non-static field default references an earlier instance field of the
+		// owning struct/class, defer emission to the constructor / aggregate helper
+		// where `this` is bound (CompileFieldDefault runs with CurrentFunction == nullptr).
+		if (!Field.bIsStatic && !CurrentOwnerTypeLinkage.empty() && ActiveProgram)
+		{
+			std::unordered_set<std::string> EarlierFieldNames;
+			const std::string TemplateBase = GenericTemplateBaseLinkage(CurrentOwnerTypeLinkage);
+			const std::string LookupName = TemplateBase.empty() ? CurrentOwnerTypeLinkage : TemplateBase;
+			const std::size_t WantedArity = TypeParamArityFromLinkage(CurrentOwnerTypeLinkage);
+			const auto CollectEarlier = [&](const std::vector<FFieldDecl>& OwnerFields)
+			{
+				for (const FFieldDecl& F : OwnerFields)
+				{
+					if (F.Name == Field.Name) break;
+					if (!F.bIsStatic) EarlierFieldNames.insert(F.Name);
+				}
+			};
+			for (const FStructDecl& SD : ActiveProgram->Structs)
+			{
+				if (GetSymbolLinkageName(SD.ModulePath, SD.bExported, SD.Name) == LookupName &&
+				    TemplateParameterNames(SD).size() == WantedArity)
+				{
+					CollectEarlier(SD.Fields);
+					break;
+				}
+			}
+			if (!EarlierFieldNames.empty())
+			{
+				std::function<bool(const FExpr&)> MentionsEarlier = [&](const FExpr& E) -> bool
+				{
+					switch (E.Kind)
+					{
+					case EExprKind::Identifier:
+						return EarlierFieldNames.count(static_cast<const FIdentifierExpr&>(E).Name) != 0;
+					case EExprKind::Unary:
+						return static_cast<const FUnaryExpr&>(E).Operand && MentionsEarlier(*static_cast<const FUnaryExpr&>(E).Operand);
+					case EExprKind::Binary:
+						{
+							const auto& B = static_cast<const FBinaryExpr&>(E);
+							return (B.Left && MentionsEarlier(*B.Left)) || (B.Right && MentionsEarlier(*B.Right));
+						}
+					case EExprKind::Conditional:
+						{
+							const auto& C = static_cast<const FConditionalExpr&>(E);
+							return (C.Condition && MentionsEarlier(*C.Condition)) || (C.ThenExpr && MentionsEarlier(*C.ThenExpr)) || (C.ElseExpr && MentionsEarlier(*C.ElseExpr));
+						}
+					case EExprKind::MemberAccess:
+						{
+							const auto& M = static_cast<const FMemberAccessExpr&>(E);
+							return (M.Object && M.Object->Kind == EExprKind::This && EarlierFieldNames.count(M.Member) != 0) ||
+							    (M.Object && MentionsEarlier(*M.Object));
+						}
+					case EExprKind::Call:
+						{
+							for (const FExpr* A : static_cast<const FCallExpr&>(E).GetArguments())
+							{
+								if (A && MentionsEarlier(*A)) return true;
+							}
+							return false;
+						}
+					default:
+						return false;
+					}
+				};
+				if (MentionsEarlier(*Field.DefaultValue))
+				{
+					return FinishFieldDefault();
+				}
+			}
+		}
+
 		if (!ValidateDynamicArrayAssignment(
 		        OutFieldDesc.TypeName.empty()
 		            ? QualifyTypeName(Field.TypeName, CurrentModulePath)

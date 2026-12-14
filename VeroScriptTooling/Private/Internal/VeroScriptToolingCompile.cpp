@@ -247,10 +247,19 @@ namespace VeroScript::Tooling::Detail
 			// observation is required, share in-flight/completed preparation results while
 			// preserving full downstream compiler diagnostics.
 			const bool bHasLiveCompileTask = !!Program->ScriptCompileExtensionTask;
-			const bool bCanSharePrepared = !FromFile && !Options.Natives &&
-				(!FToolingCompileFileObservation::IsActive() ||
-					(!Options.CompileProcessing.Registry && !Options.AnnotationProcessing.Registry &&
-						!bHasLiveCompileTask));
+			const bool bBlockedByReadObservation = FToolingCompileFileObservation::IsActive() &&
+				(Options.CompileProcessing.Registry || Options.AnnotationProcessing.Registry ||
+					bHasLiveCompileTask);
+			const bool bCanSharePrepared = !FromFile && !Options.Natives && !bBlockedByReadObservation;
+			if (!bCanSharePrepared)
+			{
+				const EPreparedQuerySkipReason Reason = FromFile
+					? EPreparedQuerySkipReason::NotEnteredFileCompile
+					: (Options.Natives
+						? EPreparedQuerySkipReason::NotEnteredNativeFunctions
+						: EPreparedQuerySkipReason::NotEnteredProcessorReadObservation);
+				FPreparedQueryScope::RecordNotEntered(Reason);
+			}
 			FProgramPreparationResult Preparation;
 			{
 				const FAnalysisStage PrepareStage("compile.prepare");
@@ -259,10 +268,26 @@ namespace VeroScript::Tooling::Detail
 						Program, Options.AnnotationProcessing, Options.CompileProcessing,
 						Options.Defines, Options.PredefinedMacros, Options.Bindings)
 					: std::nullopt;
-				Preparation = SharedPreparation
-					? std::move(*SharedPreparation)
-					: VeroScriptProgramPreparation::Prepare(std::move(Program),
-						Options.AnnotationProcessing, Natives, Options.Bindings);
+				if (SharedPreparation)
+				{
+					Preparation = std::move(*SharedPreparation);
+				}
+				else
+				{
+					try
+					{
+						Preparation = VeroScriptProgramPreparation::Prepare(std::move(Program),
+							Options.AnnotationProcessing, Natives, Options.Bindings);
+					}
+					catch (const FAnalysisCancelled&)
+					{
+						FPreparedQueryScope::RecordTerminal(FPreparedQueryScope::IsCurrentSessionRetired()
+							? EPreparedQueryTerminalOutcome::Retired
+							: EPreparedQueryTerminalOutcome::Cancelled);
+						throw;
+					}
+					FPreparedQueryScope::RecordTerminal(EPreparedQueryTerminalOutcome::FallbackFullPrepare);
+				}
 			}
 			if (!Preparation.Succeeded())
 			{

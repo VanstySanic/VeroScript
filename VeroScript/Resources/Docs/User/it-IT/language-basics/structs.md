@@ -61,9 +61,35 @@ Point point = Point(3, 4);
 Point literal = Point{7, 8};
 ```
 
-Una lista di inizializzazione del costruttore può inizializzare campi di istanza diretti prima del corpo del costruttore. Le voci dei campi nella lista vengono inizializzate nell'ordine di dichiarazione dei campi. Un campo con un inizializzatore nella dichiarazione non può comparire anche in questa lista; vedi [Costanti](constants.md) per le regole sui campi `const`.
+Una lista di inizializzazione del costruttore può inizializzare campi di istanza diretti prima del corpo del costruttore. Le voci dei campi nella lista vengono inizializzate nell'ordine di dichiarazione dei campi. Una lista di inizializzazione del costruttore può sovrascrivere l'inizializzatore predefinito nella dichiarazione di un campo (inclusi i campi `const`): l'espressione predefinita non viene valutata quando viene sovrascritta, e i campi omessi continuano a usare i propri valori predefiniti nella dichiarazione; vedi [Costanti](constants.md) per le regole sui campi `const`. Un campo non può comparire più di una volta nella stessa lista di inizializzazione.
 
-La forma con parentesi graffe è un'inizializzazione tipizzata e segue le stesse regole di corrispondenza dei costruttori. Quando non viene dichiarato alcun costruttore esplicito, i valori predefiniti dei campi partecipano comunque alla costruzione predefinita.
+### Costruzione aggregata, designata e variadica
+
+Una `struct` con soli campi pubblici non statici, senza classi base, senza campi riferimento e senza costruttori o distruttori dichiarati dall'utente è un **aggregato** e supporta tre forme aggiuntive di inizializzazione (tutte valutate rigorosamente da sinistra a destra):
+
+- **Inizializzazione aggregata con parentesi graffe**: `Point p{3, 4};`, `Point p = {3, 4};` o `Point{3}` (i campi finali omessi usano i propri valori predefiniti nella dichiarazione). Le liste con parentesi graffe rifiutano le conversioni restrittive (ad esempio `int{3.25}` viene rifiutato).
+- **Inizializzazione aggregata con parentesi tonde**: `Point p(3, 4);` o `Point(3)`. L'inizializzazione aggregata con parentesi tonde segue le normali regole di conversione implicita anziché le regole sulle conversioni restrittive delle parentesi graffe.
+- **Inizializzatori designati**: `Point p{.x = 3, .y = 4};` o `Point{.y = 4};` inizializza i campi per nome nell'ordine di dichiarazione. I campi omessi usano i propri valori predefiniti (i valori predefiniti sovrascritti non vengono valutati). Nomi duplicati, nomi fuori ordine, combinazione di voci posizionali e designate allo stesso livello e designatori tra parentesi tonde vengono rifiutati.
+
+Le struct e le classi generiche supportano inoltre la **deduzione degli argomenti template di classe (CTAD)** (ad esempio `Duo p(3, 4)` o `Duo{3, 4}` per `template<typename T> struct Duo { T x; T y; };`, e il tipo integrato `pair(1, "x")` / `pair{1, "x"}`), e i costruttori possono dichiarare un **parametro variadico tipizzato** finale come `S(int... xs)` (raccolto in un `array<int>`).
+
+```VeroScript
+struct Config
+{
+	int width = 800;
+	int height = 600;
+	bool fullscreen = false;
+};
+
+int main()
+{
+	Config a{.height = 720};
+	Config b(1280, 600, true);
+	assert(a.width == 800 && a.height == 720 && !a.fullscreen);
+	assert(b.width == 1280 && b.height == 600 && b.fullscreen);
+	return 0;
+}
+```
 
 ## Semantica per valore
 

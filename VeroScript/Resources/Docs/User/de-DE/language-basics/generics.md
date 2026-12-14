@@ -24,7 +24,7 @@ Duo<string> text_pair = Duo<string>("score", 10);
 Duo<int, string> number_pair = Duo<int, string>(10, "points");
 ```
 
-Nachgestellte Typparameter können Standardtypen haben, und ein Standardtyp darf sich auf einen früheren Typparameter beziehen. Explizite Typargumente bilden ein Präfix; spätere Argumente können aus dem Kontext oder den Aufrufargumenten abgeleitet werden.
+Nachgestellte Typparameter können Standardtypen haben, und ein Standardtyp darf sich auf einen früheren Typparameter beziehen. Explizite Typargumente bilden ein Präfix; spätere Argumente können aus dem Kontext oder den Aufrufargumenten abgeleitet werden. Generische Klassen, Structs und eingebautes `pair` unterstützen außerdem **Class Template Argument Deduction (CTAD)** aus Konstruktor- oder Aggregatargumenten (beispielsweise leitet `Duo("score", 10)` `Duo<string, int>` ab, und `pair(1, "x")` / `pair{1, "x"}` leitet `pair<int, string>` ab).
 
 ## Generische Funktionen
 
@@ -131,7 +131,7 @@ int main()
 - Die Bedingung muss zu einem Kompilierzeit-`bool` ausgewertet werden (Ganzzahlen werden nicht implizit konvertiert). Standard-Kurzschlussauswertung (`&&`, `||`, `!`) gilt, sodass `requires (N != 0 && 64 / N > 0)` bei `N == 0` sicher zu `false` ausgewertet wird.
 - Besteht die gesamte Bedingung aus einer einzelnen Concept-Referenz, können die äußeren Klammern weggelassen werden (`requires Readable<T>`).
 - Einschränkungen werden der Reihe nach geprüft: zuerst `where`, dann Concept-Kurzformen in der Parameterliste von links nach rechts, dann nachgestelltes `requires`. Eine `false`-Einschränkung schließt den Kandidaten aus, ohne dessen Rumpf zu instanziieren, sodass andere geeignete Überladungen gewählt werden können.
-- **v1-Geltungsbereichsgrenzen**: Alleinstehende vorangestellte `requires`-Klauseln, Einschränkungen an Alias-Templates, Einschränkungen an nicht-generischen Deklarationen sowie das Deklarieren zweier ansonsten signaturgleicher Überladungen, die sich ausschließlich durch unterschiedliche `requires`-Klauseln unterscheiden, werden in 0.7.1 nicht unterstützt.
+- **v1-Geltungsbereichsgrenzen**: Alleinstehende vorangestellte `requires`-Klauseln, Einschränkungen an Alias-Templates, Einschränkungen an nicht-generischen Deklarationen sowie das Deklarieren zweier ansonsten signaturgleicher Überladungen, die sich ausschließlich durch unterschiedliche `requires`-Klauseln unterscheiden, werden derzeit nicht unterstützt.
 
 ### `concept`-Deklarationen und `requires(T x) { ... }`-Prüfungen
 
@@ -170,7 +170,49 @@ int main()
 - Sowohl `template<T> concept Name = ...;` als auch `concept Name<T> = ...;` werden unterstützt.
 - `concept` und `requires` sind kontextabhängige Schlüsselwörter: Gewöhnliche Funktionen, Variablen oder Typen namens `concept` oder `requires` bleiben außerhalb von Einschränkungspositionen gültig.
 - Concept-Prüfungen testen Ausdrucksgültigkeit und Zugriff, ohne Konstruktoren, Methoden oder Host-Callbacks auszuführen.
-- Zu den eingebauten Container-Schlüssel-Concepts (`std::Equatable<T>` und `std::Hashable<K>`) siehe [Container](containers.md).
+- Zu den eingebauten Container-Schlüssel-Concepts (`std::Equatable<T>` und `std::Hashable<K>`) siehe [Container](containers.md). Für Kompilierzeit-Typabfragen und -Transformationen (`std::traits`) siehe [Kompilierzeit-Typ-Traits](../standard-library/traits.md).
+
+## Variadische Parameterpakete und Fold-Ausdrücke
+
+Template-Deklarationen unterstützen abschließende **Parameterpakete** für Typen (`typename... Ts`, `class... Ts`, `Concept... Ts` oder nachgestellt `<Ts...>`), Kompilierzeitwerte (`int... Ns`) und Funktionsparameter (`Ts... args`, `Ts&... refs`):
+
+- **Paketgröße und Expansion**: `sizeof...(Ts)` und `sizeof...(args)` werten zur Kompilierzeit auf die Elementanzahl aus. Muster gefolgt von `...` expandieren elementweise (beispielsweise `forward(args...)`, `array<int>{args...}` oder `Point{xs, ys}...`).
+- **Vier Fold-Ausdrucksformen** (stets geklammert):
+  - Unärer Links-Fold: `(... op pack)` — z. B. ergibt `(... - xs)` für `10, 3, 2` `((10 - 3) - 2) == 5`.
+  - Unärer Rechts-Fold: `(pack op ...)` — z. B. ergibt `(xs - ...)` für `10, 3, 2` `(10 - (3 - 2)) == 9`.
+  - Binärer Links-Fold: `(init op ... op pack)` — z. B. ergibt `(20 - ... - xs)` `(((20 - 10) - 3) - 2) == 5`.
+  - Binärer Rechts-Fold: `(pack op ... op init)` — z. B. ergibt `(xs - ... - 20)` `(10 - (3 - (2 - 20))) == -11`.
+- **Leere Pakete**: Unäres `&&` faltet zu `true`, unäres `||` faltet zu `false`, binäre Folds werten `init` einmal aus, und leere unäre arithmetische Folds werden abgelehnt.
+- **Abgrenzung zu typisierten Variadics**: Ein homogener typisierter variadischer Parameter `int... xs` sammelt Argumente in ein `array<int>` (und unterstützt weder `xs...` noch `sizeof...(xs)`), während ein Template-Parameterpaket `Ts... xs` jedes heterogene Argument unabhängig expandiert.
+
+```VeroScript
+template<typename... Ts>
+auto left_sub(Ts... xs)
+{
+	return (... - xs);
+}
+
+template<typename... Ts>
+auto right_sub(Ts... xs)
+{
+	return (xs - ...);
+}
+
+template<typename... Ts>
+int count_args(Ts... xs)
+{
+	return sizeof...(xs);
+}
+
+int main()
+{
+	assert(left_sub(10, 3, 2) == 5);
+	assert(right_sub(10, 3, 2) == 9);
+	assert(count_args(1, "a", true) == 3);
+	assert(count_args() == 0);
+	return 0;
+}
+```
 
 ## Generische Member und Schnittstellen
 

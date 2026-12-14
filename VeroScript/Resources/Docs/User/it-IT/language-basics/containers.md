@@ -4,17 +4,19 @@ I tipi contenitore di VeroScript utilizzano argomenti generici per descrivere i 
 
 ## Regole comuni
 
-I tipi contenitore usano parentesi angolari per gli argomenti di tipo, e `len` restituisce il numero di elementi o voci:
+I tipi contenitore usano parentesi angolari per gli argomenti di tipo, supportano sia l'inizializzazione copy-list (`= {...}`) sia quella diretta con parentesi graffe (`array<int> values{1, 2, 3};`, valutata rigorosamente da sinistra a destra), e `len` restituisce il numero di elementi o voci:
 
 ```VeroScript
-array<int> values = array<int>{1, 2, 3};
+array<int> values{1, 2, 3};
 map<string, int> counts = map<string, int>();
+auto item = pair(1, "x");
 
 print(len(values));
 print(len(counts));
+print(item.first);
 ```
 
-Gli elementi inseriti devono corrispondere al tipo di elemento dichiarato. I tipi valore come le struct vengono copiati all'inserimento; le classi e gli altri tipi handle mantengono la propria semantica di handle.
+Il tipo integrato `pair<A, B>` supporta la costruzione a due valori e la CTAD (`pair(1, "x")` / `pair{1, "x"}`), e si scompone in modo pulito con gli structured binding locali (`auto [k, v] = item;`). Gli elementi inseriti devono corrispondere al tipo di elemento dichiarato; tipi di indice o chiave di mappa errati (come indicizzare `map<int, int>` con `string` o `int64`) vengono rifiutati in fase di compilazione. I tipi valore come le struct vengono copiati all'inserimento; le classi e gli altri tipi handle mantengono la propria semantica di handle.
 
 La maggior parte dei contenitori supporta l'iterazione su intervalli. Una variabile di ciclo per valore riceve una copia dell'elemento; una variabile di ciclo `T&` può modificare l'elemento nel contenitore. Le mappe supportano inoltre l'iterazione per valore, per chiave e per voce chiave/valore.
 

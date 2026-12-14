@@ -7,8 +7,8 @@ VeroScript 可以嵌入 C++ 宿主程式。宿主通常透過 `VeroScriptEngine`
 Core 不提供隱含的直譯器。以下範例使用獨立分發的靜態位元組碼 VM：尋找兩個 SDK 套件、連結兩個目標，並為每份引擎設定或 Session 明確裝配。僅連結程式庫不會自動選擇後端。
 
 ```cmake
-find_package(VeroScriptCpp 0.7.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.8.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -281,7 +281,7 @@ Session 銷毀時先執行腳本清理，再關閉存取域。不要手動關閉
 
 ## 模組公開巨集
 
-`Defines` 和 `PredefinedMacros` 獨立初始化每個模組。Engine 和 Session 使用核心模組載入器：明確匯入引入 `#define_export` 巨集，`export import` 繼續轉匯出它們。一般 `#define` 保持私有；`ImplicitImportPaths` 僅引入宣告。`SourceOverlays` 遵循相同規則。參見[前置處理器參考](../../../../../../../VeroScript/Resources/Docs/User/zh-TW/language-basics/preprocessor.md)。
+`Defines` 和 `PredefinedMacros` 獨立初始化每個模組。Engine 和 Session 使用核心模組載入器：明確匯入引入 `#export define` 巨集，`export import` 繼續轉匯出它們（舊寫法 `#define_export` 自 0.8.1 起在編譯期拒絕）。一般 `#define` 保持私有；`ImplicitImportPaths` 僅引入宣告。`SourceOverlays` 遵循相同規則。參見[前置處理器參考](../../../../../../../VeroScript/Resources/Docs/User/zh-TW/language-basics/preprocessor.md)。
 
 修改巨集相依模組後，對檔案 Session 呼叫 `Reload()` 並再次執行以完成初始化，或透過 `LoadSource()` 載入更新後的原始碼。啟用熱重載時，`Reload()` 移轉相容的全域狀態；`LoadSource()` 取代模組並重設狀態。公開巨集介面改變了位元碼配置：部署的 `.vslib`／`.vsapp` 必須用目前核心重新建置，原生消費程式也須使用相符的 Core 和 C++ SDK 重新編譯。
 
@@ -444,8 +444,8 @@ Core、C++ 嵌入層和 Application 原始碼透過 `PathUtil::FromUtf8` / `ToUt
 
 ## 位元組碼快取鍵（`CPP-01`）與增量編譯選項
 
-- **檔案位元組碼快取（`vs-env-vsbc-v2`）**：C++ SDK 檔案快取鍵（`vs-env-vsbc-v2`）納入完整的有效編譯策略（巨集定義、預定義巨集、匯入與 stdlib 根目錄、循環匯入／專案存取策略及已啟用編譯擴充）；當編譯產生警告時自動回退原始碼編譯，確保警告不會在快取重用中靜默遺失（`CPP-01`）。
-- **增量重用與平行編譯（`FCompileReuseSession` / `FCompileOptions`）**：`FCompileOptions` 僅於結構體尾端追加帶預設值的 `MaxParallelCompileThreads`、`IncrementalCacheDirectory` 與 `IncrementalCacheMaxBytes`（預設 64 MiB），維持聚合初始化與 C Interop ABI `0x102` 不變。任何 `VSIC v1` 快取不符、損毀、`Cacheable = false` 處理器、警告或不可寫目錄均靜默降級為記憶體編譯。
+- **檔案位元組碼快取（`vs-env-vsbc-v2`）**：C++ SDK 檔案快取鍵（`vs-env-vsbc-v2`）納入完整的有效編譯策略（巨集定義、預定義巨集、匯入與 stdlib 根目錄、循環匯入／專案存取策略及已啟用編譯擴充），其 `vs-env-proof-v1` 證明邊車寫入 `ver=3`（對應 `CompileInputProofVersion = 3`，舊版 `ver=2` 項目自動失效並重新編譯）；當編譯產生警告時自動回退原始碼編譯，確保警告不會在快取重用中靜默遺失（`CPP-01`）。
+- **增量重用與平行編譯（`FCompileReuseSession` / `FCompileOptions`）**：`FCompileOptions` 僅於結構體尾端追加帶預設值的 `MaxParallelCompileThreads`、`IncrementalCacheDirectory` 與 `IncrementalCacheMaxBytes`（預設 64 MiB），維持聚合初始化與 C Interop ABI `0x102` 不變。任何 `VSIC v3` 快取不符、舊版 `VSIC v1`/`v2` 分片、損毀、`Cacheable = false` 處理器、警告或不可寫目錄均靜默降級為記憶體編譯。
 
 <!-- docs-navigation -->
 

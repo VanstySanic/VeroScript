@@ -711,6 +711,18 @@ namespace VeroScript
 		    const std::vector<FValue>& Arguments,
 		    FObjectHandle& OutObject);
 
+		/**
+		 * Non-const-argument overload with `ref` parameter write-back: after
+		 * constructor completion, Arguments[i] receives the constructor's final
+		 * value for every writable `ref` parameter. Value and `const ref`
+		 * parameters are left untouched, and nothing is written back when
+		 * construction fails or requests exit.
+		 */
+		FRunResult ConstructObject(
+		    std::string_view TypeName,
+		    std::vector<FValue>& Arguments,
+		    FObjectHandle& OutObject);
+
 		// Create initialized storage for a host, including abstract types.
 		// The enclosing script constructor and destructor are skipped.
 		FRunResult CreateObjectStorage(std::string_view TypeName, FObjectHandle& OutObject);
@@ -1017,7 +1029,8 @@ namespace VeroScript
 		    std::string& Error);
 		FRunResult MakePreparedReloadResult() const;
 		FRunResult ConstructObjectInternal(std::string_view TypeName, const std::vector<FValue>& Arguments,
-		    FObjectHandle& OutObject, bool bHostStorage, bool bDetachedPrototype = false);
+		    std::vector<FValue>* OutArguments, FObjectHandle& OutObject, bool bHostStorage,
+		    bool bDetachedPrototype = false);
 		FRunResult ApplyClassDefaultsInternal(const FObjectHandle& Object, bool bIncludeBases,
 		    bool bPreparedInspection = false);
 

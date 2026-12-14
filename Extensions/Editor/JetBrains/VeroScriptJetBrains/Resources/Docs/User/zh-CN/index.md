@@ -76,7 +76,7 @@ attach/domain 可填写预期运行域 ID，无需本地 Runtime 或当前文件
 
 ## 编译扩展与生成源码
 
-当前工具支持公共宏（`#define_export`、`export import`）及源码编译扩展（`import compiler "extension.vs";`）。请使用配套的 CLI/LSP/DAP 工具并保持导入路径一致。生成方法与虚拟模块提供 DAP `sourceReference` 时，会以只读调试快照打开。快照不是项目源码，不能 Run、Check、设置断点或同步到 LSP。读取源码失败会显示错误，但不会结束暂停的调试会话。原生宿主的处理器注册表与模块环境仍由宿主配置，插件不将其作为额外的语义 JSON 字段暴露。
+当前工具支持公共宏（`#export define`、`export import`）及源码编译扩展（`import compiler "extension.vs";`）。请使用配套的 CLI/LSP/DAP 工具并保持导入路径一致。生成方法与虚拟模块提供 DAP `sourceReference` 时，会以只读调试快照打开。快照不是项目源码，不能 Run、Check、设置断点或同步到 LSP。读取源码失败会显示错误，但不会结束暂停的调试会话。原生宿主的处理器注册表与模块环境仍由宿主配置，插件不将其作为额外的语义 JSON 字段暴露。
 
 ## 宿主预备目标调试
 

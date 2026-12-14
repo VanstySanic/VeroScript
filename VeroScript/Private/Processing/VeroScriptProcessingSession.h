@@ -56,13 +56,36 @@ namespace VeroScript
 		std::vector<FPendingFragmentMetadata> PendingFragmentMetadata;
 		bool bReplaying = false;
 
-		// CORE-06: incremental metadata dirty tracking & preparation telemetry
+		// CORE-06 / UP-04: incremental per-module metadata dirty tracking & preparation telemetry
 		bool bMetadataCollected = false;
 		bool bMetadataDirty = true;
+		bool bAllModulesMetadataDirty = true;
+		bool bLastCollectAllSyntaxNodes = false;
+		std::set<std::string> DirtyMetadataModules;
 		std::size_t RebuiltMetadataGroups = 0;
 		std::size_t ReusedMetadataGroups = 0;
 		std::size_t ReusedOutlinePrimitives = 0;
 		std::size_t ReusedProcessorPhases = 0;
+
+		void MarkModuleMetadataDirty(const std::string& ModuleId)
+		{
+			bMetadataDirty = true;
+			if (ModuleId.empty())
+			{
+				bAllModulesMetadataDirty = true;
+			}
+			else if (!bAllModulesMetadataDirty)
+			{
+				DirtyMetadataModules.insert(ModuleId);
+			}
+		}
+
+		void MarkAllMetadataDirty()
+		{
+			bMetadataDirty = true;
+			bAllModulesMetadataDirty = true;
+			DirtyMetadataModules.clear();
+		}
 
 		// INC-06: nested sub-stage timings (microseconds)
 		std::uint64_t ParseSubStageDurationUs = 0;

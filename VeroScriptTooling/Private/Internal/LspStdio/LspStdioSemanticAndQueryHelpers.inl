@@ -519,6 +519,44 @@
 			{
 				return IsIdentifierStart(Character) || (Character >= '0' && Character <= '9');
 			};
+			const auto LineEndsWithContinuation = [&](const std::size_t Begin, const std::size_t End)
+			{
+				std::size_t TrimEnd = End;
+				if (TrimEnd > Begin && Source[TrimEnd - 1] == '\r')
+				{
+					--TrimEnd;
+				}
+				return TrimEnd > Begin && Source[TrimEnd - 1] == '\\';
+			};
+			const auto RecordMacroNameAt = [&](std::size_t& ScanCursor, const std::size_t LineStart,
+			                                   const std::size_t ScanEnd, const bool bRecordSourceName)
+			{
+				const std::size_t NameStart = ScanCursor;
+				if (NameStart < ScanEnd && IsIdentifierStart(Source[NameStart]))
+				{
+					while (ScanCursor < ScanEnd && IsIdentifierPart(Source[ScanCursor]))
+					{
+						CheckEncodingCancellation();
+						++ScanCursor;
+					}
+					const std::string Name(Source.substr(NameStart, ScanCursor - NameStart));
+					if (bRecordSourceName)
+					{
+						SourceMacroNames.insert(Name);
+					}
+					AddLexical(FLspSemanticSpan{
+					    PhysicalLine,
+					    static_cast<std::uint32_t>(NameStart - LineStart + 1),
+					    static_cast<std::uint32_t>(ScanCursor - LineStart + 1),
+					    11}); // macro
+					return true;
+				}
+				return false;
+			};
+			bool bPendingExportDefine = false;
+			bool bPendingExportDefineHasSpace = false;
+			bool bPendingMacroName = false;
+			bool bPendingMacroNameRecord = false;
 			while (LineOffset < Source.size())
 			{
 				CheckEncodingCancellation();
@@ -526,13 +564,68 @@
 				const std::size_t LineEnd = Newline == std::string_view::npos
 				    ? Source.size()
 				    : Newline;
+				const bool bLineContinues = LineEndsWithContinuation(LineOffset, LineEnd);
+				const std::size_t ContentEnd = bLineContinues
+				    ? (LineEnd > LineOffset && Source[LineEnd - 1] == '\r' ? LineEnd - 2 : LineEnd - 1)
+				    : (LineEnd > LineOffset && Source[LineEnd - 1] == '\r' ? LineEnd - 1 : LineEnd);
 				std::size_t Cursor = LineOffset;
-				while (Cursor < LineEnd && (Source[Cursor] == ' ' || Source[Cursor] == '\t' || Source[Cursor] == '\r'))
+				while (Cursor < ContentEnd && (Source[Cursor] == ' ' || Source[Cursor] == '\t'))
 				{
 					CheckEncodingCancellation();
 					++Cursor;
 				}
-				if (Cursor < LineEnd && Source[Cursor] == '#')
+				if (bPendingExportDefine)
+				{
+					const bool bHasLeadingSpace = Cursor > LineOffset;
+					bPendingExportDefine = false;
+					if (Cursor < ContentEnd && (bPendingExportDefineHasSpace || bHasLeadingSpace) &&
+					    IsIdentifierStart(Source[Cursor]))
+					{
+						const std::size_t SecondStart = Cursor;
+						while (Cursor < ContentEnd && IsIdentifierPart(Source[Cursor]))
+						{
+							CheckEncodingCancellation();
+							++Cursor;
+						}
+						if (Source.substr(SecondStart, Cursor - SecondStart) == "define")
+						{
+							RegisterInterval(DirectiveHeads, FLspSemanticSpan{
+							    PhysicalLine,
+							    static_cast<std::uint32_t>(SecondStart - LineOffset + 1),
+							    static_cast<std::uint32_t>(Cursor - LineOffset + 1),
+							    20});
+							while (Cursor < ContentEnd && (Source[Cursor] == ' ' || Source[Cursor] == '\t'))
+							{
+								CheckEncodingCancellation();
+								++Cursor;
+							}
+							if (!RecordMacroNameAt(Cursor, LineOffset, ContentEnd, true) &&
+							    Cursor == ContentEnd && bLineContinues)
+							{
+								bPendingMacroName = true;
+								bPendingMacroNameRecord = true;
+							}
+						}
+					}
+					else if (Cursor == ContentEnd && bLineContinues)
+					{
+						bPendingExportDefine = true;
+						bPendingExportDefineHasSpace = bPendingExportDefineHasSpace || bHasLeadingSpace;
+					}
+				}
+				else if (bPendingMacroName)
+				{
+					const bool bRecord = bPendingMacroNameRecord;
+					bPendingMacroName = false;
+					bPendingMacroNameRecord = false;
+					if (!RecordMacroNameAt(Cursor, LineOffset, ContentEnd, bRecord) &&
+					    Cursor == ContentEnd && bLineContinues)
+					{
+						bPendingMacroName = true;
+						bPendingMacroNameRecord = bRecord;
+					}
+				}
+				else if (Cursor < ContentEnd && Source[Cursor] == '#')
 				{
 					const std::uint32_t HashColumn = static_cast<std::uint32_t>(Cursor - LineOffset + 1);
 					const FLspSemanticSpan HashSpan{PhysicalLine, HashColumn, HashColumn + 1u, 20};
@@ -540,62 +633,83 @@
 					if (!bInsideLiteralOrComment)
 					{
 						std::size_t DirectiveStart = ++Cursor;
-						while (DirectiveStart < LineEnd && (Source[DirectiveStart] == ' ' || Source[DirectiveStart] == '\t'))
+						while (DirectiveStart < ContentEnd && (Source[DirectiveStart] == ' ' || Source[DirectiveStart] == '\t'))
 						{
 							CheckEncodingCancellation();
 							++DirectiveStart;
 						}
 						std::size_t DirectiveEnd = DirectiveStart;
-						while (DirectiveEnd < LineEnd && IsIdentifierPart(Source[DirectiveEnd]))
+						while (DirectiveEnd < ContentEnd && IsIdentifierPart(Source[DirectiveEnd]))
 						{
 							CheckEncodingCancellation();
 							++DirectiveEnd;
 						}
 						const std::string_view Directive =
 						    Source.substr(DirectiveStart, DirectiveEnd - DirectiveStart);
-						RegisterInterval(DirectiveHeads, FLspSemanticSpan{PhysicalLine, HashColumn, static_cast<std::uint32_t>(DirectiveEnd - LineOffset + 1), 20}); // preprocessor
+						std::size_t HeadEnd = DirectiveEnd;
+						bool bIsDefineDirective = (Directive == "define");
+						bool bIsMacroNameDirective =
+						    bIsDefineDirective || Directive == "undef" || Directive == "ifdef" || Directive == "ifndef";
 
 						Cursor = DirectiveEnd;
-						while (Cursor < LineEnd && (Source[Cursor] == ' ' || Source[Cursor] == '\t'))
+						while (Cursor < ContentEnd && (Source[Cursor] == ' ' || Source[Cursor] == '\t'))
 						{
 							CheckEncodingCancellation();
 							++Cursor;
 						}
+						if (Directive == "export")
+						{
+							const bool bHasSpace = Cursor > DirectiveEnd;
+							if (bHasSpace && Cursor < ContentEnd && IsIdentifierStart(Source[Cursor]))
+							{
+								const std::size_t SecondStart = Cursor;
+								std::size_t SecondEnd = SecondStart;
+								while (SecondEnd < ContentEnd && IsIdentifierPart(Source[SecondEnd]))
+								{
+									CheckEncodingCancellation();
+									++SecondEnd;
+								}
+								if (Source.substr(SecondStart, SecondEnd - SecondStart) == "define")
+								{
+									HeadEnd = SecondEnd;
+									Cursor = SecondEnd;
+									while (Cursor < ContentEnd && (Source[Cursor] == ' ' || Source[Cursor] == '\t'))
+									{
+										CheckEncodingCancellation();
+										++Cursor;
+									}
+									bIsDefineDirective = true;
+									bIsMacroNameDirective = true;
+								}
+							}
+							else if (Cursor == ContentEnd && bLineContinues)
+							{
+								bPendingExportDefine = true;
+								bPendingExportDefineHasSpace = bHasSpace;
+							}
+						}
+						RegisterInterval(DirectiveHeads, FLspSemanticSpan{PhysicalLine, HashColumn, static_cast<std::uint32_t>(HeadEnd - LineOffset + 1), 20}); // preprocessor
+
 						if (Directive == "error" || Directive == "warning")
 						{
-							const std::size_t MessageEnd = LineEnd > Cursor && Source[LineEnd - 1] == '\r'
-							    ? LineEnd - 1
-							    : LineEnd;
+							const std::size_t MessageEnd = ContentEnd;
 							if (MessageEnd > Cursor)
 							{
 								RegisterInterval(DirectiveMessages, FLspSemanticSpan{PhysicalLine, static_cast<std::uint32_t>(Cursor - LineOffset + 1), static_cast<std::uint32_t>(MessageEnd - LineOffset + 1), 17});
 							}
 						}
-						if (Directive == "define" || Directive == "undef" || Directive == "ifdef" || Directive == "ifndef")
+						if (bIsMacroNameDirective)
 						{
-							const std::size_t NameStart = Cursor;
-							if (NameStart < LineEnd && IsIdentifierStart(Source[NameStart]))
+							if (!RecordMacroNameAt(Cursor, LineOffset, ContentEnd, bIsDefineDirective) &&
+							    Cursor == ContentEnd && bLineContinues)
 							{
-								while (Cursor < LineEnd && IsIdentifierPart(Source[Cursor]))
-								{
-									CheckEncodingCancellation();
-									++Cursor;
-								}
-								const std::string Name(Source.substr(NameStart, Cursor - NameStart));
-								if (Directive == "define")
-								{
-									SourceMacroNames.insert(Name);
-								}
-								AddLexical(FLspSemanticSpan{
-								    PhysicalLine,
-								    static_cast<std::uint32_t>(NameStart - LineOffset + 1),
-								    static_cast<std::uint32_t>(Cursor - LineOffset + 1),
-								    11}); // macro
+								bPendingMacroName = true;
+								bPendingMacroNameRecord = bIsDefineDirective;
 							}
 						}
 						else if (Directive == "if" || Directive == "elif")
 						{
-							while (Cursor < LineEnd)
+							while (Cursor < ContentEnd)
 							{
 								CheckEncodingCancellation();
 								if (!IsIdentifierStart(Source[Cursor]))
@@ -604,7 +718,7 @@
 									continue;
 								}
 								const std::size_t NameStart = Cursor++;
-								while (Cursor < LineEnd && IsIdentifierPart(Source[Cursor]))
+								while (Cursor < ContentEnd && IsIdentifierPart(Source[Cursor]))
 								{
 									CheckEncodingCancellation();
 									++Cursor;

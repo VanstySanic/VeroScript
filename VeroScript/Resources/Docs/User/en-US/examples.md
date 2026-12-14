@@ -81,6 +81,7 @@ Choose a topic, read the file comment and the linked reference, then change the 
 | `constexpr.vs` | Compile-time scalar values, pure functions and runtime calls. |
 | `template_methods_main.vs` (with `template_methods_decl.vs`, `template_methods_impl.vs`) | Cross-file template method declarations and definitions; the companion files are import-only. |
 | `generic_constraints.vs` | Generic constraints and `where`. |
+| `type_traits.vs` | [Compile-time type traits](standard-library/traits.md) (`std::traits`), variadic packs and fold expressions, designated initializers, `decltype`, generic lambdas, `if`-initializers, and structured bindings. |
 | `lambda.vs` | Lambdas, initialized value/reference captures, shared mutable counters and first-reach local statics. |
 | `delegates.vs` | `std::delegate` / `std::multicast_delegate`, lowercase members, captures, rebinding and broadcast snapshots. |
 | `delegate_functions.vs` | Named-function delegates, zero to three arguments; VM and C++/C#/Python AOT. |

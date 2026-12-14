@@ -24,7 +24,7 @@ namespace VeroScript
 
 	// This adapter alone owns access to VM internals. Backend modules receive only
 	// IJitRuntimeServices and cannot retain the adapter beyond this invocation.
-	class FVmJitRuntimeServices final : public IJitRuntimeServices, public IJitFrameServices, public IJitValueServices, public IJitCallServices, public IJitScalarServices, public IExecutionGovernanceServices, public ICompiledFunctionServices
+	class FVmJitRuntimeServices final : public IJitRuntimeServices, public IJitFrameServices, public IJitValueServices, public IJitCallServices, public IJitScalarServices, public IExecutionGovernanceServices, public ICompiledFunctionServices, public IControlledScalarBudgetServices
 	{
 	public:
 		//~ Begin IJitRuntimeServices Interface

@@ -39,7 +39,7 @@ Distinguish four separate layers when upgrading or deploying artifacts:
 - **Outer `.vsapp` ZIP container**: Validated by `veroscript-app.json` and `veroscript-app.files.json`, including exact `requirements.coreVersion` target Core matching and dependency lock identity. A `source` entry compiles under that target Core; a `compiled-image` entry (`program/entry.bin`) additionally validates the embedded `VSPK` image.
 - **Embedded `VSPK` binary package image**: Permanently fixed `VSPK` magic (`1.1`) used by `.vslib` libraries and compiled `.vsapp` entry images. Older incompatible `.vslib` and compiled `.vsapp` artifacts are rejected before load and must be rebuilt from source.
 - **Managed `.vsbc` startup cache**: Permanently fixed `VSBC` magic with independent bytecode version (`0.7.1`). Stale `.vsbc` startup caches automatically invalidate and rebuild from source.
-- **Local `VSIC v2` disk incremental cache**: Optional per-module compiler cache (`mod_<sha256_24>.vsic`, keyed by `VEROSCRIPT_CORE_IMPLEMENTATION_ID` and SHA-256 payload digest). Any mismatch, corruption, warning, or unwritable directory silently falls back to in-memory compilation without affecting `VSBC`, `VSPK`, or C Interop ABI `0x102`.
+- **Local `VSIC v3` disk incremental cache**: Optional per-module compiler cache (`mod_<sha256_24>.vsic`, `FormatVersion = 3`, keyed by `VEROSCRIPT_CORE_IMPLEMENTATION_ID` and SHA-256 payload digest; distinct from compile-input proof version `CompileInputProofVersion = 3`). Legacy `VSIC v1`/`v2` shards and any mismatch, corruption, warning, or unwritable directory silently fall back to in-memory compilation without affecting `VSBC`, `VSPK`, or C Interop ABI `0x102`.
 
 <!-- docs-navigation -->
 

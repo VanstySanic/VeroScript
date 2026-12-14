@@ -110,9 +110,6 @@ namespace
 		{
 			std::pair{"negative-fraction", "to_unsigned overflow"},
 			std::pair{"negative-compound", "to_unsigned overflow"},
-			std::pair{"remainder-zero", "modulo is only defined for integers"},
-			std::pair{"remainder-nonzero", "modulo is only defined for integers"},
-			std::pair{"remainder-compound", "modulo is only defined for integers"},
 			std::pair{"console-color", "std::console::set_color: unknown color name"},
 			std::pair{"console-line", "std::console::clear_line: expected all, before or after"},
 			std::pair{"console-position", "std::console::move_cursor coordinates must be in 0..32766"}
@@ -760,15 +757,6 @@ int csharpStaticRetry()
 		"    }\n"
 		"    if (len(args) == 1 && args[0] == \"negative-compound\") {\n"
 		"        unsigned int invalid = 0u; invalid += -0.5; print(invalid); return;\n"
-		"    }\n"
-		"    if (len(args) == 1 && args[0] == \"remainder-zero\") {\n"
-		"        double dividend = 1.0; double zero = 0.0; print(dividend % zero); return;\n"
-		"    }\n"
-		"    if (len(args) == 1 && args[0] == \"remainder-compound\") {\n"
-		"        float dividend = 1.0f; float zero = 0.0f; dividend %= zero; print(dividend); return;\n"
-		"    }\n"
-		"    if (len(args) == 1 && args[0] == \"remainder-nonzero\") {\n"
-		"        float dividend = 5.5f; float divisor = 2.0f; print(dividend % divisor); return;\n"
 		"    }\n"
 		"    shared<int> shared_owner = shared(7);\n"
 		"    handle<int> shared_alias = shared_owner;\n"
@@ -1629,6 +1617,22 @@ internal static class ConsoleCleanupFallbackChecks
 			+ " --configuration Release --", Root))
 	{
 		return EXIT_FAILURE;
+	}
+	// Floating-point '%' and '%=' are rejected at compile time since 0.8.1 (FIX-07).
+	for (const char* FloatModSource : {
+	         "void main() { double dividend = 1.0; double zero = 0.0; print(dividend % zero); }",
+	         "void main() { float dividend = 1.0f; float zero = 0.0f; dividend %= zero; print(dividend); }",
+	         "void main() { float dividend = 5.5f; float divisor = 2.0f; print(dividend % divisor); }"})
+	{
+		VeroScript::FCSharpAotSourceBundle RejectedBundle;
+		std::string RejectedError;
+		if (VeroScript::EmitCSharpSourceBundleFromSource(
+		        FloatModSource, "float-modulo-reject.vs", "Rejected", RejectedBundle, RejectedError)
+		    || RejectedError.find("cannot be applied to") == std::string::npos)
+		{
+			std::cerr << "FAIL: floating-point modulo must fail at compile time [" << RejectedError << "]\n";
+			return EXIT_FAILURE;
+		}
 	}
 
 	#if VEROSCRIPT_CSHARP_AOT_TEST_NATIVE

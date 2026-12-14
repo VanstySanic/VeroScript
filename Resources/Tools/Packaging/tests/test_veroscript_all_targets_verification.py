@@ -650,6 +650,114 @@ class AllTargetsVerificationTests(unittest.TestCase):
 			finally:
 				fixture.doCleanups()
 
+	def test_all_targets_include_optional_distinguishes_desktop_and_mobile(self):
+		from veroscript_products import (
+			LANGUAGE_DISTRIBUTIONS, MEDIA_BROWSER_BUSINESSES, MOBILE_LANGUAGE_BUSINESSES,
+			MOBILE_SDK_MODULE_BUSINESSES,
+		)
+		self._build_full_collection()
+		summary_path = self.qa_dir / 'optional-matrix.json'
+		with patch('veroscript_release.verify_release', return_value={}):
+			with self.assertRaises(ValueError):
+				release.verify_all_targets(
+					self.root, self.repo, include_optional=True, summary_report=summary_path, jobs=4,
+				)
+		summary = json.loads(summary_path.read_text(encoding='utf-8'))
+		for desktop in NATIVE_TARGETS:
+			missing = set(summary['targets'][desktop]['differences']['missingSelectedBusinesses'])
+			self.assertEqual(missing, {*LANGUAGE_DISTRIBUTIONS, *MEDIA_BROWSER_BUSINESSES}, desktop)
+		android_missing = set(summary['targets']['android']['differences']['missingSelectedBusinesses'])
+		self.assertEqual(android_missing, {*MOBILE_LANGUAGE_BUSINESSES, 'Jit'})
+		self.assertFalse(android_missing & set(MOBILE_SDK_MODULE_BUSINESSES))
+		self.assertFalse(android_missing & set(MEDIA_BROWSER_BUSINESSES))
+		ios_missing = set(summary['targets']['ios']['differences']['missingSelectedBusinesses'])
+		self.assertEqual(ios_missing, set(MOBILE_LANGUAGE_BUSINESSES))
+		self.assertNotIn('Jit', ios_missing)
+		self.assertFalse(ios_missing & set(MOBILE_SDK_MODULE_BUSINESSES))
+
+	def test_parallel_jobs_deterministic_report_and_error_order(self):
+		import threading
+		import time
+		self._build_full_collection(qualified_targets=set(RELEASE_TARGETS))
+		summary_1 = self.qa_dir / 'summary-j1.json'
+		summary_4 = self.qa_dir / 'summary-j4.json'
+		seen_threads = set()
+		lock = threading.Lock()
+		def record_thread(stage, *args, **kwargs):
+			with lock:
+				seen_threads.add(threading.get_ident())
+			time.sleep(0.02)
+			return {}
+
+		with patch('veroscript_release.verify_release', side_effect=record_thread):
+			report_1 = release.verify_all_targets(
+				self.root, self.repo, require_qualified=True, summary_report=summary_1, jobs=1,
+			)
+			seen_threads.clear()
+			report_4 = release.verify_all_targets(
+				self.root, self.repo, require_qualified=True, summary_report=summary_4, jobs=4,
+			)
+		self.assertEqual(report_1, report_4)
+		self.assertEqual(summary_1.read_bytes(), summary_4.read_bytes())
+		self.assertGreater(len(seen_threads), 1)
+
+		# Inject failures on both linux-x64 and android plus remove macos-arm64,
+		# delaying linux-x64 so android fails earlier in wall-clock time; output must
+		# still preserve exact RELEASE_TARGETS deterministic error ordering.
+		release.collection_index(self.root, 'macos-arm64').unlink()
+		root_file = self.root / 'release-index.json'
+		meta = json.loads(root_file.read_text(encoding='utf-8'))
+		meta['indexes'].pop('macos-arm64')
+		root_file.write_text(json.dumps(meta, indent=2) + '\n', encoding='utf-8')
+
+		def fail_multi(stage, *args, **kwargs):
+			manifest = json.loads((stage / 'release-manifest.json').read_text(encoding='utf-8'))
+			if manifest['target'] == 'linux-x64':
+				time.sleep(0.08)
+				raise ValueError('synthetic linux-x64 error')
+			if manifest['target'] == 'android':
+				raise ValueError('synthetic android error')
+			return manifest
+
+		err_1_path = self.qa_dir / 'err-j1.json'
+		err_4_path = self.qa_dir / 'err-j4.json'
+		with patch('veroscript_release.verify_release', side_effect=fail_multi):
+			with self.assertRaises(ValueError) as exc_1:
+				release.verify_all_targets(self.root, self.repo, summary_report=err_1_path, jobs=1)
+			with self.assertRaises(ValueError) as exc_4:
+				release.verify_all_targets(self.root, self.repo, summary_report=err_4_path, jobs=4)
+		self.assertEqual(str(exc_1.exception), str(exc_4.exception))
+		self.assertEqual(err_1_path.read_bytes(), err_4_path.read_bytes())
+		err_summary = json.loads(err_4_path.read_text(encoding='utf-8'))
+		self.assertEqual(
+			err_summary['errors'],
+			[
+				'Composition verification failed for linux-x64: synthetic linux-x64 error',
+				'Missing consumer target index: macos-arm64',
+				'Composition verification failed for android: synthetic android error',
+			],
+		)
+
+	def test_jobs_validation_and_parallel_tamper_detection(self):
+		from veroscript_release import default_verification_jobs
+		for bad in (0, -1, True):
+			with self.assertRaisesRegex(ValueError, '--jobs'):
+				default_verification_jobs(bad)
+		tools_dir = Path(__file__).resolve().parents[1]
+		py_cli = tools_dir / 'verify-veroscript-release.py'
+		res = subprocess.run(
+			[sys.executable, '-B', str(py_cli), '--all-targets', '--jobs', '0'],
+			capture_output=True, text=True, timeout=30,
+		)
+		self.assertEqual(res.returncode, 2)
+
+		self._build_full_collection()
+		tampered = self.root / 'Resources/any/0.7.1/Resources/README.md'
+		tampered.write_text('CORRUPTED_BY_TEST\n', encoding='utf-8')
+		with patch('veroscript_release.verify_release', return_value={}):
+			with self.assertRaisesRegex(ValueError, 'Missing/stale business artifact'):
+				release.verify_all_targets(self.root, self.repo, jobs=4)
+
 
 if __name__ == '__main__':
 	unittest.main()

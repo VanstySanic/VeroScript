@@ -9,7 +9,7 @@
 ## SDK и интеграция
 
 ```cmake
-find_package(VeroScriptWebView 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptWebView 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::WebView)
 ```
 

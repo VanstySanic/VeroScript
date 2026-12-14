@@ -61,9 +61,35 @@ Point point = Point(3, 4);
 Point literal = Point{7, 8};
 ```
 
-A constructor initializer list can initialize direct instance fields before the constructor body. Field entries in the list are initialized in field declaration order. A field with a declaration initializer cannot also appear in this list; see [Constants](constants.md) for `const` field rules.
+A constructor initializer list can initialize direct instance fields before the constructor body. Field entries in the list are initialized in field declaration order. A constructor initializer list may override a field's declaration default initializer (including `const` fields): the default expression is not evaluated when overridden, and omitted fields still use their declaration defaults; see [Constants](constants.md) for `const` field rules. A field cannot appear in the same initializer list more than once.
 
-The braced form is typed initialization and follows the same constructor matching rules. When no explicit constructor is declared, field defaults still participate in default construction.
+### Aggregate, designated, and variadic construction
+
+A `struct` with only public non-static fields, no base classes, no reference fields, and no user-declared constructors or destructors is an **aggregate** and supports three additional initialization forms (all evaluated strictly left to right):
+
+- **Braced aggregate initialization**: `Point p{3, 4};`, `Point p = {3, 4};`, or `Point{3}` (omitted trailing fields use their declaration defaults). Braced lists reject narrowing conversions (for example `int{3.25}` is rejected).
+- **Parenthesized aggregate initialization**: `Point p(3, 4);` or `Point(3)`. Parenthesized aggregate initialization follows ordinary implicit conversion rules rather than braced narrowing rules.
+- **Designated initializers**: `Point p{.x = 3, .y = 4};` or `Point{.y = 4};` initializes fields by name in declaration order. Omitted fields use their defaults (overridden defaults are not evaluated). Duplicate names, out-of-order names, mixing positional and designated entries at the same level, and parenthesized designators are rejected.
+
+Generic structs and classes also support **class template argument deduction (CTAD)** (for example `Duo p(3, 4)` or `Duo{3, 4}` for `template<typename T> struct Duo { T x; T y; };`, and built-in `pair(1, "x")` / `pair{1, "x"}`), and constructors may declare a trailing **typed variadic parameter** such as `S(int... xs)` (collected into an `array<int>`).
+
+```VeroScript
+struct Config
+{
+	int width = 800;
+	int height = 600;
+	bool fullscreen = false;
+};
+
+int main()
+{
+	Config a{.height = 720};
+	Config b(1280, 600, true);
+	assert(a.width == 800 && a.height == 720 && !a.fullscreen);
+	assert(b.width == 1280 && b.height == 600 && b.fullscreen);
+	return 0;
+}
+```
 
 ## Value semantics
 

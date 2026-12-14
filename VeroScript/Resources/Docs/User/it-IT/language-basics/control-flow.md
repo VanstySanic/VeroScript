@@ -23,6 +23,49 @@ else
 
 La condizione deve essere un'espressione valutabile secondo le regole booleane del linguaggio. Le parentesi graffe sono consigliate anche per una singola istruzione perché rendono espliciti i confini del ramo.
 
+### Inizializzazione nella condizione (`if` / `switch` / `if constexpr`)
+
+`if`, `switch` e `if constexpr` supportano un'istruzione di inizializzazione facoltativa prima della condizione, separata da `;`:
+
+```VeroScript
+int compute(int x)
+{
+	if (int doubled = x * 2; doubled > 5)
+	{
+		return doubled;
+	}
+	else
+	{
+		return doubled + 1;
+	}
+}
+
+int main()
+{
+	assert(compute(3) == 6);
+	switch (int code = 2; code)
+	{
+	case 2:
+		{
+			assert(code == 2);
+			break;
+		}
+	default:
+		{
+			assert(false);
+			break;
+		}
+	}
+	if constexpr (constexpr int n = 3; n > 0)
+	{
+		assert(n == 3);
+	}
+	return 0;
+}
+```
+
+L'ambito dell'inizializzatore copre la condizione e tutti i rami (`else if`/`else` o il corpo dello `switch`) e termina immediatamente dopo l'istruzione. Sono consentite dichiarazioni (inclusi `auto`, riferimenti, gruppi dello stesso tipo e structured binding) e assegnazioni; `if constexpr (init; cond)` richiede un inizializzatore `constexpr` a tempo di compilazione e una condizione costante. Inizializzatori vuoti, condizioni vuote e punti e virgola extra vengono rifiutati.
+
 ## `while`
 
 `while` verifica la propria condizione prima di ogni iterazione:

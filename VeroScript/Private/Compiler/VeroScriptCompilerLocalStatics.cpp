@@ -180,7 +180,7 @@ namespace VeroScript
 		return true;
 	}
 
-	std::uint64_t VeroScriptCompiler::ComputeCallableSemanticIdentity(const FStmt* Body, const FExpr* RootExpression) const
+	std::uint64_t VeroScriptCompiler::ComputeCallableSemanticIdentity(const FStmt* Body, const FExpr* RootExpression, const bool bIncludeCurrentFunctionState) const
 	{
 		std::uint64_t Identity = 14695981039346656037ull;
 		const auto Add = [&](const std::string_view Text)
@@ -213,7 +213,7 @@ namespace VeroScript
 				Number(Parameter.bIsVariadic);
 			}
 		};
-		if (CurrentFunction)
+		if (bIncludeCurrentFunctionState && CurrentFunction)
 		{
 			Add(CurrentFunction->ClosureTypeName);
 		}
@@ -481,7 +481,7 @@ namespace VeroScript
 		}
 		// Include resolved constant operands: changing a constexpr dependency must
 		// not look identical merely because its source identifier did not change.
-		for (std::size_t Ip = 0; CurrentFunction && Ip < CurrentFunction->Code.size();)
+		for (std::size_t Ip = 0; bIncludeCurrentFunctionState && CurrentFunction && Ip < CurrentFunction->Code.size();)
 		{
 			CheckAnalysisCancellation();
 			const auto Op = static_cast<EOpcode>(CurrentFunction->Code[Ip]);

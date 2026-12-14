@@ -67,6 +67,8 @@ bool enabled = !disabled;
 bool has_key = "timeout" in settings;
 ```
 
+Da Gleichheits- (`==`, `!=`) und Vergleichsoperatoren (`<`, `>`, `<=`, `>=`) dieselbe linksassoziative Vorrangstufe teilen, klammern Sie gemischte Vergleiche explizit: `1 < 2 == true` wird als `(1 < 2) == true` ausgewertet (`true`, und Editoren geben einen Gruppierungshinweis aus), während `true == 1 < 2` als `(true == 1) < 2` geparst wird und ein Kompilierzeit-Typfehler ist; schreiben Sie stattdessen `true == (1 < 2)`.
+
 ## Zuweisungsoperatoren
 
 `=` führt eine gewöhnliche Zuweisung aus. Verbundzuweisungen kombinieren eine Operation mit einer Zuweisung:
@@ -170,9 +172,9 @@ Einige Vergleichsformen können gespiegeltes Verhalten aus einem deklarierten Ba
 
 ## Referenzen in Operatorüberladungen
 
-Operator-Operanden und gewöhnliche Aufrufe binden Referenzparameter beide automatisch: `a + b`, `a[i]` und `f(x)` erfordern kein `&`. Gewöhnliche Aufrufe können weiterhin explizit `&x` verwenden, um einen Referenzparameter zu erzwingen oder Überladungen eindeutig aufzulösen. `T&` akzeptiert beschreibbaren Speicher desselben kanonischen Typs (nach Alias-Normalisierung); es lehnt konstante Objekte, temporäre Werte und numerische Konvertierungen ab. `const T&` akzeptiert schreibgeschützten Speicher sowie konvertierte temporäre Werte.
+Operator-Operanden und gewöhnliche Aufrufe binden Referenzparameter beide automatisch: `a + b` und `a[i]` verwenden nicht die Funktionsaufruf-Argumentmarkierung `&x` (die ausschließlich für Funktions-, Methoden- und Konstruktoraufrufe gilt, nicht für Operatorausdrücke). `T&` akzeptiert beschreibbaren Speicher desselben kanonischen Typs (nach Alias-Normalisierung); es lehnt konstante Objekte, temporäre Werte und numerische Konvertierungen ab. `const T&` akzeptiert schreibgeschützten Speicher sowie konvertierte temporäre Werte.
 
-Ein veränderbarer L-Wert bevorzugt `T&` gegenüber `const T&`, wenn die übrigen Konvertierungen gleichwertig sind. Wert- und Referenzüberladungen mit ununterscheidbaren Konvertierungen sind mehrdeutig; der Compiler lehnt sie ab.
+Wenn Überladungskandidaten denselben exakten Operandentyp an einer einzelnen Parameter-/Operandenposition haben, wird ein Wertkandidat gegenüber einem Referenzkandidaten bevorzugt (und zwischen `T&` und `const T&` allein bevorzugt ein veränderbarer L-Wert `T&`, während ein schreibgeschützter L-Wert `const T&` bevorzugt). Wenn mehrere Operanden jeweils einen anderen Kandidaten begünstigen (beispielsweise ist ein Kandidat beim linken Operanden besser und ein anderer beim rechten Operanden), dominiert keiner der Kandidaten und der Compiler lehnt den Ausdruck als echt mehrdeutig ab.
 
 Ein Operator, der `T&` zurückgibt, kann als Zuweisungsziel oder lokaler Alias verwendet werden. Ein `const T&`-Ergebnis ist schreibgeschützt. Konstantheit des Empfängers und Member-Zugriffsbeschränkungen gelten auch für überladene Operatoren. Lebensdauerprüfungen für Referenzrückgaben gelten weiterhin; `return this` verweist auf das aktuelle Objekt-Handle.
 

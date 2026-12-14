@@ -67,6 +67,8 @@ bool enabled = !disabled;
 bool has_key = "timeout" in settings;
 ```
 
+Como os operadores de igualdade (`==`, `!=`) e relacionais (`<`, `>`, `<=`, `>=`) compartilham o mesmo nível de precedência associativo à esquerda, coloque parênteses explicitamente em comparações mistas: `1 < 2 == true` é avaliado como `(1 < 2) == true` (`true`, e editores emitem uma dica de agrupamento), enquanto `true == 1 < 2` é analisado como `(true == 1) < 2` e gera um erro de tipo em tempo de compilação; escreva `true == (1 < 2)`.
+
 ## Operadores de atribuição
 
 `=` realiza atribuição comum. A atribuição composta combina uma operação com atribuição:
@@ -170,9 +172,9 @@ Algumas formas de comparação podem obter comportamento espelhado a partir de u
 
 ## Referências em sobrecargas de operadores
 
-Operandos de operadores e chamadas comuns vinculam parâmetros de referência automaticamente: `a + b`, `a[i]` e `f(x)` não exigem `&`. Chamadas comuns ainda podem usar `&x` explícito para exigir um parâmetro de referência ou desambiguar sobrecargas. `T&` aceita armazenamento gravável do mesmo tipo canônico (após normalização de aliases); rejeita objetos `const`, temporários e conversões numéricas. `const T&` aceita armazenamento somente leitura e temporários convertidos.
+Operandos de operadores e chamadas comuns vinculam parâmetros de referência automaticamente: `a + b` e `a[i]` não usam o marcador de argumento de chamada `&x` (que se aplica apenas a chamadas de função/método/construtor, não a expressões de operador). `T&` aceita armazenamento gravável do mesmo tipo canônico (após normalização de aliases); rejeita objetos `const`, temporários e conversões numéricas. `const T&` aceita armazenamento somente leitura e temporários convertidos.
 
-Um lvalue mutável prefere `T&` em vez de `const T&` quando as demais conversões empatam. Sobrecargas por valor e por referência com conversões indistinguíveis são ambíguas; o compilador as rejeita.
+Quando sobrecargas candidatas possuem exatamente o mesmo tipo de operando em uma única posição de parâmetro/operando, um candidato por valor tem preferência sobre um candidato por referência (e entre `T&` e `const T&` apenas, um lvalue mutável prefere `T&` enquanto um lvalue somente leitura prefere `const T&`). Quando múltiplos operandos favorecem candidatos diferentes (por exemplo, um candidato é melhor no operando esquerdo e outro é melhor no operando direito), nenhum candidato domina e o compilador rejeita a expressão como genuinamente ambígua.
 
 Um operador que retorna `T&` pode ser usado como destino de atribuição ou como alias local. Um resultado `const T&` é somente leitura. Restrições de `const` do receptor e de acesso a membros também se aplicam a operadores sobrecarregados. Verificações de tempo de vida de retorno por referência continuam sendo aplicadas; `return this` refere-se ao handle do objeto atual.
 

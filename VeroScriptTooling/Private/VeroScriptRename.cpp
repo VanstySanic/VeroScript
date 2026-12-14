@@ -1393,7 +1393,8 @@ namespace VeroScript::Tooling
 				return false;
 			}
 			if (OutResolved.Target.Kind == Detail::EDocumentSymbolKind::Macro
-				|| OutResolved.Target.Detail.rfind("#define", 0) == 0)
+				|| OutResolved.Target.Detail.rfind("#define", 0) == 0
+				|| OutResolved.Target.Detail.rfind("#export define ", 0) == 0)
 			{
 				OutFailure = Refuse("preprocessor macros cannot be renamed", OutResolved.Query.TokenText);
 				return false;

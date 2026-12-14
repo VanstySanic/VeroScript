@@ -10,6 +10,7 @@ namespace VeroScript::Gui
 	namespace
 	{
 		std::atomic<const FNativeScriptServices*> PublishedServices{nullptr};
+		std::atomic<const FNativePackagePreparationServices*> PublishedPackagePreparationServices{nullptr};
 	}
 
 	bool InitializeNativeScriptServices(const INativeExtensionHost& Host, std::string& Error)
@@ -21,8 +22,12 @@ namespace VeroScript::Gui
 			if (Error.empty()) Error = "gui.incompatible_native_script_host";
 			return false;
 		}
+		std::string OptionalError;
+		auto PackagePreparation = std::dynamic_pointer_cast<const FNativePackagePreparationServices>(
+		    Host.GetService(NativePackagePreparationServicesId, NativePackagePreparationServicesVersion, OptionalError));
 		static std::mutex Mutex;
 		static std::shared_ptr<const FNativeScriptServices> Owner;
+		static std::shared_ptr<const FNativePackagePreparationServices> PackagePreparationOwner;
 		std::lock_guard<std::mutex> Lock(Mutex);
 		if (Owner && Owner.get() != Services.get())
 		{
@@ -34,12 +39,22 @@ namespace VeroScript::Gui
 			Owner = std::move(Services);
 			PublishedServices.store(Owner.get(), std::memory_order_release);
 		}
+		if (!PackagePreparationOwner && PackagePreparation)
+		{
+			PackagePreparationOwner = std::move(PackagePreparation);
+			PublishedPackagePreparationServices.store(PackagePreparationOwner.get(), std::memory_order_release);
+		}
 		return true;
 	}
 
 	const FNativeScriptServices& GetNativeScriptServices() noexcept
 	{
 		return *PublishedServices.load(std::memory_order_acquire);
+	}
+
+	const FNativePackagePreparationServices* GetNativePackagePreparationServices() noexcept
+	{
+		return PublishedPackagePreparationServices.load(std::memory_order_acquire);
 	}
 }
 

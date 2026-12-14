@@ -20,6 +20,7 @@ VeroScript 标准库以模块形式提供常用的字符串、数学、文件、
 - [受管理内存](memory.md)：`std::memory` 引用标识、二进制缓冲区、字节序与共享视图。
 - [属性与方法函数值](attribute.md)：可观察属性 `std::attribute<T>` 与方法绑定 `std::bind_method<F>`。
 - [应用国际化 — std::i18n](i18n.md)：`std::i18n` 区域语言目录、消息查找与格式化。
+- [编译期类型萃取 — std::traits](traits.md)：`std::traits` 编译期类型查询与 `*_t` 类型变换（`traits.vs` / `core.vs`）。
 - [标准库基础](foundation.md)：基础运行时工具、共享辅助能力与核心约定。
 - [variant — 动态值盒](variant.md)：动态类型值容器与运行时类型检查。
 - [编译扩展](compiler.md)：编译期扩展 API（需显式 `import "compiler.vs";`，不由 `core.vs` 重导出）。

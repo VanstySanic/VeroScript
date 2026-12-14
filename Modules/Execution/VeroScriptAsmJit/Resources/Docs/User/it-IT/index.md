@@ -26,7 +26,7 @@ Queste regole del caricatore di file e directory si applicano ai percorsi esplic
 
 C++ usa `SetJitBackendPath`; C usa `vs_interop_session_set_jit_backend` e `vs_interop_session_get_jit_backend_info`; C# usa `SetJitBackend` e `GetJitBackendInfo`; Python usa `set_jit_backend` e `get_jit_backend_info`. Scegli la policy di esecuzione separatamente. Il modulo rimane caricato finché factory, istanze, worker o artefatti eseguibili trattenuti ne hanno bisogno.
 
-Il nome ufficiale del pacchetto e il prefisso dell'archivio di rilascio sono `vs-asmjit` (ad esempio `vs-asmjit-0.7.1-win-x64.zip`). L'ID del backend di servizio usato per la selezione basata sul nome rimane `asmjit`.
+Il nome ufficiale del pacchetto e il prefisso dell'archivio di rilascio sono `vs-asmjit` (ad esempio `vs-asmjit-0.8.1-win-x64.zip`). L'ID del backend di servizio usato per la selezione basata sul nome rimane `asmjit`.
 
 <a id="jit-execution-diagnostics"></a>
 

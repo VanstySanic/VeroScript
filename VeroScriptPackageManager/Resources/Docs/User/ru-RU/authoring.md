@@ -102,7 +102,7 @@ veroscript install example-math@0.1.1 --registry-api=https://your-host/api/v1
 Выпуски JIT и базовых модулей с поддержкой скриптов предоставляют устанавливаемые файлы `.vspkg` наряду с существующими переносимыми архивами ZIP/tar с каталогом продукта. Установить можно только архив с корневым `veroscript-package.json`. По умолчанию установка выполняется в текущий проект; `--path` принимает относительный или абсолютный путь проекта, а `--root` выбирает окружение Runtime/SDK.
 
 ```text
-veroscript install ./vs-asmjit-0.7.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.8.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 

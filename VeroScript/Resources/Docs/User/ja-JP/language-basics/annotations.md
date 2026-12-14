@@ -35,8 +35,25 @@ int main()
 
 先頭の `@` プレフィックスの扱いはメソッドによって異なります。
 
-- `has_annotation(name)` は先頭の `@` を省略できます（例: `has_annotation("@GuiWidget")` と `has_annotation("GuiWidget")` の両方が `@GuiWidget` に一致します）。
-- `find_annotations(name)` と `annotation_info.matches_name(name)` は保存されている `@` プレフィックスの有無と一致させる必要があります。`@` 付きで保存された `@GuiWidget` に対して、`case_sensitive = false` の場合 `find_annotations("@guiwidget")` や `matches_name("@gUIwIDGET")` は一致しますが、`find_annotations("guiwidget")` は空配列を返します。`@` なしで登録されたマクロ形式アノテーション（`guimeta(...)` など）は `@` なしで照合します。
+- `has_annotation(name)` は先頭の `@` を省略できます（例: `has_annotation("@Note")` と `has_annotation("Note")` の両方が `@Note` に一致します）。
+- `find_annotations(name)` と `annotation_info.matches_name(name)` は保存されている `@` プレフィックスの有無と一致させる必要があります。`@` 付きで保存された `@Note` に対して、`find_annotations("@Note")` は一致しますが、`find_annotations("Note")` は空配列を返します。`case_sensitive = false` の場合、`find_annotations("@guiwidget")` や `matches_name("@gUIwIDGET")` は `@GuiWidget` に一致しますが、`find_annotations("guiwidget")` は空配列を返します。`@` なしで登録されたマクロ形式アノテーション（`guimeta(...)` など）は `@` なしで照合します。
+
+```VeroScript
+@Note(text="example")
+class Marked
+{
+};
+
+int main()
+{
+	type<Marked> info = type<Marked>();
+	assert(info.has_annotation("@Note"));
+	assert(info.has_annotation("Note"));
+	assert(len(info.find_annotations("@Note")) == 1);
+	assert(len(info.find_annotations("Note")) == 0);
+	return 0;
+}
+```
 
 ## 列挙子および仮引数アノテーション
 

@@ -100,6 +100,7 @@ int main()
 | `algorithm.vs` | `std::algorithm::{sort, reverse, find_index, count, lower_bound, binary_search, fill, copy, contains, equal, is_sorted, min_index, max_index, rotate, shuffle}` |
 | `numeric.vs` | `std::numeric::{accumulate, sum, average}` |
 | `random.vs` | `std::random::{make_engine, seed, next_uint, next_bounded_uint, next_int, next_double, next_double_range, next_bool}` |
+| `traits.vs` | `std::traits::*` 配下のコンパイル時型クエリと型変換（[コンパイル時型トレイト](../standard-library/traits.md)を参照）；`std::i18n` から独立 |
 
 たとえば、`std::sqrt` は `math.vs` をインポートするため、前のサンプルで使用できます。 `std::sqrt` を単独で記述すると、標準ライブラリ モジュールはロードされません。 `std::format` および `std::formatf` はコンパイラ提供の書式設定エントリ ポイントであり、解決するためだけに `string.vs` は必要ありません。
 

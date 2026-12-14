@@ -102,7 +102,7 @@ Darwin에서는 `Private/Internal/VeroScriptLspThread.h`가 8 MiB pthread 스택
 
 ## 준비된 쿼리 공유 및 증분 재사용
 
-`FPreparedQuerySession`은 LSP 워커 간 진행 중/완료된 준비 결과 공유, 파일 간 스냅샷 재사용, 락 외부 검증(`CORE-04`) 및 취소 안전한 생성 선언 파싱을 조율합니다. 캐시 재사용 전 디스크 의존성의 메타데이터와 콘텐츠 다이제스트를 함께 검증하여 동일 크기·수정 시각 덮어쓰기도 정확히 무효화합니다. 증분 캐시 디렉터리가 설정되면(`CORE-11`) `FCompileReuseSession`이 멤버 단위 증명(`FSymbolProofIndex`, `CompileInputProofVersion = 2`)과 `VSIC v1` 샤드를 재사용하며, 불일치·손상·경고·`Cacheable = false` 프로세서·쓰기 불가 디렉터리 시 조용히 메모리 내 컴파일로 폴백합니다.
+`FPreparedQuerySession`(`vs-pqs-v3` 키 사용)은 LSP 워커 간 진행 중/완료된 준비 결과 공유, 파일 간 스냅샷 재사용, 락 외부 검증(`CORE-04`) 및 취소 안전한 생성 선언 파싱을 조율합니다. 캐시 재사용 전 디스크 의존성의 메타데이터와 콘텐츠 다이제스트를 함께 검증하여 동일 크기·수정 시각 덮어쓰기도 정확히 무효화합니다. 증분 캐시 디렉터리가 설정되면(`CORE-11`) `FCompileReuseSession`이 멤버 단위 증명(`FSymbolProofIndex`, `CompileInputProofVersion = 3`)과 `VSIC v3` 샤드를 재사용하며, 불일치·손상·경고·`Cacheable = false` 프로세서·쓰기 불가 디렉터리 시 조용히 메모리 내 컴파일로 폴백합니다.
 
 <!-- docs-navigation -->
 

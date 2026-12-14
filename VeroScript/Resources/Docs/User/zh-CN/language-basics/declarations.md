@@ -94,6 +94,10 @@ struct Token
 
 自 0.5.1 起，`typedef` 统一使用 `typedef Type Alias;` 写法（旧写法 `typedef Alias = Type;` 会报告迁移诊断）。`using` 与 `typedef` 均支持模块级和命名空间级的泛型类型别名（如 `template<typename T> using Boxed = shared<T>;` 或 `template<typename T> typedef array<T> List;`），支持默认类型实参、实参推导、递归检测以及 `.vslib` 导出消费。
 
+## 表达式类型说明符（`decltype`）
+
+`decltype(expr)` 可用于任何需要类型名的位置，包括变量声明、尾置返回类型以及非引用类型别名。其操作数不会求值（不产生副作用），对左值表达式加内层括号（`decltype((x))`）会得到引用类型（`T&` 或 `const T&`）。普通类型别名仍不允许保存裸引用类型；需要去除引用时可结合 `std::traits::remove_reference_t<decltype((x))>`。
+
 <!-- docs-navigation -->
 
 ---

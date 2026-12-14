@@ -2465,20 +2465,13 @@ if (!ExpectOutput(
 	std::ostringstream Output;
 	std::ostringstream Errors;
 	const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
-			"auto oops() { return 1; }\n"
-			"void main() {}\n",
+			"auto deducedOne() { return 1; }\n"
+			"void main() { print(deducedOne()); }\n",
 			"<test>",
 			Output,
 			Errors,
 			VeroScript::ERunMode::Script);
-	if (!Expect(!Result.bSuccess, "reject auto function return type"))
-	{
-		std::cerr << Errors.str();
-		return EXIT_FAILURE;
-	}
-	if (!Expect(
-				Errors.str().find("auto") != std::string::npos,
-				"auto return diagnostic mentions auto"))
+	if (!Expect(Result.bSuccess && Output.str() == "1\n", "deduced auto function return type succeeds"))
 	{
 		std::cerr << Errors.str();
 		return EXIT_FAILURE;
@@ -2489,13 +2482,86 @@ if (!ExpectOutput(
 	std::ostringstream Output;
 	std::ostringstream Errors;
 	const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
-			"void sink(auto value) {}\n"
-			"void main() { sink(1); }\n",
+			"auto main() { return 0; }\n",
 			"<test>",
 			Output,
 			Errors,
 			VeroScript::ERunMode::Script);
-	if (!Expect(!Result.bSuccess, "reject auto function parameter type"))
+	if (!Expect(!Result.bSuccess, "reject auto main return type"))
+	{
+		std::cerr << Errors.str();
+		return EXIT_FAILURE;
+	}
+	if (!Expect(
+				Errors.str().find("return type") != std::string::npos,
+				"auto main diagnostic mentions return type"))
+	{
+		std::cerr << Errors.str();
+		return EXIT_FAILURE;
+	}
+}
+
+{
+	std::ostringstream Output;
+	std::ostringstream Errors;
+	const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
+			"void sink(auto value) { print(value); }\n"
+			"void main() { sink(1); sink(\"ok\"); }\n",
+			"<test>",
+			Output,
+			Errors,
+			VeroScript::ERunMode::Script);
+	if (!Expect(Result.bSuccess && Output.str() == "1\nok\n", "0.8.1 GEN-01: shorthand auto function parameter instantiates and runs"))
+	{
+		std::cerr << Errors.str();
+		return EXIT_FAILURE;
+	}
+}
+
+{
+	std::ostringstream Output;
+	std::ostringstream Errors;
+	const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
+			"void badNested(array<auto> xs) {}\n"
+			"void main() {}\n",
+			"<test>",
+			Output,
+			Errors,
+			VeroScript::ERunMode::Script);
+	if (!Expect(!Result.bSuccess, "0.8.1 GEN-01: reject nested array<auto> parameter"))
+	{
+		std::cerr << Errors.str();
+		return EXIT_FAILURE;
+	}
+}
+
+{
+	std::ostringstream Output;
+	std::ostringstream Errors;
+	const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
+			"class Base { public: virtual void f(auto x) {} };\n"
+			"void main() {}\n",
+			"<test>",
+			Output,
+			Errors,
+			VeroScript::ERunMode::Script);
+	if (!Expect(!Result.bSuccess, "0.8.1 GEN-01: reject virtual method shorthand auto parameter"))
+	{
+		std::cerr << Errors.str();
+		return EXIT_FAILURE;
+	}
+}
+
+{
+	std::ostringstream Output;
+	std::ostringstream Errors;
+	const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
+			"auto main() { return 0; }\n",
+			"<test>",
+			Output,
+			Errors,
+			VeroScript::ERunMode::Script);
+	if (!Expect(!Result.bSuccess, "0.8.1 GEN-01/RET: reject auto main()"))
 	{
 		std::cerr << Errors.str();
 		return EXIT_FAILURE;

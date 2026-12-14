@@ -80,13 +80,13 @@ public final class QuickStart {
 
 ```sh
 # 1. frontend：解析 Java 17 宣告並輸出 JSON 語意模型
-java -jar veroscript-java-tools-0.7.1.jar frontend --out build/model.json src/Example.java
+java -jar veroscript-java-tools-0.8.1.jar frontend --out build/model.json src/Example.java
 
 # 2. bindgen：產生 bindings.json 與 <name>.java（--out <dir> 為必填項）
-java -jar veroscript-java-tools-0.7.1.jar bindgen --out build/bindings --package com.example --name VeroScriptBindings src/Example.java
+java -jar veroscript-java-tools-0.8.1.jar bindgen --out build/bindings --package com.example --name VeroScriptBindings src/Example.java
 
 # 3. transpile：轉譯為 VeroScript 原始碼並寫出 <out>.map.json
-java -jar veroscript-java-tools-0.7.1.jar transpile --out build/example.vs --entry Example src/Example.java
+java -jar veroscript-java-tools-0.8.1.jar transpile --out build/example.vs --entry Example src/Example.java
 ```
 
 - **`frontend`**（`--out path`、`--classpath paths`）：解析受支援的 Java 17 宣告並輸出 JSON 語意模型。

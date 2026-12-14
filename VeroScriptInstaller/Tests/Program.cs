@@ -11,7 +11,7 @@ using System.Text.Json.Nodes;
 namespace VeroScriptInstaller.Tests;
 internal static partial class Program
 {
-	private static readonly string[] StandardLibraryModules = ["algorithm.vs", "concurrent.vs", "core.vs", "delegate.vs", "io.vs", "math.vs", "numeric.vs", "path.vs", "random.vs", "string.vs", ];
+	private static readonly string[] StandardLibraryModules = ["algorithm.vs", "attribute.vs", "bigint.vs", "callable.vs", "compiler.vs", "concurrent.vs", "core.vs", "delegate.vs", "i18n.vs", "io.vs", "math.vs", "memory.vs", "numeric.vs", "path.vs", "random.vs", "rational.vs", "string.vs", "traits.vs"];
 	public static async Task<int> Main()
 	{
 		var tests = new (string Name, Func<Task> Run)[]
@@ -2127,10 +2127,31 @@ internal static partial class Program
 		var root = Path.Combine(Path.GetTempPath(), $"veroscript-installer-stdlib-layout-{Guid.NewGuid():N}");
 		try
 		{
-			var runtime = Path.Combine(root, "runtime-source");
-			await CreateRuntimeSourceAsync(runtime, "runtime");
-			File.Delete(Path.Combine(runtime, "stdlib", "concurrent.vs"));
-			await ExpectThrowsAsync<InvalidDataException>(() => InstallerBundleBuilder.BuildAsync(Path.Combine(root, "bundle"), "1.0.0", new Dictionary<string, string> { [InstallerConstants.RuntimeComponentId] = runtime, }));
+			foreach (var missingModule in new[] { "concurrent.vs", "traits.vs", "i18n.vs" })
+			{
+				var runtime = Path.Combine(root, "runtime-source-" + missingModule);
+				await CreateRuntimeSourceAsync(runtime, "runtime");
+				File.Delete(Path.Combine(runtime, "stdlib", missingModule));
+				InvalidDataException? caught = null;
+				try
+				{
+					await InstallerBundleBuilder.BuildAsync(
+						Path.Combine(root, "bundle-" + missingModule), "1.0.0",
+						new Dictionary<string, string> { [InstallerConstants.RuntimeComponentId] = runtime, });
+				}
+				catch (InvalidDataException ex)
+				{
+					caught = ex;
+				}
+				if (caught is null)
+				{
+					throw new InvalidOperationException($"Expected InvalidDataException when missing '{missingModule}'.");
+				}
+				if (!caught.Message.Contains(missingModule, StringComparison.Ordinal))
+				{
+					throw new InvalidOperationException($"Expected missing-stdlib diagnostic to name '{missingModule}', got: {caught.Message}");
+				}
+			}
 		}
 		finally
 		{

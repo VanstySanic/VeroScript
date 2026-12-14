@@ -102,7 +102,7 @@ int feature_level = 1;
 #endif
 ```
 
-完整的源码指令集合是 `#include`、`#define`、`#define_export`、`#undef`、`#if`、`#ifdef`、`#ifndef`、`#elif`、`#else`、`#endif` 和 `#error`。条件中可用 `defined(NAME)` 或 `defined NAME` 判断宏是否存在。表达式会先展开宏；仍未定义的标识符按零处理。
+完整的源码指令集合是 `#include`、`#define`、`#export define`、`#undef`、`#if`、`#ifdef`、`#ifndef`、`#elif`、`#else`、`#endif` 和 `#error`。条件中可用 `defined(NAME)` 或 `defined NAME` 判断宏是否存在。表达式会先展开宏；仍未定义的标识符按零处理。
 
 `#if` 表达式使用 64 位整数常量（十进制、C 风格前导零八进制或十六进制）、括号、一元 `+ - ! ~`、算术 `* / % + -`、移位、比较、相等、位运算 `& ^ |`、短路 `&& ||` 和 `?:`。它不使用脚本字面量中的二进制前缀或数字分隔符规则。实际求值分支中的除零和溢出是错误；短路分支不会求值。
 
@@ -133,14 +133,13 @@ int main()
 
 <a id="exported-macro-contract"></a>
 
-使用 `#define_export`，定义语法与 `#define` 相同，支持对象宏、函数宏和可变参数宏。普通定义保持私有。显式 `import` 在路径字符串结束后立即引入目标模块最终公开的宏；`export import` 同时再导出这些宏。`#include` 是 `export import` 的别名，包含公开声明和公开宏。`.vslib` 库遵循相同规则。宿主隐式导入也从业务源码开头引入已经确定的公开宏，但不自动转导出。宏提供模块及其显式依赖先独立建立接口；提供模块之间的宏依赖仍写普通 `import`。私有宏保持私有，冲突沿用普通导入规则。例如，`veroscript --implicit-import settings.vs main.vs` 使 `main.vs` 无需编写导入即可使用 `settings.vs` 的公开宏。
+使用 `#export define`，定义语法与 `#define` 相同，支持对象宏、函数宏和可变参数宏。普通定义保持私有。显式 `import` 在路径字符串结束后立即引入目标模块最终公开的宏；`export import` 同时再导出这些宏。`#include` 是 `export import` 的别名，包含公开声明和公开宏。`.vslib` 库遵循相同规则。宿主隐式导入也从业务源码开头引入已经确定的公开宏，但不自动转导出。宏提供模块及其显式依赖先独立建立接口；提供模块之间的宏依赖仍写普通 `import`。私有宏保持私有，冲突沿用普通导入规则。例如，`veroscript --implicit-import settings.vs main.vs` 使 `main.vs` 无需编写导入即可使用 `settings.vs` 的公开宏。
 
 ```VeroScript
 // settings.vs
 #define PRIVATE_VALUE 7
-#define_export VALUE 21
-#define_export DOUBLE(x) ((x) * 2)
-
+#export define VALUE 21
+#export define DOUBLE(x) ((x) * 2)
 ```
 
 ```VeroScript
@@ -155,7 +154,9 @@ int main()
 
 替换体在调用方当前的宏环境中展开，不捕获私有辅助宏；需要时显式导出辅助宏。`__FILE__` 和 `__LINE__` 指向调用位置。同名的不同原始定义发生冲突，即使替换体相同；替换已导入定义前先 `#undef`。重复导入相同原始定义具有幂等性，`#undef` 后再次导入会恢复定义。普通 `#define` 重新定义后，最终定义为私有；`#undef` 从公开接口中移除定义。
 
-没有公开宏定义的循环依赖继续受支持。循环源码闭包中出现任何 `#define_export`（包括非活动指令）时，公开接口无法确定，会拒绝加载；需要解除源码导入环。库在构建时确定条件导出的结果；应用包不携带公开宏接口。
+没有公开宏定义的循环依赖继续受支持。循环源码闭包中出现任何 `#export define`（包括非活动指令）时，公开接口无法确定，会拒绝加载；需要解除源码导入环。库在构建时确定条件导出的结果；应用包不携带公开宏接口。
+
+> **迁移说明（0.8.1）**：旧指令 `#define_export` 已在 0.8.1 中移除并在编译期直接拒绝（包括位于非活动 `#if 0` 分支内的情况）。请将所有旧写法替换为 `#export define`。
 
 <a id="preprocess-resource-limits"></a>
 

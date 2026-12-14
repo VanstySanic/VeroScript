@@ -20,6 +20,7 @@ Utilice el espacio de nombres público completo al llamar a funciones pertenecie
 - [Memoria administrada](memory.md): identidad de referencia de `std::memory`, búferes binarios, orden de bytes y vistas compartidas.
 - [Atributos y métodos invocables](attribute.md): valores observables `std::attribute<T>` y métodos invocables `std::bind_method<F>`.
 - [Internacionalización de aplicaciones — std::i18n](i18n.md): catálogos de configuración regional de `std::i18n`, búsqueda de mensajes y formateo.
+- [Rasgos de tipo en tiempo de compilación — std::traits](traits.md): consultas de tipos en tiempo de compilación y transformaciones `*_t` de `std::traits` (`traits.vs` / `core.vs`).
 - [Fundamentos de la biblioteca estándar](foundation.md): utilidades fundamentales en tiempo de ejecución, auxiliares compartidos y convenciones básicas.
 - [variant — Contenedor de valor dinámico](variant.md): contenedores de valores de tipado dinámico e inspección de tipos en tiempo de ejecución.
 - [Extensiones de compilación](compiler.md): API de extensiones en tiempo de compilación (requiere un `import "compiler.vs";` explícito; no se reexporta mediante `core.vs`).

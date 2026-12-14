@@ -20,6 +20,7 @@ Appelez les fonctions propres aux modules avec leur espace de noms public comple
 - [Mémoire gérée](memory.md) : `std::memory`, identité de référence, tampons binaires, ordre des octets et vues partagées.
 - [Attributs et fonctions liées aux méthodes](attribute.md) : valeurs observables `std::attribute<T>` et appels liés aux méthodes `std::bind_method<F>`.
 - [Internationalisation des applications — std::i18n](i18n.md) : `std::i18n`, catalogues de langues, recherche de messages et formatage.
+- [Traits de type à la compilation — std::traits](traits.md) : `std::traits`, requêtes de types à la compilation et transformations `*_t` (`traits.vs` / `core.vs`).
 - [Fondations de la bibliothèque standard](foundation.md) : utilitaires fondamentaux du runtime, aides partagées et conventions de base.
 - [variant — Boîte de valeur dynamique](variant.md) : conteneurs de valeurs à typage dynamique et inspection de type à l'exécution.
 - [Extensions de compilation](compiler.md) : API d'extension de compilation (nécessite un `import "compiler.vs";` explicite ; non réexporté par `core.vs`).

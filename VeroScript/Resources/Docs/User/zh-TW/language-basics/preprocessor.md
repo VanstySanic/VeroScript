@@ -102,7 +102,7 @@ int feature_level = 1;
 #endif
 ```
 
-完整的原始碼指令集合是 `#include`、`#define`、`#define_export`、`#undef`、`#if`、`#ifdef`、`#ifndef`、`#elif`、`#else`、`#endif` 和 `#error`。條件中可用 `defined(NAME)` 或 `defined NAME` 判斷巨集是否存在。運算式會先展開巨集；仍未定義的識別碼按零處理。
+完整的原始碼指令集合是 `#include`、`#define`、`#export define`、`#undef`、`#if`、`#ifdef`、`#ifndef`、`#elif`、`#else`、`#endif` 和 `#error`。條件中可用 `defined(NAME)` 或 `defined NAME` 判斷巨集是否存在。運算式會先展開巨集；仍未定義的識別碼按零處理。
 
 `#if` 運算式使用 64 位元整數常量（十進位、C 風格前導零八進位或十六進位）、括號、一元 `+ - ! ~`、算術 `* / % + -`、位移、比較、相等、位元運算 `& ^ |`、短路 `&& ||` 和 `?:`。它不使用腳本字面量中的二進位前綴或數字分隔符規則。實際求值分支中的除零和溢位是錯誤；短路分支不會求值。
 
@@ -133,14 +133,13 @@ int main()
 
 <a id="exported-macro-contract"></a>
 
-使用 `#define_export`，定義語法與 `#define` 相同，支援物件巨集、函式巨集及可變參數巨集。普通定義保持私有。顯式 `import` 在路徑字串結束後立即引入目標模組最終公開的巨集；`export import` 同時再匯出它們。`#include` 是 `export import` 的別名，包含公開宣告及公開巨集。`.vslib` 程式庫遵循相同規則。宿主隱式匯入也從業務原始碼開頭引入已確定的公開巨集，但不自動轉匯出。巨集提供模組及其顯式相依先獨立建立介面；提供模組之間的巨集相依仍使用普通 `import`。私有巨集保持私有，衝突沿用普通匯入規則。例如，`veroscript --implicit-import settings.vs main.vs` 讓 `main.vs` 不必撰寫匯入即可使用 `settings.vs` 的公開巨集。
+使用 `#export define`，定義語法與 `#define` 相同，支援物件巨集、函式巨集及可變參數巨集。普通定義保持私有。顯式 `import` 在路徑字串結束後立即引入目標模組最終公開的巨集；`export import` 同時再匯出它們。`#include` 是 `export import` 的別名，包含公開宣告及公開巨集。`.vslib` 程式庫遵循相同規則。宿主隱式匯入也從業務原始碼開頭引入已確定的公開巨集，但不自動轉匯出。巨集提供模組及其顯式相依先獨立建立介面；提供模組之間的巨集相依仍使用普通 `import`。私有巨集保持私有，衝突沿用普通匯入規則。例如，`veroscript --implicit-import settings.vs main.vs` 讓 `main.vs` 不必撰寫匯入即可使用 `settings.vs` 的公開巨集。
 
 ```VeroScript
 // settings.vs
 #define PRIVATE_VALUE 7
-#define_export VALUE 21
-#define_export DOUBLE(x) ((x) * 2)
-
+#export define VALUE 21
+#export define DOUBLE(x) ((x) * 2)
 ```
 
 ```VeroScript
@@ -155,7 +154,9 @@ int main()
 
 替換體在呼叫方目前的巨集環境中展開，不捕獲私有輔助巨集；需要時明確匯出輔助巨集。`__FILE__` 及 `__LINE__` 指向呼叫位置。同名的不同原始定義會衝突，即使替換體相同；替換匯入的定義前先 `#undef`。重複匯入相同原始定義具冪等性，`#undef` 後再次匯入會恢復定義。普通 `#define` 重新定義後，最終定義為私有；`#undef` 從公開介面移除定義。
 
-沒有公開巨集定義的循環依賴仍受支援。循環原始碼閉包內若出現任何 `#define_export`（包含非活動指令），公開介面無法確定，會拒絕載入；需要解除原始碼匯入環。程式庫在建置時確定條件匯出的結果；應用套件不攜帶公開巨集介面。
+沒有公開巨集定義的循環依賴仍受支援。循環原始碼閉包內若出現任何 `#export define`（包含非活動指令），公開介面無法確定，會拒絕載入；需要解除原始碼匯入環。程式庫在建置時確定條件匯出的結果；應用套件不攜帶公開巨集介面。
+
+> **遷移說明（0.8.1）**：舊指令 `#define_export` 已在 0.8.1 中移除並在編譯期直接拒絕（包括位於非作用中 `#if 0` 分支內的情況）。請將所有舊寫法替換為 `#export define`。
 
 <a id="preprocess-resource-limits"></a>
 

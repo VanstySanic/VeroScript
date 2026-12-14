@@ -75,7 +75,7 @@ Windows Runtime 목록에는 준비된 MSVC 재배포 라이브러리와 라이�
 }
 ```
 
-- **증분 아카이브 리소스 갱신(`BUILD-01`)**: 전체 3단계 컴파일 입력 증명(`CompileInputProofVersion = 2`)이 동일하고 `Cacheable = false` 컴파일 프로세서가 활성화되지 않은 경우에만 `files`의 순수 아카이브 리소스가 `program/entry.bin` 재컴파일 없이 `.vsapp`을 갱신합니다. 이중 용도 파일, 미검증 읽기, 비캐시 프로세서에서는 자동으로 전체 재빌드로 대체됩니다.
+- **증분 아카이브 리소스 갱신(`BUILD-01`)**: 전체 3단계 컴파일 입력 증명(`CompileInputProofVersion = 3`, Build 영수증 `cacheRevision = 7`)이 동일하고 `Cacheable = false` 컴파일 프로세서가 활성화되지 않은 경우에만 `files`의 순수 아카이브 리소스가 `program/entry.bin` 재컴파일 없이 `.vsapp`을 갱신합니다. 이중 용도 파일, 미검증 읽기, 비캐시 프로세서에서는 자동으로 전체 재빌드로 대체됩니다.
 
 <!-- docs-navigation -->
 

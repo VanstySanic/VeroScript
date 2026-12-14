@@ -331,7 +331,7 @@ namespace
 		Loose.ScriptCompileExtensions.Configuration["amount"] = "10";
 		Loose.CompileProcessing.MaxOperations = 64;
 
-		// 1. Cold run compiles and writes .vsbc + .proof.
+		// 1. Cold run compiles and writes .vsbc + .proof (v3).
 		const auto R1 = VeroScript::Test::FEngine::RunFile(PathUtil::ToUtf8(MainPath), Host, Loose);
 		Require(R1.bSuccess, "W9 budget cold run succeeds: " + Err.str());
 		const std::string CachePath = VeroScriptBytecodeIO::GetCachePathForScript(
@@ -340,12 +340,110 @@ namespace
 		const auto ProofPath = PathUtil::FromUtf8(CachePath + ".proof");
 		Require(std::filesystem::is_regular_file(VsbcPath) && std::filesystem::is_regular_file(ProofPath),
 		    "W9 budget cold run writes .vsbc and .proof");
+		const auto ReadText = [](const std::filesystem::path& P)
+		{
+			std::ifstream In(P, std::ios::binary);
+			return std::string((std::istreambuf_iterator<char>(In)), std::istreambuf_iterator<char>());
+		};
+		const std::string ColdProofText = ReadText(ProofPath);
+		Require(ColdProofText.find("vs-env-proof-v1\n") == 0 && ColdProofText.find("\nver=3\n") != std::string::npos,
+		    "J6 C++ file cache proof must record ver=3");
 		const auto ColdMtime = std::filesystem::last_write_time(VsbcPath);
 
 		// 2. Warm run with identical budgets hits cache without rewriting .vsbc.
 		const auto R2 = VeroScript::Test::FEngine::RunFile(PathUtil::ToUtf8(MainPath), Host, Loose);
 		Require(R2.bSuccess && std::filesystem::last_write_time(VsbcPath) == ColdMtime,
 		    "W9 budget warm run reuses .vsbc without rewriting");
+
+		// 2b. J6: Legacy 0.7.1 ver=2 proof sidecar must invalidate cache and trigger recompile to ver=3.
+		{
+			std::string LegacyProof = ColdProofText;
+			const auto Pos = LegacyProof.find("\nver=3\n");
+			Require(Pos != std::string::npos, "locate ver=3 in proof");
+			LegacyProof.replace(Pos, 7, "\nver=2\n");
+			{
+				std::ofstream OutProof(ProofPath, std::ios::binary | std::ios::trunc);
+				OutProof << LegacyProof;
+			}
+			const auto RLegacy = VeroScript::Test::FEngine::RunFile(PathUtil::ToUtf8(MainPath), Host, Loose);
+			Require(RLegacy.bSuccess, "J6 run after ver=2 proof invalidation succeeds");
+			const std::string RebuiltProof = ReadText(ProofPath);
+			Require(RebuiltProof.find("\nver=3\n") != std::string::npos,
+			    "J6 legacy ver=2 proof must trigger recompile and rewrite ver=3");
+		}
+
+		// 2c. J6: Missing proof sidecar must trigger recompile and recreate ver=3 proof.
+		{
+			std::filesystem::remove(ProofPath);
+			const auto RMissing = VeroScript::Test::FEngine::RunFile(PathUtil::ToUtf8(MainPath), Host, Loose);
+			Require(RMissing.bSuccess && std::filesystem::is_regular_file(ProofPath) &&
+			            ReadText(ProofPath).find("\nver=3\n") != std::string::npos,
+			    "J6 missing proof sidecar must trigger recompile and recreate ver=3 proof");
+		}
+
+		// 2d. J6: Changing extension configuration must invalidate cache.
+		{
+			auto DiffCfg = Loose;
+			DiffCfg.ScriptCompileExtensions.Configuration["amount"] = "20";
+			const auto RDiffCfg = VeroScript::Test::FEngine::RunFile(PathUtil::ToUtf8(MainPath), Host, DiffCfg);
+			Require(RDiffCfg.bSuccess, "J6 changed extension configuration recompiles cleanly");
+			const std::string DiffProof = ReadText(ProofPath);
+			Require(DiffProof != ColdProofText && DiffProof.find("\nver=3\n") != std::string::npos,
+			    "J6 changed extension configuration must produce distinct env key in proof");
+			// Restore original cache entry for subsequent tight-budget checks.
+			Require(VeroScript::Test::FEngine::RunFile(PathUtil::ToUtf8(MainPath), Host, Loose).bSuccess,
+			    "restore Loose cache entry");
+		}
+
+		// 2e. J6: Dependency content edit and import-resolution shadowing must invalidate .vsbc cache.
+		{
+			const auto DepWork = Work / "dep_res_invalidation";
+			const auto FirstDir = DepWork / "first";
+			const auto SecondDir = DepWork / "second";
+			std::filesystem::create_directories(FirstDir);
+			std::filesystem::create_directories(SecondDir);
+			const auto DepMain = DepWork / "dep_main.vs";
+			const auto SecondHelper = SecondDir / "helper.vs";
+			const auto FirstHelper = FirstDir / "helper.vs";
+			{
+				std::ofstream F(DepMain, std::ios::binary | std::ios::trunc);
+				F << "import \"helper.vs\";\nint main() { return helper_val(); }\n";
+			}
+			{
+				std::ofstream F(SecondHelper, std::ios::binary | std::ios::trunc);
+				F << "export int helper_val() { return 11; }\n";
+			}
+			FModuleEnvironmentDesc DepEnvDesc;
+			DepEnvDesc.EntryOwnerId = "test.j6.dep";
+			DepEnvDesc.Scopes.push_back({DepEnvDesc.EntryOwnerId, {}, false});
+			DepEnvDesc.SourceRoots.push_back({PathUtil::ToUtf8(DepWork), DepEnvDesc.EntryOwnerId});
+			DepEnvDesc.ImportPaths.push_back(PathUtil::ToUtf8(FirstDir));
+			DepEnvDesc.ImportPaths.push_back(PathUtil::ToUtf8(SecondDir));
+			std::string DepEnvErr;
+			const auto DepEnv = FModuleEnvironment::Create(DepEnvDesc, DepEnvErr);
+			Require(DepEnv != nullptr, "create J6 dep env: " + DepEnvErr);
+			FEngineConfig DepCfg;
+			VeroScript::Test::Configure(DepCfg);
+			DepCfg.ModuleEnvironment = DepEnv;
+			DepCfg.bUseBytecodeCache = true;
+			DepCfg.BytecodeCacheDirectory = CacheDirUtf8;
+			const auto D1 = VeroScript::Test::FEngine::RunFile(PathUtil::ToUtf8(DepMain), Host, DepCfg);
+			Require(D1.bSuccess && D1.ExitCode == 11, "J6 dep cold run returns 11");
+			// Modify dependency content -> must invalidate cache and return 22.
+			{
+				std::ofstream F(SecondHelper, std::ios::binary | std::ios::trunc);
+				F << "export int helper_val() { return 22; }\n";
+			}
+			const auto D2 = VeroScript::Test::FEngine::RunFile(PathUtil::ToUtf8(DepMain), Host, DepCfg);
+			Require(D2.bSuccess && D2.ExitCode == 22, "J6 dep edit invalidates cache and returns 22");
+			// Add shadowing file in earlier search root -> resolution change must invalidate cache and return 33.
+			{
+				std::ofstream F(FirstHelper, std::ios::binary | std::ios::trunc);
+				F << "export int helper_val() { return 33; }\n";
+			}
+			const auto D3 = VeroScript::Test::FEngine::RunFile(PathUtil::ToUtf8(DepMain), Host, DepCfg);
+			Require(D3.bSuccess && D3.ExitCode == 33, "J6 import shadowing invalidates cache and returns 33");
+		}
 
 		// 3. Tightening CompileProcessing.MaxOperations to 0 must NOT hit the looser .vsbc.
 		auto Tight = Loose;

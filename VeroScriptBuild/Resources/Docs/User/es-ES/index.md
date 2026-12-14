@@ -72,7 +72,7 @@ Para proporcionar un escritor de paquetes, establezca `FServices::WriteModulePac
 }
 ```
 
-- **Actualización incremental de recursos de archivo (`BUILD-01`)**: Las entradas puras de recursos de archivo bajo `files` actualizan los archivos `.vsapp` sin recompilar `program/entry.bin` únicamente cuando la prueba completa de entradas de compilación en tres fases (`CompileInputProofVersion = 2`) no ha cambiado y ningún procesador de compilación con `Cacheable = false` ha estado activo. Los archivos de doble uso, las lecturas no verificadas o los procesadores no almacenables en caché recurren automáticamente a una recompilación completa.
+- **Actualización incremental de recursos de archivo (`BUILD-01`)**: Las entradas puras de recursos de archivo bajo `files` actualizan los archivos `.vsapp` sin recompilar `program/entry.bin` únicamente cuando la prueba completa de entradas de compilación en tres fases (`CompileInputProofVersion = 3`, recibo de Build `cacheRevision = 7`) no ha cambiado y ningún procesador de compilación con `Cacheable = false` ha estado activo. Los archivos de doble uso, las lecturas no verificadas o los procesadores no almacenables en caché recurren automáticamente a una recompilación completa.
 
 <!-- docs-navigation -->
 

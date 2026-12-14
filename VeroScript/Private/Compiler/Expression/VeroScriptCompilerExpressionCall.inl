@@ -14,7 +14,7 @@
 				}
 				const auto ParameterType = [&](const FFunctionDecl& Function, std::size_t Index)
 				{
-					auto Type = QualifyTypeName(Function.Parameters[Index].TypeName, Function.ModulePath);
+					auto Type = QualifyTypeName(EffectiveParamTypeName(Function.Parameters[Index]), Function.ModulePath);
 					if (Type.find('[') != std::string::npos)
 					{
 						const auto Bound = SpecializedFreeFunctionParamTypes(Function, {});
@@ -72,6 +72,16 @@
 
 				if (Call.CalleeExpr)
 				{
+					if (Call.CalleeExpr->Kind == EExprKind::Lambda)
+					{
+						const auto& Lam = static_cast<const FLambdaExpr&>(*Call.CalleeExpr);
+						if (IsGenericLambdaExpr(Lam))
+						{
+							std::vector<const FExpr*> ArgVec;
+							for (const FExpr* A : Call.GetArguments()) ArgVec.push_back(A);
+							return CompileGenericLambdaCall(Lam, nullptr, ArgVec, Emitter, Expression.Location);
+						}
+					}
 					std::string CalleeType;
 					if (!TryResolveExprTypeName(*Call.CalleeExpr, CalleeType))
 					{
@@ -101,6 +111,27 @@
 						ReportError("invalid function type: " + CalleeType, Expression.Location);
 						return false;
 					}
+					if (Call.CalleeExpr->Kind == EExprKind::Lambda)
+					{
+						const auto& Lam = static_cast<const FLambdaExpr&>(*Call.CalleeExpr);
+						if (IsVariadicParamList(Lam.Parameters))
+						{
+							const std::string RawElem = QualifyTypeName(
+							    NormalizeTypeAlias(SubstituteTypeName(Lam.Parameters.back().TypeName)),
+							    CurrentModulePath);
+							const auto Norm = NormalizeTypeQualifiers(RawElem, Lam.Parameters.back().bIsConst, CurrentModulePath);
+							FScope::FVariadicLambdaInfo VarInfo;
+							VarInfo.FixedCount = FixedParamCount(Lam.Parameters);
+							VarInfo.ElementType = Norm.CanonicalElementType();
+							VarInfo.ArrayType = MakeDynamicArrayTypeName(VarInfo.ElementType);
+							std::vector<const FExpr*> ArgVec;
+							for (const FExpr* A : Call.GetArguments()) ArgVec.push_back(A);
+							return CompileVariadicLambdaCall(
+							    ParamTypes, VarInfo, ArgVec,
+							    [&]() { return CompileExpression(*Call.CalleeExpr); },
+							    Emitter, Expression.Location);
+						}
+					}
 					if (Call.GetArguments().size() != ParamTypes.size())
 					{
 						ReportError(
@@ -123,6 +154,10 @@
 					}
 					Emitter.EmitCallIndirect(static_cast<std::uint8_t>(Call.GetArguments().size()));
 					return true;
+				}
+				if (Call.bStandardLibraryQualified && StandardLibrary::IsTypeTraitFunction(Call.Callee))
+				{
+					return CompileTypeTraitCall(Call, Emitter);
 				}
 				if (!Call.TypeArgs.empty())
 				{
@@ -766,6 +801,14 @@
 					const bool bHasLocal = ResolveLocal(Call.Callee, CalleeLocalSlot);
 					if (bHasLocal)
 					{
+						if (const auto* GenericBinding = FindLocalGenericLambda(Call.Callee))
+						{
+							std::vector<const FExpr*> ArgVec;
+							for (const FExpr* A : Call.GetArguments()) ArgVec.push_back(A);
+							return CompileGenericLambdaCall(
+							    *GenericBinding->Lambda, GenericBinding,
+							    ArgVec, Emitter, Expression.Location);
+						}
 						if (!TryResolveVariableTypeName(Call.Callee, CalleeType))
 						{
 							ReportError(
@@ -832,6 +875,22 @@
 						{
 							ReportError("invalid function type: " + CalleeType, Expression.Location);
 							return false;
+						}
+						if (bHasLocal)
+						{
+							if (const auto* VariadicInfo = FindLocalVariadicLambda(Call.Callee))
+							{
+								std::vector<const FExpr*> ArgVec;
+								for (const FExpr* A : Call.GetArguments()) ArgVec.push_back(A);
+								return CompileVariadicLambdaCall(
+								    ParamTypes, *VariadicInfo, ArgVec,
+								    [&]()
+								    {
+									    Emitter.EmitU16Operand(EOpcode::LoadLocal, CalleeLocalSlot);
+									    return true;
+								    },
+								    Emitter, Expression.Location);
+							}
 						}
 						if (Call.GetArguments().size() != ParamTypes.size())
 						{
@@ -1570,6 +1629,43 @@
 					return true;
 				}
 
+				if (Call.bIsBraceInit && !Call.GetArguments().empty()
+				    && (Runtime::IsDynamicArrayTypeName(EffectiveCallee)
+				        || Runtime::IsSetTypeName(EffectiveCallee)
+				        || Runtime::IsMultiSetTypeName(EffectiveCallee)
+				        || Runtime::IsOrderedMultiSetTypeName(EffectiveCallee)
+				        || Runtime::IsDequeTypeName(EffectiveCallee)
+				        || Runtime::IsQueueTypeName(EffectiveCallee)
+				        || Runtime::IsStackTypeName(EffectiveCallee)))
+				{
+					if (Call.bIsDesignated)
+					{
+						ReportError("designated initializers are not supported for container type '" + EffectiveCallee + "'", Expression.Location);
+						return false;
+					}
+					if ((Runtime::IsSetTypeName(EffectiveCallee)
+					        || Runtime::IsMultiSetTypeName(EffectiveCallee)
+					        || Runtime::IsOrderedMultiSetTypeName(EffectiveCallee))
+					    && !ValidateFieldTypeName(EffectiveCallee, Expression.Location))
+					{
+						return false;
+					}
+					std::vector<std::unique_ptr<FExpr>> Elements;
+					Elements.reserve(Call.GetArguments().size());
+					for (const FExpr* Arg : Call.GetArguments())
+					{
+						if (!Arg)
+						{
+							return false;
+						}
+						Elements.push_back(CloneExpression(*Arg));
+					}
+					const std::string QualifiedContainer = QualifyTypeName(NormalizeTypeAlias(EffectiveCallee), CurrentModulePath);
+					FArrayInitExpr ListInit(std::move(Elements), QualifiedContainer);
+					ListInit.Location = Expression.Location;
+					return CompileContainerListInit(QualifiedContainer, ListInit, Emitter, Expression.Location);
+				}
+
 				if (Runtime::IsDynamicArrayTypeName(EffectiveCallee))
 				{
 					if (!Call.GetArguments().empty())
@@ -2006,7 +2102,7 @@
 					return true;
 				}
 
-				if (HasError()) return false;
+				if (bHasError) return false;
 				const FFunctionDecl* FuncDecl = nullptr;
 				std::string FunctionLinkageName;
 				std::vector<std::string> CallArgTypeNames;
@@ -2066,51 +2162,46 @@
 							return false;
 						}
 					}
-					if (ResolveGenericFreeFunctionForCall(
+					bool bHasBareBraceListArg = false;
+					for (const FExpr* Arg : Call.GetArguments())
+					{
+						if (Arg && Arg->Kind == EExprKind::ArrayInit &&
+						    static_cast<const FArrayInitExpr*>(Arg)->TypeName.empty())
+						{
+							bHasBareBraceListArg = true;
+							break;
+						}
+					}
+					if (bHasBareBraceListArg && Call.TypeArgs.empty() && !Call.bExplicitTemplateArguments &&
+					    FindFunctionDeclForReference(Call.Callee, CurrentModulePath))
+					{
+						if (!ResolveFunctionForCallWithBraceLists(
+						        Call,
+						        CallArgTypeNames,
+						        FuncDecl,
+						        FunctionLinkageName,
+						        Expression.Location))
+						{
+							return false;
+						}
+					}
+					else if (ResolveGenericFreeFunctionForCall(
 					        Call.Callee,
 					        Call.TypeArgs,
 					        CallArgTypeNames,
 					        GenericCandidate,
 					        Expression.Location, Call.bExplicitTemplateArguments))
 					{
-						// Explicit type args always take the generic. Without them, prefer
-						// a matching non-generic overload when value-arg arity overlaps.
-						if (Call.TypeArgs.empty() && !Call.bExplicitTemplateArguments)
-						{
-							const FFunctionDecl* Concrete = nullptr;
-							if (!ResolveFunctionForCall(
-							        Call.Callee,
-							        CallArgTypeNames,
-							        Concrete,
-							        Expression.Location) &&
-							    HasError())
-							{
-								return false;
-							}
-							if (Concrete)
-							{
-								FuncDecl = Concrete;
-								FunctionLinkageName = MakeFreeFunctionLinkageName(*Concrete);
-							}
-							else
-							{
-								FuncDecl = GenericCandidate;
-								FunctionLinkageName = GetSymbolLinkageName(
-								    GenericCandidate->ModulePath,
-								    GenericCandidate->bExported,
-								    GenericCandidate->Name);
-							}
-						}
-						else
-						{
-							FuncDecl = GenericCandidate;
-							FunctionLinkageName = GetSymbolLinkageName(
-							    GenericCandidate->ModulePath,
-							    GenericCandidate->bExported,
-							    GenericCandidate->Name);
-						}
+						// ResolveGenericFreeFunctionForCall already prefers an equal-or-better
+						// concrete non-generic overload (returning false when Concrete wins),
+						// so if it returns true, GenericCandidate is the winner (H4).
+						FuncDecl = GenericCandidate;
+						FunctionLinkageName = GetSymbolLinkageName(
+						    GenericCandidate->ModulePath,
+						    GenericCandidate->bExported,
+						    GenericCandidate->Name);
 					}
-					else if (HasError())
+					else if (bHasError)
 					{
 						return false;
 					}
@@ -2121,15 +2212,12 @@
 					}
 					else if (FindFunctionDeclForReference(Call.Callee, CurrentModulePath))
 					{
-						// Generic miss (no TypeArgs): resolve among non-generic overloads
-						// only. Do not bind the first same-named generic by declaration
-						// order — that would shadow a later concrete overload.
 						if (!ResolveFunctionForCall(
 						        Call.Callee,
 						        CallArgTypeNames,
 						        FuncDecl,
 						        Expression.Location) &&
-						    HasError())
+						    bHasError)
 						{
 							return false;
 						}
@@ -2215,7 +2303,7 @@
 					{
 						SpecializedParamTypes.push_back(
 						    QualifyTypeName(
-						        SubstituteTypeNameWith(Param.TypeName, FunctionSubst),
+						        SubstituteTypeNameWith(EffectiveParamTypeName(Param), FunctionSubst),
 						        FuncDecl->ModulePath));
 					}
 				}
@@ -2483,6 +2571,31 @@
 				}
 
 				(void)TryInferBuiltinHandleConstructorType(Call, EffectiveCallee, EffectiveCallee);
+				const auto CollectArgPtrs = [](const auto& View) -> std::vector<const FExpr*>
+				{
+					std::vector<const FExpr*> Out;
+					Out.reserve(View.size());
+					for (const FExpr* Arg : View)
+					{
+						Out.push_back(Arg);
+					}
+					return Out;
+				};
+				if (Call.TypeArgs.empty() && !Call.bExplicitTemplateArguments &&
+				    IsScalarInitializableTypeName(EffectiveCallee))
+				{
+					if (Call.bIsDesignated)
+					{
+						ReportError("designated initializers are not supported for scalar type '" + EffectiveCallee + "'", Expression.Location);
+						return false;
+					}
+					return CompileScalarTypeConstruction(
+					    EffectiveCallee,
+					    CollectArgPtrs(Call.GetArguments()),
+					    Call.bIsBraceInit,
+					    Emitter,
+					    Expression.Location);
+				}
 				const std::string TypeLinkageName = ResolveTypeLinkageName(EffectiveCallee, CurrentModulePath);
 				{
 					std::string ResolvedLinkage;
@@ -2493,9 +2606,38 @@
 					        &GenericTypeIndex,
 					        Expression.Location))
 					{
-						if (Module->Types[GenericTypeIndex].Kind == EScriptObjectKind::Struct && Call.GetArguments().size() == 1 && Call.GetArguments()[0]->Kind != EExprKind::Ref && ExpressionYieldsUnaliasedByValue(*Call.GetArguments()[0], ResolvedLinkage))
+						if (Call.bIsDesignated)
 						{
-							return CompileExpression(*Call.GetArguments()[0]);
+							FAggregateStructInfo AggInfo;
+							if (!TryGetAggregateStructInfo(ResolvedLinkage, AggInfo, true, Expression.Location))
+							{
+								ReportError("designated initializers require a qualifying aggregate struct: " + Call.Callee, Expression.Location);
+								return false;
+							}
+							return EmitAggregateConstruction(
+							    ResolvedLinkage, GenericTypeIndex, AggInfo, {}, &Call.DesignatedEntries, true, Emitter, Expression.Location);
+						}
+						if (Module->Types[GenericTypeIndex].Kind == EScriptObjectKind::Struct && Call.GetArguments().size() == 1 && Call.GetArguments()[0]->Kind != EExprKind::Ref)
+						{
+							if (ExpressionYieldsUnaliasedByValue(*Call.GetArguments()[0], ResolvedLinkage))
+							{
+								return CompileExpression(*Call.GetArguments()[0]);
+							}
+							std::string SingleArgType;
+							if (TryResolveExprTypeName(*Call.GetArguments()[0], SingleArgType) &&
+							    CanonicalTypeNameForCoercion(SingleArgType) == CanonicalTypeNameForCoercion(ResolvedLinkage))
+							{
+								const FConstructorDecl* ProbeCtor = nullptr;
+								std::string ProbeKey;
+								bool bProbeAmbig = false;
+								if (!TypeHasUserConstructors(ResolvedLinkage) ||
+								    (!ResolveConstructorForCall(ResolvedLinkage, {EncodeOperatorArgType(*Call.GetArguments()[0])}, ProbeCtor, ProbeKey, Expression.Location, false, &bProbeAmbig) && !bProbeAmbig))
+								{
+									if (!CompileExpression(*Call.GetArguments()[0])) return false;
+									if (NeedsPassByValueCopy(ResolvedLinkage)) EmitValueCopy(Emitter, ResolvedLinkage);
+									return true;
+								}
+							}
 						}
 						if (TypeHasUserConstructors(ResolvedLinkage))
 						{
@@ -2572,7 +2714,12 @@
 							{
 								Emitter.EmitU16Operand(EOpcode::StoreLocal, CtorTemp);
 							}
-							for (std::size_t ArgIndex = 0; ArgIndex < Call.GetArguments().size(); ++ArgIndex)
+							const bool bCtorVariadic = IsVariadicParamList(MatchingCtor->Parameters);
+							const std::size_t CtorFixedCount = FixedParamCount(MatchingCtor->Parameters);
+							const std::size_t FixedArgsToEmit = bCtorVariadic
+							    ? (std::min)(Call.GetArguments().size(), CtorFixedCount)
+							    : Call.GetArguments().size();
+							for (std::size_t ArgIndex = 0; ArgIndex < FixedArgsToEmit; ++ArgIndex)
 							{
 								const FExpr& Argument = *Call.GetArguments()[ArgIndex];
 								const std::string ParamType = OwnerSubst.empty()
@@ -2594,7 +2741,15 @@
 								ExpressionExpectedType = PreviousExpectedType;
 								if (!bCoerced) return false;
 							}
-							if (!EmitTrailingDefaultArguments(Emitter, MatchingCtor->Parameters, Call.GetArguments().size(),
+							if (bCtorVariadic && Call.GetArguments().size() > CtorFixedCount)
+							{
+								if (!EmitVariadicRestArgument(Emitter, MatchingCtor->Parameters, Call.GetArguments(),
+								        CtorFixedCount, ResolveOwnerModulePath(ResolvedLinkage), OwnerSubst, Expression.Location))
+								{
+									return false;
+								}
+							}
+							else if (!EmitTrailingDefaultArguments(Emitter, MatchingCtor->Parameters, FixedArgsToEmit,
 							        ResolveOwnerModulePath(ResolvedLinkage), OwnerSubst, Expression.Location))
 							{
 								return false;
@@ -2615,6 +2770,19 @@
 						}
 						if (!Call.GetArguments().empty())
 						{
+							FAggregateStructInfo AggInfo;
+							if (TryGetAggregateStructInfo(ResolvedLinkage, AggInfo, false, Expression.Location))
+							{
+								return EmitAggregateConstruction(
+								    ResolvedLinkage,
+								    GenericTypeIndex,
+								    AggInfo,
+								    CollectArgPtrs(Call.GetArguments()),
+								    nullptr,
+								    Call.bIsBraceInit,
+								    Emitter,
+								    Expression.Location);
+							}
 							ReportError("type constructor expects no arguments", Expression.Location);
 							return false;
 						}
@@ -2639,9 +2807,38 @@
 					        &ExpectedTypeIndex,
 					        Expression.Location))
 					{
-						if (Module->Types[ExpectedTypeIndex].Kind == EScriptObjectKind::Struct && Call.GetArguments().size() == 1 && Call.GetArguments()[0]->Kind != EExprKind::Ref && ExpressionYieldsUnaliasedByValue(*Call.GetArguments()[0], ResolvedLinkage))
+						if (Call.bIsDesignated)
 						{
-							return CompileExpression(*Call.GetArguments()[0]);
+							FAggregateStructInfo AggInfo;
+							if (!TryGetAggregateStructInfo(ResolvedLinkage, AggInfo, true, Expression.Location))
+							{
+								ReportError("designated initializers require a qualifying aggregate struct: " + Call.Callee, Expression.Location);
+								return false;
+							}
+							return EmitAggregateConstruction(
+							    ResolvedLinkage, ExpectedTypeIndex, AggInfo, {}, &Call.DesignatedEntries, true, Emitter, Expression.Location);
+						}
+						if (Module->Types[ExpectedTypeIndex].Kind == EScriptObjectKind::Struct && Call.GetArguments().size() == 1 && Call.GetArguments()[0]->Kind != EExprKind::Ref)
+						{
+							if (ExpressionYieldsUnaliasedByValue(*Call.GetArguments()[0], ResolvedLinkage))
+							{
+								return CompileExpression(*Call.GetArguments()[0]);
+							}
+							std::string SingleArgType;
+							if (TryResolveExprTypeName(*Call.GetArguments()[0], SingleArgType) &&
+							    CanonicalTypeNameForCoercion(SingleArgType) == CanonicalTypeNameForCoercion(ResolvedLinkage))
+							{
+								const FConstructorDecl* ProbeCtor = nullptr;
+								std::string ProbeKey;
+								bool bProbeAmbig = false;
+								if (!TypeHasUserConstructors(ResolvedLinkage) ||
+								    (!ResolveConstructorForCall(ResolvedLinkage, {EncodeOperatorArgType(*Call.GetArguments()[0])}, ProbeCtor, ProbeKey, Expression.Location, false, &bProbeAmbig) && !bProbeAmbig))
+								{
+									if (!CompileExpression(*Call.GetArguments()[0])) return false;
+									if (NeedsPassByValueCopy(ResolvedLinkage)) EmitValueCopy(Emitter, ResolvedLinkage);
+									return true;
+								}
+							}
 						}
 						if (TypeHasUserConstructors(ResolvedLinkage))
 						{
@@ -2718,7 +2915,12 @@
 							{
 								Emitter.EmitU16Operand(EOpcode::StoreLocal, CtorTemp);
 							}
-							for (std::size_t ArgIndex = 0; ArgIndex < Call.GetArguments().size(); ++ArgIndex)
+							const bool bCtorVariadic = IsVariadicParamList(MatchingCtor->Parameters);
+							const std::size_t CtorFixedCount = FixedParamCount(MatchingCtor->Parameters);
+							const std::size_t FixedArgsToEmit = bCtorVariadic
+							    ? (std::min)(Call.GetArguments().size(), CtorFixedCount)
+							    : Call.GetArguments().size();
+							for (std::size_t ArgIndex = 0; ArgIndex < FixedArgsToEmit; ++ArgIndex)
 							{
 								const FExpr& Argument = *Call.GetArguments()[ArgIndex];
 								const std::string ParamType = OwnerSubst.empty()
@@ -2740,7 +2942,15 @@
 								ExpressionExpectedType = PreviousExpectedType;
 								if (!bCoerced) return false;
 							}
-							if (!EmitTrailingDefaultArguments(Emitter, MatchingCtor->Parameters, Call.GetArguments().size(),
+							if (bCtorVariadic && Call.GetArguments().size() > CtorFixedCount)
+							{
+								if (!EmitVariadicRestArgument(Emitter, MatchingCtor->Parameters, Call.GetArguments(),
+								        CtorFixedCount, ResolveOwnerModulePath(ResolvedLinkage), OwnerSubst, Expression.Location))
+								{
+									return false;
+								}
+							}
+							else if (!EmitTrailingDefaultArguments(Emitter, MatchingCtor->Parameters, FixedArgsToEmit,
 							        ResolveOwnerModulePath(ResolvedLinkage), OwnerSubst, Expression.Location))
 							{
 								return false;
@@ -2757,6 +2967,19 @@
 						}
 						if (!Call.GetArguments().empty())
 						{
+							FAggregateStructInfo AggInfo;
+							if (TryGetAggregateStructInfo(ResolvedLinkage, AggInfo, false, Expression.Location))
+							{
+								return EmitAggregateConstruction(
+								    ResolvedLinkage,
+								    ExpectedTypeIndex,
+								    AggInfo,
+								    CollectArgPtrs(Call.GetArguments()),
+								    nullptr,
+								    Call.bIsBraceInit,
+								    Emitter,
+								    Expression.Location);
+							}
 							ReportError("type constructor expects no arguments", Expression.Location);
 							return false;
 						}
@@ -2797,6 +3020,17 @@
 					if (TypeIndex == static_cast<std::uint16_t>(-1))
 					{
 						return false;
+					}
+					if (Call.bIsDesignated)
+					{
+						FAggregateStructInfo AggInfo;
+						if (!TryGetAggregateStructInfo(TypeLinkageName, AggInfo, true, Expression.Location))
+						{
+							ReportError("designated initializers require a qualifying aggregate struct: " + Call.Callee, Expression.Location);
+							return false;
+						}
+						return EmitAggregateConstruction(
+						    TypeLinkageName, TypeIndex, AggInfo, {}, &Call.DesignatedEntries, true, Emitter, Expression.Location);
 					}
 					if (Module->Types[TypeIndex].Kind == EScriptObjectKind::Struct && Call.GetArguments().size() == 1 && Call.GetArguments()[0]->Kind != EExprKind::Ref && ExpressionYieldsUnaliasedByValue(*Call.GetArguments()[0], TypeLinkageName))
 					{
@@ -2877,7 +3111,12 @@
 						{
 							Emitter.EmitU16Operand(EOpcode::StoreLocal, CtorTemp);
 						}
-						for (std::size_t ArgIndex = 0; ArgIndex < Call.GetArguments().size(); ++ArgIndex)
+						const bool bCtorVariadic = IsVariadicParamList(MatchingCtor->Parameters);
+						const std::size_t CtorFixedCount = FixedParamCount(MatchingCtor->Parameters);
+						const std::size_t FixedArgsToEmit = bCtorVariadic
+						    ? (std::min)(Call.GetArguments().size(), CtorFixedCount)
+						    : Call.GetArguments().size();
+						for (std::size_t ArgIndex = 0; ArgIndex < FixedArgsToEmit; ++ArgIndex)
 						{
 							const FExpr& Argument = *Call.GetArguments()[ArgIndex];
 							const std::string ParamType = OwnerSubst.empty()
@@ -2899,7 +3138,15 @@
 							ExpressionExpectedType = PreviousExpectedType;
 							if (!bCoerced) return false;
 						}
-						if (!EmitTrailingDefaultArguments(Emitter, MatchingCtor->Parameters, Call.GetArguments().size(),
+						if (bCtorVariadic && Call.GetArguments().size() > CtorFixedCount)
+						{
+							if (!EmitVariadicRestArgument(Emitter, MatchingCtor->Parameters, Call.GetArguments(),
+							        CtorFixedCount, ResolveOwnerModulePath(TypeLinkageName), OwnerSubst, Expression.Location))
+							{
+								return false;
+							}
+						}
+						else if (!EmitTrailingDefaultArguments(Emitter, MatchingCtor->Parameters, FixedArgsToEmit,
 						        ResolveOwnerModulePath(TypeLinkageName), OwnerSubst, Expression.Location))
 						{
 							return false;
@@ -2916,6 +3163,19 @@
 					}
 					if (!Call.GetArguments().empty())
 					{
+						FAggregateStructInfo AggInfo;
+						if (TryGetAggregateStructInfo(TypeLinkageName, AggInfo, false, Expression.Location))
+						{
+							return EmitAggregateConstruction(
+							    TypeLinkageName,
+							    TypeIndex,
+							    AggInfo,
+							    CollectArgPtrs(Call.GetArguments()),
+							    nullptr,
+							    Call.bIsBraceInit,
+							    Emitter,
+							    Expression.Location);
+						}
 						ReportError("type constructor expects no arguments", Expression.Location);
 						return false;
 					}
@@ -2961,7 +3221,7 @@
 						bPreserveNextReferenceResult = bCurrentExpressionPreservesReference;
 						return CompileExpression(ImplicitCall);
 					}
-					if (HasError())
+					if (bHasError)
 					{
 						return false;
 					}

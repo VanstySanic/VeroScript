@@ -35,8 +35,25 @@ Names are case-sensitive by default. An extension can set `annotation_definition
 
 Leading `@` prefix boundaries differ by query method:
 
-- `has_annotation(name)` accepts an optional leading `@` prefix (for example, both `has_annotation("@GuiWidget")` and `has_annotation("GuiWidget")` match `@GuiWidget`).
-- `find_annotations(name)` and `annotation_info.matches_name(name)` require the query to match the stored `@` prefix form: for `@GuiWidget` (stored with `@`), `find_annotations("@guiwidget")` and `matches_name("@gUIwIDGET")` match under `case_sensitive = false`, while `find_annotations("guiwidget")` returns an empty array. Macro-style annotations registered without `@` (such as `guimeta(...)`) are matched without `@`.
+- `has_annotation(name)` accepts an optional leading `@` prefix (for example, both `has_annotation("@Note")` and `has_annotation("Note")` match `@Note`).
+- `find_annotations(name)` and `annotation_info.matches_name(name)` require the query to match the stored `@` prefix form: for `@Note` (stored with `@`), `find_annotations("@Note")` matches while `find_annotations("Note")` returns an empty array. Under `case_sensitive = false`, `find_annotations("@guiwidget")` and `matches_name("@gUIwIDGET")` match `@GuiWidget`, while `find_annotations("guiwidget")` returns an empty array. Macro-style annotations registered without `@` (such as `guimeta(...)`) are matched without `@`.
+
+```VeroScript
+@Note(text="example")
+class Marked
+{
+};
+
+int main()
+{
+	type<Marked> info = type<Marked>();
+	assert(info.has_annotation("@Note"));
+	assert(info.has_annotation("Note"));
+	assert(len(info.find_annotations("@Note")) == 1);
+	assert(len(info.find_annotations("Note")) == 0);
+	return 0;
+}
+```
 
 ## Enum member & parameter annotations
 

@@ -1178,12 +1178,52 @@
 		}
 
 		// Soft recovery for `recv.` mid-edit: insert `_;` after the dot.
+		// Also recovers designated initializer mid-edit `Type{.x = 1, .` -> `Type{.x = 1};}`.
 		bool TryRecoverSourceAfterMemberDot(
 		    const std::string_view Source,
 		    const std::string_view FileLabel,
 		    const FTextPosition Position,
 		    std::string& OutRecovered)
 		{
+			// I17: Check for designated initializer dot `{.` or `, .` BEFORE general member-dot recovery.
+			{
+				std::size_t CaretOffset = 0;
+				if (FindSourceOffset(Source, Position.Line, Position.Column, CaretOffset) && CaretOffset > 0)
+				{
+					std::size_t Probe = CaretOffset;
+					while (Probe > 0 && (Source[Probe - 1] == ' ' || Source[Probe - 1] == '\t')) --Probe;
+					while (Probe > 0 && (std::isalnum(static_cast<unsigned char>(Source[Probe - 1])) || Source[Probe - 1] == '_')) --Probe;
+					if (Probe > 0 && Source[Probe - 1] == '.')
+					{
+						const std::size_t DotPos = Probe - 1;
+						std::size_t BeforeDot = DotPos;
+						while (BeforeDot > 0 && (Source[BeforeDot - 1] == ' ' || Source[BeforeDot - 1] == '\t' || Source[BeforeDot - 1] == '\r' || Source[BeforeDot - 1] == '\n')) --BeforeDot;
+						if (BeforeDot > 0 && (Source[BeforeDot - 1] == '{' || Source[BeforeDot - 1] == ','))
+						{
+							const std::size_t CutPos = Source[BeforeDot - 1] == ',' ? (BeforeDot - 1) : DotPos;
+							OutRecovered.assign(Source.substr(0, CutPos));
+							if (CaretOffset < Source.size())
+							{
+								OutRecovered.append(Source.substr(CaretOffset));
+							}
+							int OpenBraces = 0;
+							for (const char C : OutRecovered)
+							{
+								if (C == '{') ++OpenBraces;
+								else if (C == '}') --OpenBraces;
+							}
+							if (OpenBraces > 0)
+							{
+								OutRecovered += "};";
+								--OpenBraces;
+								while (OpenBraces-- > 0) OutRecovered += "}";
+							}
+							return true;
+						}
+					}
+				}
+			}
+
 			FMemberCompletionContext Context;
 			if (!FindMemberCompletionContext(Source, FileLabel, Position, Context) || Context.bHasReplaceRange)
 			{
@@ -1739,7 +1779,7 @@
 			{
 				static constexpr const char* Directives[] = {
 				    "define",
-				    "define_export",
+				    "export define",
 				    "undef",
 				    "include",
 				    "ifdef",
@@ -1753,10 +1793,29 @@
 				for (const char* Directive : Directives)
 				{
 					const std::string Label(Directive);
-					if (!PrefixMatches(Label, Context.Prefix))
+					if (Context.Prefix.size() > Label.size() ||
+					    !std::equal(Context.Prefix.begin(), Context.Prefix.end(), Label.begin(),
+					        [](const char A, const char B)
+					        {
+						        return std::tolower(static_cast<unsigned char>(A)) ==
+						               std::tolower(static_cast<unsigned char>(B));
+					        }))
 					{
 						continue;
 					}
+					FCompletionItem Item;
+					Item.Kind = EDocumentSymbolKind::Keyword;
+					Item.Label = Label;
+					Item.Detail = "preprocessor directive";
+					Item.InsertText = Label;
+					Items.emplace(Label, std::move(Item));
+				}
+			}
+			else if (Context.Kind == FPreprocessorDirectiveCompletionContext::EKind::ExportSecondWord)
+			{
+				const std::string Label("define");
+				if (PrefixMatches(Label, Context.Prefix))
+				{
 					FCompletionItem Item;
 					Item.Kind = EDocumentSymbolKind::Keyword;
 					Item.Label = Label;
@@ -2454,6 +2513,187 @@
 			    NamespaceTarget.bSuccess)
 			{
 				return NamespaceTarget;
+			}
+
+			// I17: Designated member initializer completion (`Type{.x = 1, .<caret>}`).
+			// Exclude already-used fields and fields declared earlier than any already-designated field.
+			{
+				FQueryLexer Lexer(OriginalSource, FileLabel);
+				const std::vector<FToken>& Tokens = Lexer.Tokenize();
+				std::vector<FToken> Before;
+				Before.reserve(Tokens.size());
+				for (const auto& Tok : Tokens)
+				{
+					if (Tok.Kind == ETokenKind::EndOfFile) break;
+					const std::uint32_t TokEndCol = Tok.Location.Column + static_cast<std::uint32_t>(Tok.Lexeme.size());
+					if (Tok.Location.Line < Position.Line ||
+					    (Tok.Location.Line == Position.Line && TokEndCol <= Position.Column))
+					{
+						Before.push_back(Tok);
+					}
+					else if (Tok.Location.Line == Position.Line && Tok.Location.Column < Position.Column &&
+					         Tok.Kind == ETokenKind::Identifier)
+					{
+						FToken Partial = Tok;
+						Partial.Lexeme = Tok.Lexeme.substr(0, Position.Column - Tok.Location.Column);
+						Before.push_back(Partial);
+						break;
+					}
+					else
+					{
+						break;
+					}
+				}
+				bool bDesignatedDot = false;
+				std::string DesigPrefix;
+				std::size_t DotIdx = 0;
+				std::uint32_t RepLine = Position.Line;
+				std::uint32_t RepStartCol = Position.Column;
+				std::uint32_t RepEndCol = Position.Column;
+				if (Before.size() >= 2 && Before.back().Kind == ETokenKind::Symbol && Before.back().Lexeme == "." &&
+				    (Before[Before.size() - 2].Lexeme == "{" || Before[Before.size() - 2].Lexeme == ","))
+				{
+					bDesignatedDot = true;
+					DotIdx = Before.size() - 1;
+				}
+				else if (Before.size() >= 3 && Before.back().Kind == ETokenKind::Identifier &&
+				         Before[Before.size() - 2].Kind == ETokenKind::Symbol && Before[Before.size() - 2].Lexeme == "." &&
+				         (Before[Before.size() - 3].Lexeme == "{" || Before[Before.size() - 3].Lexeme == ","))
+				{
+					bDesignatedDot = true;
+					DotIdx = Before.size() - 2;
+					DesigPrefix = std::string(Before.back().Lexeme);
+					RepLine = Before.back().Location.Line;
+					RepStartCol = Before.back().Location.Column;
+					RepEndCol = Position.Column;
+				}
+				if (bDesignatedDot)
+				{
+					// Walk backward to find the enclosing `{` and collect already-used `.field` names at depth 0.
+					int BraceDepth = 0;
+					int ParenDepth = 0;
+					int BracketDepth = 0;
+					std::size_t OpenBraceIdx = std::string::npos;
+					std::vector<std::string> UsedFields;
+					for (std::size_t I = DotIdx; I-- > 0;)
+					{
+						const auto& T = Before[I];
+						if (T.Kind == ETokenKind::Symbol)
+						{
+							if (T.Lexeme == "}") ++BraceDepth;
+							else if (T.Lexeme == "{")
+							{
+								if (BraceDepth == 0)
+								{
+									OpenBraceIdx = I;
+									break;
+								}
+								--BraceDepth;
+							}
+							else if (T.Lexeme == ")") ++ParenDepth;
+							else if (T.Lexeme == "(") --ParenDepth;
+							else if (T.Lexeme == "]") ++BracketDepth;
+							else if (T.Lexeme == "[") --BracketDepth;
+						}
+						if (BraceDepth == 0 && ParenDepth == 0 && BracketDepth == 0 &&
+						    T.Kind == ETokenKind::Identifier && I > 0 &&
+						    Before[I - 1].Kind == ETokenKind::Symbol && Before[I - 1].Lexeme == "." &&
+						    (I == 1 || Before[I - 2].Lexeme == "{" || Before[I - 2].Lexeme == ","))
+						{
+							UsedFields.emplace_back(T.Lexeme);
+						}
+					}
+					if (OpenBraceIdx != std::string::npos && OpenBraceIdx > 0)
+					{
+						// Determine target struct name before `{` (e.g. `Point{...}`, `Point<int>{...}`, `Point p = {...}`, `Point p{...}`).
+						std::size_t TypeIdx = OpenBraceIdx - 1;
+						if (Before[TypeIdx].Kind == ETokenKind::Symbol && Before[TypeIdx].Lexeme == "=" && TypeIdx > 0)
+						{
+							--TypeIdx; // skip `=`
+						}
+						if (Before[TypeIdx].Kind == ETokenKind::Identifier && TypeIdx > 0 &&
+						    (Before[TypeIdx - 1].Kind == ETokenKind::Identifier ||
+						     (Before[TypeIdx - 1].Kind == ETokenKind::Symbol &&
+						      (Before[TypeIdx - 1].Lexeme == ">" || Before[TypeIdx - 1].Lexeme == ">>"))))
+						{
+							--TypeIdx; // skip variable name in `Point p = {...}` or `Point p{...}`
+						}
+						if (Before[TypeIdx].Kind == ETokenKind::Symbol &&
+						    (Before[TypeIdx].Lexeme == ">" || Before[TypeIdx].Lexeme == ">>"))
+						{
+							int AngleDepth = Before[TypeIdx].Lexeme == ">>" ? 2 : 1;
+							while (TypeIdx > 0 && AngleDepth > 0)
+							{
+								--TypeIdx;
+								if (Before[TypeIdx].Lexeme == ">" || Before[TypeIdx].Lexeme == ">>")
+									AngleDepth += (Before[TypeIdx].Lexeme == ">>" ? 2 : 1);
+								else if (Before[TypeIdx].Lexeme == "<")
+									--AngleDepth;
+							}
+							if (TypeIdx > 0) --TypeIdx;
+						}
+						std::string TargetStructName;
+						if (Before[TypeIdx].Kind == ETokenKind::Identifier)
+						{
+							TargetStructName = std::string(Before[TypeIdx].Lexeme);
+						}
+						const FStructDecl* MatchedStruct = nullptr;
+						if (!TargetStructName.empty())
+						{
+							for (const auto& S : Program.Structs)
+							{
+								const std::size_t Sep = S.Name.find_last_of(".:");
+								const std::string Leaf = Sep == std::string::npos ? S.Name : S.Name.substr(Sep + 1);
+								if (S.Name == TargetStructName || Leaf == TargetStructName)
+								{
+									MatchedStruct = &S;
+									break;
+								}
+							}
+						}
+						if (MatchedStruct)
+						{
+							std::vector<const FFieldDecl*> NonStaticFields;
+							for (const auto& F : MatchedStruct->Fields)
+							{
+								if (!F.bIsStatic) NonStaticFields.push_back(&F);
+							}
+							int MaxUsedOrder = -1;
+							for (const std::string& Used : UsedFields)
+							{
+								for (std::size_t Idx = 0; Idx < NonStaticFields.size(); ++Idx)
+								{
+									if (NonStaticFields[Idx]->Name == Used)
+									{
+										if (static_cast<int>(Idx) > MaxUsedOrder)
+										{
+											MaxUsedOrder = static_cast<int>(Idx);
+										}
+									}
+								}
+							}
+							Result.bSuccess = true;
+							Result.Prefix = DesigPrefix;
+							Result.bHasReplaceRange = !DesigPrefix.empty();
+							Result.ReplaceLine = RepLine;
+							Result.ReplaceStartColumn = RepStartCol;
+							Result.ReplaceEndColumn = RepEndCol;
+							for (std::size_t Idx = static_cast<std::size_t>(MaxUsedOrder + 1);
+							     Idx < NonStaticFields.size(); ++Idx)
+							{
+								const auto* F = NonStaticFields[Idx];
+								if (!PrefixMatches(F->Name, DesigPrefix)) continue;
+								FCompletionItem Item;
+								Item.Kind = EDocumentSymbolKind::Field;
+								Item.Label = F->Name;
+								Item.InsertText = F->Name;
+								Item.Detail = F->TypeName + " " + F->Name;
+								Result.Items.push_back(std::move(Item));
+							}
+							return Result;
+						}
+					}
+				}
 			}
 
 			FMemberCompletionContext MemberContext;

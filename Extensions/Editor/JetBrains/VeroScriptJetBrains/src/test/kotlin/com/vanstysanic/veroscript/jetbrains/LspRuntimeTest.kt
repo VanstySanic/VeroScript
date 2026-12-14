@@ -309,7 +309,7 @@ class LspRuntimeTest {
 					targets.any { Path.of(java.net.URI(it.first)) == file && it.second == 2 })
 				val publicMacros = directory.resolve("public_macros.vs")
 				try {
-					Files.writeString(publicMacros, "#define_export PUBLIC_VALUE 42\n")
+					Files.writeString(publicMacros, "#export define PUBLIC_VALUE 42\n")
 					changeSource("import \"public_macros.vs\";\nvoid main(){int value=PUBLIC_VALUE;print(value);}\n")
 					server.textDocumentService.semanticTokensFull(SemanticTokensParams(identifier)).get(10, TimeUnit.SECONDS)
 					expectDiagnostics(identifier.uri, version - 1, false)

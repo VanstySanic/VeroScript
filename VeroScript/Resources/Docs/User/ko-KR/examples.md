@@ -81,6 +81,7 @@ C# 모바일 가이드는 MAUI 예제를, Python 모바일 가이드는 임베�
 | `constexpr.vs` | 컴파일 시간 스칼라 값, 순수 함수 및 일반 런타임 호출. |
 | `template_methods_main.vs` (`template_methods_decl.vs`, `template_methods_impl.vs` 포함) | 파일 간 템플릿 메서드 선언 및 정의. 보조 파일은 가져오기 전용입니다. |
 | `generic_constraints.vs` | 일반 제약 조건 및 `where`. |
+| `type_traits.vs` | [컴파일 타임 타입 특성](standard-library/traits.md)(`std::traits`), 가변 인자 팩과 폴드 식, 지정 초기화자, `decltype`, 제네릭 람다, `if` 초기화자 및 구조적 바인딩. |
 | `lambda.vs` | Lambda, 값/참조 초기화 캡처, 공유 mutable 카운터와 최초 도달 시 초기화되는 지역 static. |
 | `delegates.vs` | `std::delegate` / `std::multicast_delegate`, 소문자 멤버, 캡처, 재바인딩 및 브로드캐스트 스냅샷. |
 | `delegate_functions.vs` | 명명된 함수 바인딩, 0~3개 인수; VM 및 C++/C#/Python AOT. |

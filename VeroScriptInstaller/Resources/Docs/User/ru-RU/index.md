@@ -2,7 +2,7 @@
 
 Выберите пакет для вашей операционной системы и архитектуры. Runtime запускает скрипты и включает CLI, LSP и DAP; продукты SDK позволяют встраивать VeroScript в приложение хоста. Установщики устанавливают выбранные компоненты. Переносимые архивы можно распаковать в любой удобный каталог.
 
-Установщики для Windows и входящие в их состав исполняемые файлы обслуживания, подготовленные для VeroScript 0.7.1, не имеют цифровой подписи.
+Установщики для Windows и входящие в их состав исполняемые файлы обслуживания, подготовленные для VeroScript 0.8.1, не имеют цифровой подписи.
 
 ## Выбор продукта
 
@@ -45,16 +45,16 @@ Runtime не устанавливает SDK. Установщик предлаг
 Только восстановление:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.7.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.7.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.8.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.8.1\.veroscript-install.json'
 & $installer --repair-record $record
 ```
 
 Только удаление:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.7.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.7.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.8.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.8.1\.veroscript-install.json'
 & $installer --uninstall-record $record
 ```
 
@@ -77,7 +77,7 @@ $record = 'D:\Apps\VeroScript\Runtime\0.7.1\.veroscript-install.json'
 Добавьте распакованный корень SDK в `CMAKE_PREFIX_PATH`:
 
 ```cmake
-find_package(VeroScript 0.7.1 CONFIG REQUIRED)
+find_package(VeroScript 0.8.1 CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScript)
 ```
 
@@ -94,7 +94,7 @@ Core SDK предоставляет цели `VeroScript::VeroScript` и `VeroSc
 C++ SDK — это отдельный продукт, но его статическая библиотека и Core SDK разделяют единый публичный C++ ABI. Добавьте в `CMAKE_PREFIX_PATH` как корень соответствующего Core SDK, так и каталог `Runtime` продукта C++:
 
 ```cmake
-find_package(VeroScriptCpp 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScriptCpp)
 ```
 
@@ -119,7 +119,7 @@ target_link_libraries(my_host PRIVATE VeroScript::VeroScriptCpp)
 Установщик поддерживает английский, немецкий, испанский, французский, итальянский, японский, корейский, португальский, русский, упрощённый китайский и традиционный китайский языки. Выберите язык в окне или передайте `--language` при запуске. Изначально он следует языку интерфейса системы и использует английский, если ни один из поддерживаемых языков не подходит. Этот параметр управляет интерфейсом установщика; для диагностики скриптов отдельно используйте флаг CLI `--lang` или языковые API SDK. В этом примере для Windows замените путь к установщику и версию на ваш загруженный файл:
 
 ```powershell
-& 'D:\Downloads\VeroScriptRuntimeInstaller-0.7.1-win-x64.exe' --language en-US
+& 'D:\Downloads\VeroScriptRuntimeInstaller-0.8.1-win-x64.exe' --language en-US
 ```
 
 ## Установка в Linux и macOS
@@ -131,8 +131,8 @@ target_link_libraries(my_host PRIVATE VeroScript::VeroScriptCpp)
 Только восстановление:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.7.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.7.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.8.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.8.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --repair-record "$record"
 ```
@@ -140,8 +140,8 @@ chmod +x "$installer"
 Только удаление:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.7.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.7.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.8.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.8.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --uninstall-record "$record"
 ```
@@ -153,7 +153,7 @@ chmod +x "$installer"
 В примере временно используется кодировка UTF-8, чтобы символы уведомлений корректно отображались в Windows PowerShell 5.1, после чего восстанавливается исходная кодировка терминала.
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.7.1-win-x64.exe'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.8.1-win-x64.exe'
 $noticeEncoding = [Console]::OutputEncoding
 try {
 	[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)

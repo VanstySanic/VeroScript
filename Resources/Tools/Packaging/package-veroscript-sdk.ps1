@@ -64,8 +64,8 @@ $Stage = Join-Path $OutRootPath ".vss-$WorkId"
 $ConsumerBuild = Join-Path (Join-Path $RepoRoot ".tmp") "vss-consumer-$WorkId"
 Assert-VeroScriptComponentOutputPath $ConsumerBuild $RepoRoot
 $RequiredStdlibModules = @(
-	"algorithm.vs", "attribute.vs", "callable.vs", "compiler.vs", "concurrent.vs", "core.vs", "delegate.vs", "i18n.vs", "io.vs",
-	"math.vs", "memory.vs", "numeric.vs", "path.vs", "random.vs", "string.vs")
+	"algorithm.vs", "attribute.vs", "bigint.vs", "callable.vs", "compiler.vs", "concurrent.vs", "core.vs", "delegate.vs", "i18n.vs", "io.vs",
+	"math.vs", "memory.vs", "numeric.vs", "path.vs", "random.vs", "rational.vs", "string.vs", "traits.vs")
 
 function Get-RequiredCMakeBool([string]$Name)
 {

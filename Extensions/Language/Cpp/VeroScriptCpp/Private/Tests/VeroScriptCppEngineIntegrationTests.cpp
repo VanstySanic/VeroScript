@@ -484,7 +484,7 @@ void main() {
 		};
 		const auto BaseSource = [](const int Value)
 		{
-			return "#define PRIVATE_VALUE 999\n#define_export VALUE " + std::to_string(Value) + "\n#define_export ADD(x) ((x)+HOST_SEED+HOST_OFFSET())\n";
+			return "#define PRIVATE_VALUE 999\n#export define VALUE " + std::to_string(Value) + "\n#export define ADD(x) ((x)+HOST_SEED+HOST_OFFSET())\n";
 		};
 		if (!WriteText(FacadePath, "export import \"macros.vs\";\n") || !WriteText(EntryPath, Source))
 		{
@@ -509,7 +509,7 @@ void main() {
 			Config.BytecodeCacheDirectory = CacheDirectory;
 			Config.bUseBytecodeCache = true;
 			Config.SourceOverlays = {{PathUtil::ToUtf8(Directory / "implicit_macros.vs"),
-			    "#define_export IMPLICIT_ONLY 999\n"
+			    "#export define IMPLICIT_ONLY 999\n"
 			    "export int implicit_value(){return HOST_SEED+HOST_OFFSET()-5;}\n"}};
 			Config.ImplicitImportPaths = {Config.SourceOverlays.front().Path};
 			if (!WriteText(BasePath, BaseSource(21))) return false;
@@ -1081,6 +1081,95 @@ int main(int ArgumentCount, char** Arguments)
 		std::cerr << "C++ session accepted a foreign callable\n"
 		          << ForeignErrors.str();
 		return 1;
+	}
+
+	// Y3: C++ Session ConstructObject read-only const path vs mutable ref write-back path.
+	{
+		std::ostringstream CtorOut;
+		std::ostringstream CtorErr;
+		FStreamEngineHost CtorHost(CtorOut, CtorErr);
+		VeroScriptSession CtorSession(CtorHost);
+		VeroScript::Test::Configure(CtorSession);
+		const char* CtorScript =
+		    "class Holder {\n"
+		    "public:\n"
+		    "    int result = 0;\n"
+		    "    Holder(int& n) { n = n + 2; result = n; }\n"
+		    "    Holder(const int& ro, int val, int& rw) { val = val + 10; rw = rw + ro + val; result = rw; }\n"
+		    "}\n"
+		    "class FailingHolder {\n"
+		    "public:\n"
+		    "    FailingHolder(int& n) { n = 999; throw \"ctor error\"; }\n"
+		    "}\n"
+		    "class ExitingHolder {\n"
+		    "public:\n"
+		    "    ExitingHolder(int& n, int code) { n = 888; exit(code); }\n"
+		    "}\n"
+		    "void main() {}\n";
+		if (!CtorSession.LoadSource(CtorScript, "y3_cpp_ctor.vs").bSuccess)
+		{
+			std::cerr << "failed to load Y3 C++ constructor test script\n" << CtorErr.str();
+			return 1;
+		}
+
+		// 1. Existing const std::vector<FValue>& overload remains read-only.
+		const std::vector<FValue> ConstArgs = {std::int32_t{3}};
+		FObjectHandle ConstObj;
+		FValue FieldVal;
+		if (!CtorSession.ConstructObject("Holder", ConstArgs, ConstObj).bSuccess || !ConstObj ||
+		    !CtorSession.GetField(ConstObj, "result", FieldVal).bSuccess ||
+		    !std::holds_alternative<std::int32_t>(FieldVal) || std::get<std::int32_t>(FieldVal) != 5 ||
+		    std::get<std::int32_t>(ConstArgs[0]) != 3)
+		{
+			std::cerr << "Y3 C++ const ConstructObject path failed\n" << CtorErr.str();
+			return 1;
+		}
+
+		// 2. Mutable std::vector<FValue>& overload commits writable refs only.
+		std::vector<FValue> MutableArgs = {std::int32_t{3}};
+		FObjectHandle MutableObj;
+		if (!CtorSession.ConstructObject("Holder", MutableArgs, MutableObj).bSuccess || !MutableObj ||
+		    !CtorSession.GetField(MutableObj, "result", FieldVal).bSuccess ||
+		    std::get<std::int32_t>(FieldVal) != 5 ||
+		    std::get<std::int32_t>(MutableArgs[0]) != 5)
+		{
+			std::cerr << "Y3 C++ mutable ConstructObject write-back failed\n" << CtorErr.str();
+			return 1;
+		}
+
+		std::vector<FValue> MixedArgs = {std::int32_t{2}, std::int32_t{3}, std::int32_t{4}};
+		FObjectHandle MixedObj;
+		if (!CtorSession.ConstructObject("Holder", MixedArgs, MixedObj).bSuccess || !MixedObj ||
+		    std::get<std::int32_t>(MixedArgs[0]) != 2 ||
+		    std::get<std::int32_t>(MixedArgs[1]) != 3 ||
+		    std::get<std::int32_t>(MixedArgs[2]) != 19)
+		{
+			std::cerr << "Y3 C++ mixed ConstructObject ref mask failed\n" << CtorErr.str();
+			return 1;
+		}
+
+		// 3. Failure and exit(0/13) do not write back or publish OutObject.
+		std::vector<FValue> FailArgs = {std::int32_t{11}};
+		FObjectHandle FailObj;
+		const FRunResult FailRes = CtorSession.ConstructObject("FailingHolder", FailArgs, FailObj);
+		if (FailRes.bSuccess || FailObj || std::get<std::int32_t>(FailArgs[0]) != 11)
+		{
+			std::cerr << "Y3 C++ failing ConstructObject committed partial state\n" << CtorErr.str();
+			return 1;
+		}
+
+		for (const std::int32_t ExitCode : {0, 13})
+		{
+			std::vector<FValue> ExitArgs = {std::int32_t{17}, ExitCode};
+			FObjectHandle ExitObj;
+			const FRunResult ExitRes = CtorSession.ConstructObject("ExitingHolder", ExitArgs, ExitObj);
+			if (!ExitRes.bSuccess || !ExitRes.bExitRequested || ExitRes.ExitCode != ExitCode ||
+			    ExitObj || std::get<std::int32_t>(ExitArgs[0]) != 17)
+			{
+				std::cerr << "Y3 C++ exiting ConstructObject committed partial state\n" << CtorErr.str();
+				return 1;
+			}
+		}
 	}
 
 	return 0;

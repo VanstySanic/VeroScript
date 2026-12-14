@@ -146,7 +146,7 @@ namespace VeroScript::CompilerDetail
 		{
 			return false;
 		}
-		if (TypeName == "auto")
+		if (TypeName == "auto" || TypeName == "auto const" || TypeName == "const auto const" || TypeName == "decltype(auto)")
 		{
 			return true;
 		}
@@ -157,6 +157,10 @@ namespace VeroScript::CompilerDetail
 		if (TypeName.rfind("ref ", 0) == 0)
 		{
 			return TypeNameMentionsAuto(TypeName.substr(4));
+		}
+		if (TypeName.rfind("const ", 0) == 0)
+		{
+			return TypeNameMentionsAuto(TypeName.substr(6));
 		}
 		if (Runtime::IsFunctionTypeName(TypeName))
 		{

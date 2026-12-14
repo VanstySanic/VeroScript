@@ -76,7 +76,7 @@ Mit passenden aktuellen Runtime-Werkzeugen stammen `std::memory`-Vervollständig
 
 ## Kompilierungserweiterungen und generierte Quellen
 
-Aktuelle Werkzeuge unterstützen öffentliche Makros (`#define_export`, `export import`) und Quell-Kompilierungserweiterungen (`import compiler "extension.vs";`). Verwenden Sie passende CLI-/LSP-/DAP-Werkzeuge sowie dieselben Importpfade. Generierte Methoden und virtuelle Module mit einer DAP-`sourceReference` öffnen sich als schreibgeschützte Debug-Schnappschüsse. Diese Schnappschüsse sind keine Projektquellen: Run, Check, Haltepunkte und LSP-Synchronisation sind dafür deaktiviert. Ein Fehler beim Abrufen der Quelle wird gemeldet, ohne die pausierte Session zu beenden. Native Host-Verarbeitungsregistrierungen und Modulumgebungen bleiben Host-Konfiguration; das Plugin stellt sie nicht als zusätzliche semantische JSON-Felder bereit.
+Aktuelle Werkzeuge unterstützen öffentliche Makros (`#export define`, `export import`) und Quell-Kompilierungserweiterungen (`import compiler "extension.vs";`). Verwenden Sie passende CLI-/LSP-/DAP-Werkzeuge sowie dieselben Importpfade. Generierte Methoden und virtuelle Module mit einer DAP-`sourceReference` öffnen sich als schreibgeschützte Debug-Schnappschüsse. Diese Schnappschüsse sind keine Projektquellen: Run, Check, Haltepunkte und LSP-Synchronisation sind dafür deaktiviert. Ein Fehler beim Abrufen der Quelle wird gemeldet, ohne die pausierte Session zu beenden. Native Host-Verarbeitungsregistrierungen und Modulumgebungen bleiben Host-Konfiguration; das Plugin stellt sie nicht als zusätzliche semantische JSON-Felder bereit.
 
 ## Debugging vorbereiteter Hosts
 

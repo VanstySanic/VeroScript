@@ -99,6 +99,45 @@ namespace VeroScript
 		std::optional<FCompileExtensionManifest> CompileExtension;
 	};
 
+	struct FPackageModulePathMapping
+	{
+		std::string OriginalPath;
+		std::string PackagedPath;
+	};
+
+	struct FPackagePathProjection
+	{
+		FPackageModulePathMapping Entry;
+		std::vector<FPackageModulePathMapping> Functions;
+		std::vector<FPackageModulePathMapping> Globals;
+	};
+
+	struct FPackageWorkloadCounters
+	{
+		std::uint64_t ModuleDeepCopies = 0;
+		std::uint64_t ModuleDeepCopyBytes = 0;
+		std::uint64_t PortablePreparations = 0;
+		std::uint64_t PackageEncodes = 0;
+		std::uint64_t PackageDecodes = 0;
+	};
+
+	struct FPreparedPackage;
+
+	struct FPreparedPackageDeleter
+	{
+		void (*Destroy)(FPreparedPackage*) noexcept = nullptr;
+
+		void operator()(FPreparedPackage* Ptr) const noexcept
+		{
+			if (Ptr && Destroy)
+			{
+				Destroy(Ptr);
+			}
+		}
+	};
+
+	using FPreparedPackageHandle = std::unique_ptr<FPreparedPackage, FPreparedPackageDeleter>;
+
 	/**
 	 * Build one deterministic, platform-independent Core application image or .vslib.
 	 * Application images are the inner bytecode payload, not .vsapp containers.
@@ -111,6 +150,42 @@ namespace VeroScript
 		const FPackageBuildOptions& Options,
 		std::vector<std::uint8_t>& OutBytes,
 		std::string& OutError);
+
+	/**
+	 * Prepare a borrowed module for single-pass package encoding without encoding it yet.
+	 * Copies the module at most once (only when package normalization or stripping is required).
+	 */
+	bool PreparePackageForEncoding(
+		const FBytecodeModule& Module,
+		const FPackageBuildOptions& Options,
+		FPreparedPackageHandle& OutPrepared,
+		std::string& OutError);
+
+	/**
+	 * Prepare an exclusively owned module in place for single-pass package encoding (zero whole-module copies).
+	 */
+	bool PrepareOwnedPackageForEncoding(
+		std::unique_ptr<FBytecodeModule> Module,
+		const FPackageBuildOptions& Options,
+		FPreparedPackageHandle& OutPrepared,
+		std::string& OutError);
+
+	/**
+	 * Encode an already-prepared package once with final host metadata.
+	 * On failure, OutBytes is left untouched.
+	 */
+	bool EncodePreparedPackage(
+		const FPreparedPackage& Prepared,
+		const std::map<std::string, std::vector<std::uint8_t>>& HostMetadata,
+		std::vector<std::uint8_t>& OutBytes,
+		std::string& OutError);
+
+	const FBytecodeModule* GetPreparedPackageModule(const FPreparedPackage& Prepared) noexcept;
+	const FPackagePathProjection* GetPreparedPackagePathProjection(const FPreparedPackage& Prepared) noexcept;
+
+	FPackageWorkloadCounters GetPackageWorkloadCounters() noexcept;
+	void ResetPackageWorkloadCounters() noexcept;
+	std::uint64_t EstimateBytecodeModuleBytes(const FBytecodeModule& Module) noexcept;
 
 	/**
 	 * Strictly parse a canonical Core application image or .vslib. Unknown host metadata is preserved

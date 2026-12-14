@@ -35,8 +35,25 @@ int main()
 
 前导 `@` 前缀边界因查询方法而异：
 
-- `has_annotation(name)` 允许省略前导 `@`（例如 `has_annotation("@GuiWidget")` 与 `has_annotation("GuiWidget")` 均可匹配 `@GuiWidget`）。
-- `find_annotations(name)` 与 `annotation_info.matches_name(name)` 要求与所保存注解名的 `@` 前缀形式保持一致：对于以 `@` 保存的 `@GuiWidget`，在 `case_sensitive = false` 下 `find_annotations("@guiwidget")` 与 `matches_name("@gUIwIDGET")` 匹配成功，而 `find_annotations("guiwidget")` 返回空数组。未带 `@` 注册的宏风格注解（如 `guimeta(...)`）则按无 `@` 形式匹配。
+- `has_annotation(name)` 允许省略前导 `@`（例如 `has_annotation("@Note")` 与 `has_annotation("Note")` 均可匹配 `@Note`）。
+- `find_annotations(name)` 与 `annotation_info.matches_name(name)` 要求与所保存注解名的 `@` 前缀形式完全一致：对于以 `@` 保存的 `@Note`，`find_annotations("@Note")` 命中，而 `find_annotations("Note")` 返回空数组。在 `case_sensitive = false` 下，`find_annotations("@guiwidget")` 与 `matches_name("@gUIwIDGET")` 匹配 `@GuiWidget`，而 `find_annotations("guiwidget")` 返回空数组。未带 `@` 注册的宏风格注解（如 `guimeta(...)`）则按无 `@` 形式匹配。
+
+```VeroScript
+@Note(text="example")
+class Marked
+{
+};
+
+int main()
+{
+	type<Marked> info = type<Marked>();
+	assert(info.has_annotation("@Note"));
+	assert(info.has_annotation("Note"));
+	assert(len(info.find_annotations("@Note")) == 1);
+	assert(len(info.find_annotations("Note")) == 0);
+	return 0;
+}
+```
 
 ## 枚举成员与形参前置注解
 

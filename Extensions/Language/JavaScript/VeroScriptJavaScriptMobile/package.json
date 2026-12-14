@@ -1,6 +1,6 @@
 {
 	"name": "veroscript-react-native",
-	"version": "0.7.1",
+	"version": "0.8.1",
 	"type": "module",
 	"description": "React Native pure C++ Turbo Native Module (JSI) bindings for VeroScript on Android and iOS",
 	"license": "MIT",

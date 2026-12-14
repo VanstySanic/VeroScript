@@ -1,6 +1,6 @@
 # VeroScript for Java
 
-Desktop Java SDK (JDK 17+, `--release 17`), JNI runtime bridge, and source/AOT tools for VeroScript 0.7.1.
+Desktop Java SDK (JDK 17+, `--release 17`), JNI runtime bridge, and source/AOT tools for VeroScript 0.8.1.
 
 `VeroScriptJava` embeds the stable VeroScript Interop C ABI (`0x00000102`, ABI 0.1.2) through JNI, exposing sessions, values, callbacks, host bindings, packages, reflection, and Core-native AOT execution (`AotProgram`). Deploy the common JAR (`veroscript-java-<version>.jar`) alongside the matching platform native classifier JAR (or override paths via `-Dveroscript.native.directory` / `-Dveroscript.stdlib.directory`). The companion `VeroScriptJavaTools` host archive provides `org.veroscript.tools.JavaTools` (`frontend`, `bindgen`, `transpile`) and `VeroScriptJavaAotGenerate`.
 

@@ -121,9 +121,71 @@ int main()
 
 VeroScript besitzt keinen allgemeinen Skript-Zeigertyp, und Referenzen unterstützen keine Zeigerarithmetik. Siehe [Referenzen](references.md) für zweistufiges `const`, explizite Disambiguierung mit `&x` und Überladungsrangfolge.
 
-## Variadische Parameter
+## Rückgabetyp-Ableitung und nachgestellte Rückgabetypen
 
-Eine Funktion kann `T... name` verwenden, um eine Folge variadischer Argumente mit einem gemeinsamen Elementtyp zu deklarieren:
+Freie Funktionen, statische Methoden, nicht-virtuelle Methoden und generische Funktionen können ihren Rückgabetyp mit `auto`, `auto&`, `const auto&` oder `decltype(auto)` ableiten oder einen expliziten nachgestellten Rückgabetyp mit `auto name(...) -> ReturnType` deklarieren:
+
+```VeroScript
+auto scale(int x) -> double
+{
+	return x * 1.5;
+}
+
+auto double_it(int x)
+{
+	return x * 2;
+}
+
+int GlobalCounter = 1;
+decltype(auto) counter_ref()
+{
+	return (GlobalCounter);
+}
+
+int main()
+{
+	assert(double_it(3) == 6);
+	assert(scale(2) == 3.0);
+	counter_ref() = 9;
+	assert(GlobalCounter == 9);
+	return 0;
+}
+```
+
+- Gewöhnliches `auto` entfernt Referenzen und Top-Level-`const`; `decltype(auto)` bewahrt den exakten Typ (einschließlich Referenzeigenschaft) des Rückgabeausdrucks und erzwingt weiterhin Lebensdauerprüfungen für Referenzrückgaben.
+- Alle erreichbaren `return`-Anweisungen müssen exakt denselben Typ liefern; leere Rümpfe oder bloßes `return` leiten `void` ab.
+- Bloße geschweifte Listen (`return {3, 4};`), bloßes `null`/`nullptr`, `-> auto`, `auto main(...)`, virtuelle/Schnittstellen-Methoden sowie native Deklarationen können keine Rückgabetyp-Ableitung verwenden.
+
+## Verkürzte generische Parameter
+
+Gewöhnliche freie Funktionen und nicht-virtuelle Methoden dürfen `auto`-, `auto&`- oder `const auto&`-Parameter als Kurzform für Template-Parameter verwenden:
+
+```VeroScript
+auto add_any(auto a, auto b)
+{
+	return a + b;
+}
+
+void bump_any(auto& value)
+{
+	value += 1;
+}
+
+int main()
+{
+	int n = 2;
+	bump_any(n);
+	assert(add_any(n, 4) == 7);
+	assert(add_any(1, 2.5) == 3.5);
+	return 0;
+}
+```
+
+Jeder `auto`-Parameter führt einen unabhängigen Template-Parameter ein. `auto...`, verschachtelte Platzhalter wie `array<auto>` sowie verkürzte `auto`-Parameter an virtuellen Methoden, `main` oder Konstruktoren werden nicht unterstützt.
+
+## Typisierte variadische Parameter vs. Parameterpakete
+
+Eine Funktion kann `T... name` verwenden, um eine homogene Folge von Argumenten mit einem gemeinsamen Elementtyp zu deklarieren:
 
 ```VeroScript
 void print_all(string... values)
@@ -135,7 +197,7 @@ void print_all(string... values)
 }
 ```
 
-Innerhalb der Funktion verhält sich der variadische Parameter wie ein Array seines Elementtyps. Ein variadischer Parameter muss an letzter Stelle stehen.
+Innerhalb der Funktion verhält sich ein homogener typisierter variadischer Parameter (`T... name`) wie ein `array<T>` (daher werden `values...` und `sizeof...(values)` darauf abgelehnt). Er muss der letzte Parameter sein, kann keinen Standardwert besitzen und darf keine Referenz sein (`T&...` ist ausschließlich Template-Parameterpaketen vorbehalten). Für heterogene elementweise Parameterpakete (`template<typename... Ts> void f(Ts... args)`) und Fold-Ausdrücke siehe [Generics](generics.md).
 
 ## Funktionswerte und Lambdas
 

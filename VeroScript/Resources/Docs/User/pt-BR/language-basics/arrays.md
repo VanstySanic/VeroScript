@@ -15,10 +15,10 @@ print(values[0]);
 print(len(values));
 ```
 
-A inicialização com chaves também é suportada:
+A inicialização com chaves (tanto copy-list quanto inicialização direta com chaves, avaliadas estritamente da esquerda para a direita) também é suportada; formas entre parênteses com múltiplos elementos como `array<int> a(3, 4);` são rejeitadas:
 
 ```VeroScript
-array<int> values = array<int>{1, 2, 3};
+array<int> values{1, 2, 3};
 ```
 
 As operações comuns incluem:
@@ -40,10 +40,10 @@ Arrays dinâmicos são armazenados por meio de um handle de contêiner compartil
 
 ## Arrays nativos de tamanho fixo
 
-Um array nativo coloca seu comprimento após o tipo do elemento:
+Um array nativo coloca seu comprimento após o tipo do elemento e oferece suporte tanto a `= {...}` quanto à inicialização direta com chaves (`int numbers[3]{10, 20, 30};`), além de structured bindings de nível único (`auto [a, b, c] = numbers;`):
 
 ```VeroScript
-int numbers[3] = {10, 20, 30};
+int numbers[3]{10, 20, 30};
 ```
 
 O comprimento faz parte do tipo. `int[3]`, `int[4]` e `array<int>` são tipos diferentes. Arrays nativos podem ser campos de struct e podem ser multidimensionais:
@@ -74,7 +74,7 @@ string first = names[0];
 names[1] = "Grace";
 ```
 
-O resultado de uma expressão de indexação tem o tipo do elemento. O índice deve ser um inteiro dentro do intervalo válido do array atual; um acesso fora do intervalo gera um erro de tempo de execução.
+O resultado de uma expressão de indexação tem o tipo do elemento. Índices não inteiros (como `string`, `bool` ou `double`) são rejeitados em tempo de compilação; um índice inteiro fora do intervalo válido do array atual gera um erro de tempo de execução.
 
 ## Iteração por intervalo
 

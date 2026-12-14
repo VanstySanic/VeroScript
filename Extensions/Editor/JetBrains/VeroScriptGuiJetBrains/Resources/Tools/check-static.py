@@ -10,8 +10,37 @@ import sys
 import xml.etree.ElementTree as ET
 
 
+def _active_message_placeholders(pattern):
+	"""Return MessageFormat placeholders outside single-quoted literal spans; reject unclosed quotes."""
+	placeholders = []
+	in_quote = False
+	index = 0
+	length = len(pattern)
+	while index < length:
+		ch = pattern[index]
+		if ch == "'":
+			if index + 1 < length and pattern[index + 1] == "'":
+				index += 2
+			else:
+				in_quote = not in_quote
+				index += 1
+			continue
+		if not in_quote and ch == "{":
+			match = re.match(r'\{\d+\}', pattern[index:])
+			if match:
+				placeholders.append(match.group(0))
+				index += len(match.group(0))
+				continue
+		index += 1
+	assert not in_quote, (pattern, "Unclosed MessageFormat quote")
+	return placeholders
+
+
 def check(plugin):
 	repo = plugin.parents[3]
+	locale_registry = json.loads((repo / "Resources/locales.json").read_text(encoding="utf-8"))
+	locale_tags = [entry["tag"] for entry in locale_registry["locales"]]
+	assert locale_tags and "en-US" in locale_tags, "Invalid locale registry"
 	descriptor = ET.parse(plugin / "Resources/META-INF/plugin.xml").getroot()
 	assert descriptor.findtext("id") == "com.vanstysanic.veroscript.gui"
 	assert "com.vanstysanic.veroscript" in [node.text for node in descriptor.findall("depends")]
@@ -35,13 +64,22 @@ def check(plugin):
 		keys = [key for key, _, _ in pairs]
 		assert len(keys) == len(set(keys)), path
 		bundles[path.name] = {key: value for key, _, value in pairs}
-	assert len(bundles) == 6
+	expected_bundles = {
+		"VeroScriptGuiBundle.properties" if tag == "en-US"
+		else f"VeroScriptGuiBundle_{tag.replace('-', '_')}.properties"
+		for tag in locale_tags
+	}
+	assert set(bundles.keys()) == expected_bundles, (sorted(bundles.keys()), sorted(expected_bundles))
 	reference = bundles["VeroScriptGuiBundle.properties"]
 	for filename, bundle in bundles.items():
 		assert bundle.keys() == reference.keys(), filename
 		for key, value in bundle.items():
-			assert re.findall(r'\{\d+\}', value) == re.findall(r'\{\d+\}', reference[key]), (filename, key)
-			assert "'" not in value, (filename, key, "Review MessageFormat quoting")
+			expected_placeholders = re.findall(r'\{\d+\}', reference[key])
+			assert re.findall(r'\{\d+\}', value) == expected_placeholders, (filename, key)
+			if expected_placeholders:
+				assert _active_message_placeholders(value) == expected_placeholders, (
+					filename, key, "MessageFormat quoting swallows placeholder"
+				)
 	for path in sources:
 		for key in re.findall(r'message\("([\w.]+)"', path.read_text(encoding="utf-8")):
 			assert key in reference, (path, key)
@@ -55,8 +93,15 @@ def check(plugin):
 			".kt", ".kts", ".properties", ".md", ".xml", ".svg", ".py", ".json"
 		}:
 			assert all(line == line.rstrip() for line in path.read_text(encoding="utf-8").splitlines()), path
-	docs = list((plugin / "Resources/Docs").glob("*/*/index.md"))
-	assert len(docs) == 12
+	docs_root = plugin / "Resources/Docs"
+	docs = sorted(docs_root.glob("*/*/index.md"))
+	expected_docs = {
+		f"{section}/{tag}/index.md"
+		for section in ("User", "Developer")
+		for tag in locale_tags
+	}
+	actual_docs = {path.relative_to(docs_root).as_posix() for path in docs}
+	assert actual_docs == expected_docs, (sorted(actual_docs), sorted(expected_docs))
 	link_count = 0
 	for path in docs + [plugin / "README.md"]:
 		for target in re.findall(r'\]\(([^)]+)\)', path.read_text(encoding="utf-8")):
@@ -68,9 +113,7 @@ def check(plugin):
 	route = "$module/" + module_manifest["module"] + "/Resources/Docs/manifest.json"
 	documentation = json.loads((repo / "Resources/Docs/documentation.json").read_text(encoding="utf-8"))
 	assert documentation["modules"].count(route) == 1
-	locale_registry = json.loads((repo / "Resources/locales.json").read_text(encoding="utf-8"))
-	for entry in locale_registry["locales"]:
-		locale = entry["tag"]
+	for locale in locale_tags:
 		root_guide = repo / "Resources/Docs/User" / locale / "index.md"
 		assert "VeroScriptGuiJetBrains/Resources/Docs/User/" + locale + "/index.md" in root_guide.read_text(encoding="utf-8"), root_guide
 	generator = runpy.run_path(str(plugin / "Resources/Tools/update-catalog.py"))

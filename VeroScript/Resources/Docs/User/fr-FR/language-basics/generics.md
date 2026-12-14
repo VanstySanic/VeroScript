@@ -24,7 +24,7 @@ Duo<string> text_pair = Duo<string>("score", 10);
 Duo<int, string> number_pair = Duo<int, string>(10, "points");
 ```
 
-Les paramètres de type de fin peuvent avoir des types par défaut, et une valeur par défaut peut faire référence à un paramètre de type antérieur. Les arguments de type explicites forment un préfixe ; les arguments ultérieurs peuvent être déduits du contexte ou des arguments d'appel.
+Les paramètres de type de fin peuvent avoir des types par défaut, et une valeur par défaut peut faire référence à un paramètre de type antérieur. Les arguments de type explicites forment un préfixe ; les arguments ultérieurs peuvent être déduits du contexte ou des arguments d'appel. Les classes génériques, les structures et le type intégré `pair` prennent également en charge la **déduction d'arguments de modèle de classe (CTAD)** à partir des arguments de constructeur ou d'agrégat (par exemple `Duo("score", 10)` déduit `Duo<string, int>`, et `pair(1, "x")` / `pair{1, "x"}` déduit `pair<int, string>`).
 
 ## Fonctions génériques
 
@@ -131,7 +131,7 @@ int main()
 - La condition doit s'évaluer en un `bool` à la compilation (les entiers ne sont pas convertis implicitement). L'évaluation en court-circuit standard (`&&`, `||`, `!`) s'applique, de sorte que `requires (N != 0 && 64 / N > 0)` s'évalue sûrement à `false` lorsque `N == 0`.
 - Lorsque la condition entière est une unique référence de concept, les parenthèses extérieures peuvent être omises (`requires Readable<T>`).
 - Les contraintes sont vérifiées dans l'ordre : `where` d'abord, puis les raccourcis de concepts de la liste de paramètres de gauche à droite, puis la clause finale `requires`. Une contrainte `false` élimine le candidat sans instancier son corps, permettant de sélectionner d'autres surcharges viables.
-- **Limites du périmètre v1** : les clauses `requires` en préfixe autonomes, les contraintes sur modèles d'alias, les contraintes sur déclarations non modèles et la déclaration de deux surcharges de signature par ailleurs identique distinguées uniquement par des clauses `requires` différentes ne sont pas prises en charge en 0.7.1.
+- **Limites du périmètre v1** : les clauses `requires` en préfixe autonomes, les contraintes sur modèles d'alias, les contraintes sur déclarations non modèles et la déclaration de deux surcharges de signature par ailleurs identique distinguées uniquement par des clauses `requires` différentes ne sont pas prises en charge actuellement.
 
 ### Déclarations `concept` et vérifications `requires(T x) { ... }`
 
@@ -170,7 +170,49 @@ int main()
 - Les formes `template<T> concept Name = ...;` et `concept Name<T> = ...;` sont toutes deux prises en charge.
 - `concept` et `requires` sont des mots-clés contextuels : les fonctions, variables ou types ordinaires nommés `concept` ou `requires` restent valides en dehors des positions de contrainte.
 - Les sondes de concept vérifient la validité des expressions et l'accès sans exécuter de constructeurs, de méthodes ni de callbacks hôte.
-- Pour les concepts intégrés de clés de conteneurs (`std::Equatable<T>` et `std::Hashable<K>`), voir [Conteneurs](containers.md).
+- Pour les concepts intégrés de clés de conteneurs (`std::Equatable<T>` et `std::Hashable<K>`), voir [Conteneurs](containers.md). Pour les requêtes et transformations de types à la compilation (`std::traits`), voir [Traits de type à la compilation](../standard-library/traits.md).
+
+## Paquets de paramètres variadiques et expressions de pliage
+
+Les déclarations de modèles prennent en charge les **paquets de paramètres** en fin de liste pour les types (`typename... Ts`, `class... Ts`, `Concept... Ts` ou `<Ts...>` après le nom), les valeurs à la compilation (`int... Ns`) et les paramètres de fonction (`Ts... args`, `Ts&... refs`) :
+
+- **Taille et expansion de paquet** : `sizeof...(Ts)` et `sizeof...(args)` s'évaluent au nombre d'éléments connu à la compilation. Les motifs suivis de `...` se développent élément par élément (par exemple `forward(args...)`, `array<int>{args...}` ou `Point{xs, ys}...`).
+- **Quatre formes d'expressions de pliage** (toujours entre parenthèses) :
+  - Pliage unaire à gauche : `(... op pack)` — par exemple `(... - xs)` pour `10, 3, 2` donne `((10 - 3) - 2) == 5`.
+  - Pliage unaire à droite : `(pack op ...)` — par exemple `(xs - ...)` pour `10, 3, 2` donne `(10 - (3 - 2)) == 9`.
+  - Pliage binaire à gauche : `(init op ... op pack)` — par exemple `(20 - ... - xs)` donne `(((20 - 10) - 3) - 2) == 5`.
+  - Pliage binaire à droite : `(pack op ... op init)` — par exemple `(xs - ... - 20)` donne `(10 - (3 - (2 - 20))) == -11`.
+- **Paquets vides** : `&&` unaire se plie en `true`, `||` unaire se plie en `false`, les pliages binaires évaluent `init` une seule fois et les pliages arithmétiques unaires vides sont rejetés.
+- **Distinction par rapport aux variadiques typés** : un variadique typé homogène `int... xs` rassemble les arguments dans un `array<int>` (et ne prend en charge ni `xs...` ni `sizeof...(xs)`), tandis qu'un paquet de paramètres de modèle `Ts... xs` développe indépendamment chaque argument hétérogène.
+
+```VeroScript
+template<typename... Ts>
+auto left_sub(Ts... xs)
+{
+	return (... - xs);
+}
+
+template<typename... Ts>
+auto right_sub(Ts... xs)
+{
+	return (xs - ...);
+}
+
+template<typename... Ts>
+int count_args(Ts... xs)
+{
+	return sizeof...(xs);
+}
+
+int main()
+{
+	assert(left_sub(10, 3, 2) == 5);
+	assert(right_sub(10, 3, 2) == 9);
+	assert(count_args(1, "a", true) == 3);
+	assert(count_args() == 0);
+	return 0;
+}
+```
 
 ## Membres et interfaces génériques
 

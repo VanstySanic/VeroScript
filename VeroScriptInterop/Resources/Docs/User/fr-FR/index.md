@@ -265,15 +265,15 @@ La réutilisation exige `vs_interop_jit_policy.reuse_session_code` non nul (vale
 ### Macros publiques et paquets
 
 `defines` et `predefined_macros` initialisent le prétraitement de chaque module
-source. `#define` reste privé ; `#define_export` publie la définition finale du
-module. Un `import` explicite active les macros publiques après sa chaîne de
+source. `#define` reste privé ; `#export define` publie la définition finale du
+module (l'ancien `#define_export` est rejeté à la compilation en 0.8.1). Un `import` explicite active les macros publiques après sa chaîne de
 chemin ; `export import` et `#include` les réexportent aussi.
 `implicit_import_paths` importe uniquement les déclarations. Ces règles valent
 aussi pour `source_overlays`. Les macros publiques de type fonction se développent
 dans l'environnement appelant sans capturer les macros auxiliaires privées.
 Deux origines différentes portant le même nom entrent en conflit ; utilisez
 `#undef` avant un remplacement volontaire. Une fermeture de dépendances source
-cyclique contenant un `#define_export`, même inactif, est rejetée indépendamment
+cyclique contenant un `#export define`, même inactif, est rejetée indépendamment
 de `allow_circular_imports`.
 
 Les paquets bibliothèque construits par l'ABI C conservent les macros publiques

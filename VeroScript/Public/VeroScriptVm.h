@@ -474,7 +474,8 @@ namespace VeroScript
 		    FObjectHandle& OutObject,
 		    FHotReloadState* PersistentState,
 		    const std::vector<FNativeFunction>* Natives = nullptr,
-		    FHotReloadRollback* InitializationRollback = nullptr);
+		    FHotReloadRollback* InitializationRollback = nullptr,
+		    std::vector<FValue>* OutArguments = nullptr);
 
 		/**
 		 * Like ExecuteInstanceMethod but for a free function (bare or mangled name + arity).
@@ -1435,7 +1436,8 @@ namespace VeroScript
 		bool ConstructObjectInternal(const FBytecodeModule& Module, std::string_view TypeName,
 		    const std::vector<FValue>& Arguments, FObjectHandle& OutObject, FHotReloadState* PersistentState,
 		    const std::vector<FNativeFunction>* Natives, FHotReloadRollback* InitializationRollback,
-		    bool bHostStorage, bool bDetachedPrototype = false);
+		    bool bHostStorage, bool bDetachedPrototype = false,
+		    std::vector<FValue>* OutArguments = nullptr);
 		FObjectHandle CreateObject(std::uint16_t TypeIndex, const FSourceLocation& Location,
 		    bool bUninitialized = false, bool bHostStorage = false, bool bDetachedPrototype = false);
 		bool CopyConstructFields(const FObjectHandle& Target, const FObjectHandle& Source,

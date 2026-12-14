@@ -124,6 +124,19 @@ namespace VeroScript
 		const std::vector<FCompileBlockView>* Blocks = nullptr;
 
 	};
+	struct FCompileProcessorCapabilities
+	{
+		// Independent versioned capability matrix; undeclared fields default conservatively.
+		std::uint32_t CapabilityVersion = 1;
+		bool bRequiresSyntaxNodes = true;
+		bool bBodyPhaseCanAffectDeclarations = true;
+		std::uint32_t BodyReadPhases =
+			CompilePhaseMask(ECompileProcessingPhase::Types) |
+			CompilePhaseMask(ECompileProcessingPhase::Members) |
+			CompilePhaseMask(ECompileProcessingPhase::Bodies);
+		bool bReadsComments = true;
+		bool bPositionSensitive = true;
+	};
 	struct FCompileProcessorDesc
 	{
 		std::shared_ptr<void> ModuleOwner;
@@ -137,6 +150,7 @@ namespace VeroScript
 		// Native processors interpreting authored references may read with the
 		// source module's authority. The same dependency ledger and limits apply.
 		bool ReadDependenciesAsSource = false;
+		FCompileProcessorCapabilities Capabilities;
 	};
 
 	struct FCompileProcessingOptions
@@ -204,6 +218,10 @@ namespace VeroScript
 		}
 		std::string GetFingerprint() const;
 		bool HasPhase(ECompileProcessingPhase) const;
+		bool RequiresSyntaxNodes() const;
+		bool ReadsBodyInPhase(ECompileProcessingPhase) const;
+		bool BodyPhaseCanAffectDeclarations() const;
+		bool ReadsComments() const;
 	private:
 		bool bFrozen = false;
 		std::vector<FCompileProcessorDesc> Processors;

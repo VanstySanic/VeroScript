@@ -72,7 +72,7 @@ Um einen Paket-Schreiber bereitzustellen, setzen Sie `FServices::WriteModulePack
 }
 ```
 
-- **Inkrementelle Archiv-Ressourcenaktualisierung (`BUILD-01`)**: Reine Archiv-Ressourceneinträge unter `files` aktualisieren `.vsapp`-Archive ohne Neukompilierung von `program/entry.bin` nur dann, wenn der vollständige dreiphasige Kompilierungseingabe-Nachweis (`CompileInputProofVersion = 2`) unverändert ist und kein Kompilierungsprozessor mit `Cacheable = false` aktiv war. Doppelt genutzte Dateien, ungeprüfte Lesezugriffe oder nicht zwischenspeicherbare Prozessoren fallen automatisch auf einen vollständigen Neubau zurück.
+- **Inkrementelle Archiv-Ressourcenaktualisierung (`BUILD-01`)**: Reine Archiv-Ressourceneinträge unter `files` aktualisieren `.vsapp`-Archive ohne Neukompilierung von `program/entry.bin` nur dann, wenn der vollständige dreiphasige Kompilierungseingabe-Nachweis (`CompileInputProofVersion = 3`, Build-Quittung `cacheRevision = 7`) unverändert ist und kein Kompilierungsprozessor mit `Cacheable = false` aktiv war. Doppelt genutzte Dateien, ungeprüfte Lesezugriffe oder nicht zwischenspeicherbare Prozessoren fallen automatisch auf einen vollständigen Neubau zurück.
 
 <!-- docs-navigation -->
 

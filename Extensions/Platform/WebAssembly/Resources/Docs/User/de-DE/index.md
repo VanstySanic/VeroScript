@@ -297,7 +297,7 @@ Ungültige Farbnamen, Löschmodi, Cursorkoordinaten, Argumenttypen oder Argument
 
 <a id="compiler-and-application-services"></a>
 
-Beide Engines unterstützen kleingeschriebenes `pair<T, U>` / `std::pair`, `std::attribute<T>`, `std::bind_method` sowie die eingebetteten Module `attribute.vs`, `callable.vs`, `i18n.vs` und `compiler.vs`. `std::i18n::context` für Anwendungen unterstützt literalen Text, typisierte benannte Formatierung und unabhängige Schnappschüsse; seine Sprache ändert nicht die SDK-Diagnosesprache. Das SDK stellt keine Anwendungsressourcen- oder Formatierungs-Provider bereit.
+Beide Engines unterstützen kleingeschriebenes `pair<T, U>` / `std::pair`, `std::attribute<T>`, `std::bind_method` sowie die eingebetteten Module `attribute.vs`, `callable.vs`, `i18n.vs`, `compiler.vs` und `traits.vs`. `std::i18n::context` für Anwendungen unterstützt literalen Text, typisierte benannte Formatierung und unabhängige Schnappschüsse; seine Sprache ändert nicht die SDK-Diagnosesprache. Das SDK stellt keine Anwendungsressourcen- oder Formatierungs-Provider bereit.
 
 `import compiler "builder.vs";` kann während `checkSource`, `compileSource` oder `runSource` eine Skript-Kompilierungserweiterung aus `files` laden. Eine Prüfung kann daher Erweiterungscode ausführen, obwohl sie `main` der Anwendung nicht aufruft. Core wendet seine Standard-Erweiterungslimits und Fähigkeitsrichtlinien an. Verwenden Sie einen Web Worker, wenn die Kompilierung durch das Frontend unterbrechbar bleiben muss. Fehler in Erweiterungen erzeugen Diagnosen und belassen die Laufzeit wiederverwendbar.
 

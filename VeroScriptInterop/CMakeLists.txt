@@ -273,6 +273,37 @@ if(BUILD_TESTING)
 	vs_apply_cxx_defaults(VeroScriptInteropMemoryTests)
 	vs_set_solution_folder(VeroScriptInteropMemoryTests "Tests")
 	add_test(NAME VeroScriptInteropMemoryTests COMMAND VeroScriptInteropMemoryTests)
+
+	# Test-only static compilation of Interop sources with a local snapshot
+	# allocation-failure hook so the production VeroScriptInterop library has no
+	# test switches.
+	add_executable(VeroScriptInteropCallableFaultTests
+		${_VeroScriptInterop_sources}
+		Private/Tests/VeroScriptInteropCallableFaultTests.cpp)
+	target_compile_definitions(VeroScriptInteropCallableFaultTests PRIVATE
+		VS_INTEROP_STATIC=1
+		VEROSCRIPT_INTEROP_TEST_CALLABLE_MASK_FAULT=1)
+	target_include_directories(VeroScriptInteropCallableFaultTests PRIVATE
+		"${CMAKE_CURRENT_SOURCE_DIR}/Public"
+		"${CMAKE_CURRENT_SOURCE_DIR}/Private")
+	if(COMMAND vs_use_shared_private_headers)
+		vs_use_shared_private_headers(VeroScriptInteropCallableFaultTests)
+	else()
+		target_include_directories(VeroScriptInteropCallableFaultTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../Shared/Private")
+	endif()
+	target_link_libraries(VeroScriptInteropCallableFaultTests PRIVATE VeroScriptCpp)
+	if(VEROSCRIPT_INTEROP_DEFAULT_VM)
+		target_link_libraries(VeroScriptInteropCallableFaultTests PRIVATE VeroScriptBytecodeVm)
+		target_compile_definitions(VeroScriptInteropCallableFaultTests PRIVATE VEROSCRIPT_WITH_BYTECODE_VM=1)
+	endif()
+	if(TARGET VeroScriptApplication)
+		target_link_libraries(VeroScriptInteropCallableFaultTests PRIVATE VeroScriptApplication)
+		target_compile_definitions(VeroScriptInteropCallableFaultTests PRIVATE VEROSCRIPT_WITH_APPLICATION=1)
+	endif()
+	target_compile_features(VeroScriptInteropCallableFaultTests PRIVATE cxx_std_17)
+	vs_apply_cxx_defaults(VeroScriptInteropCallableFaultTests)
+	vs_set_solution_folder(VeroScriptInteropCallableFaultTests "Tests")
+	add_test(NAME VeroScriptInteropCallableFaultTests COMMAND VeroScriptInteropCallableFaultTests)
 	add_executable(VeroScriptInteropNumericsTests Private/Tests/VeroScriptInteropNumericsTests.cpp)
 	add_executable(VeroScriptInteropVariantTests Private/Tests/VeroScriptInteropVariantTests.cpp)
 	target_link_libraries(VeroScriptInteropVariantTests PRIVATE VeroScriptInterop)

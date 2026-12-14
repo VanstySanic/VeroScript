@@ -10,6 +10,10 @@
 
 namespace VeroScript::Interop
 {
+#if defined(VEROSCRIPT_INTEROP_TEST_CALLABLE_MASK_FAULT)
+	extern bool ShouldFailCallableMaskSnapshotForTest() noexcept;
+#endif
+
 	namespace
 	{
 		vs_interop_status StoreCallContextError(
@@ -184,6 +188,81 @@ namespace VeroScript::Interop
 			}
 			Out = *Object;
 			return true;
+		}
+
+		vs_interop_status CallSessionMethod(
+		    ::vs_interop_session* Session,
+		    const ::vs_interop_value* ObjectValue,
+		    const vs_interop_string_view MethodName,
+		    ::vs_interop_value* const* Arguments,
+		    const std::uint64_t ArgumentCount,
+		    ::vs_interop_value* OutReturn,
+		    vs_interop_run_result* OutResult,
+		    const bool bBypassInterceptor)
+		{
+			if (!Session || !Session->State || !IsValidText(MethodName) || MethodName.size == 0 ||
+			    (OutReturn && !IsWritableValue(OutReturn)) || !IsValidRunResultOutput(OutResult))
+			{
+				return VS_INTEROP_STATUS_INVALID_ARGUMENT;
+			}
+			const auto StateHandle = Session->State;
+			auto& State = *StateHandle;
+			if (const auto Status = RequireOwnerThread(State);
+			    Status != VS_INTEROP_STATUS_OK)
+			{
+				return Status;
+			}
+			try
+			{
+				FObjectHandle Object;
+				if (!GetObject(ObjectValue, Object, State))
+				{
+					SetError(State, "method receiver is not a script object");
+					return VS_INTEROP_STATUS_TYPE_MISMATCH;
+				}
+				std::vector<FValue> Values;
+				if (const auto Status = BuildArguments(Arguments, ArgumentCount, Values, true, &State);
+				    Status != VS_INTEROP_STATUS_OK)
+				{
+					return Status;
+				}
+				const std::string Name = CopyString(MethodName);
+				std::vector<std::uint8_t> WritableRefMask;
+				if (const auto* Module = State.Session.GetLoadedModule();
+				    Module && Values.size() <= std::numeric_limits<std::uint8_t>::max())
+				{
+					std::uint16_t FunctionIndex = static_cast<std::uint16_t>(-1);
+					if (ModuleMeta::TryResolveInstanceMethodOnType(
+					        *Module, Object->GetTypeName(), Name, static_cast<std::uint8_t>(Values.size()),
+					        FunctionIndex, Values.empty() ? nullptr : Values.data()) == EMethodResolveStatus::Found &&
+					    FunctionIndex < Module->Functions.size())
+					{
+						WritableRefMask = BuildWritableRefMask(Module->Functions[FunctionIndex]);
+					}
+				}
+				if (const auto AliasStatus = ValidateWritableOutputAliasing(
+				        Arguments, ArgumentCount, WritableRefMask, OutReturn);
+				    AliasStatus != VS_INTEROP_STATUS_OK)
+				{
+					SetError(State, "overlapping writable Interop output handles are not allowed");
+					InitializeFailedRunResult(OutResult);
+					return AliasStatus;
+				}
+				FValue Return = std::int32_t{0};
+				const FScopedSessionActivity Activity(State, OutResult);
+				const FStagedValueResults Staging(State, Return, &Values);
+				const FRunResult Result = bBypassInterceptor
+				    ? State.Session.CallMethodBypassingInterceptor(
+				          Object, Name, Values, OutReturn ? &Return : nullptr)
+				    : State.Session.CallMethod(
+				          Object, Name, Values, OutReturn ? &Return : nullptr);
+				return FinishCall(State, Result, Arguments,
+				    ArgumentCount, Values, WritableRefMask, Return, OutReturn, OutResult);
+			}
+			catch (...)
+			{
+				return TranslateException(&State, OutResult);
+			}
 		}
 	}
 
@@ -366,66 +445,8 @@ extern "C"
 	    vs_interop_value* out_return,
 	    vs_interop_run_result* out_result)
 	{
-		if (!session || !session->State || !VeroScript::Interop::IsValidText(method_name) || method_name.size == 0 || (out_return && !VeroScript::Interop::IsWritableValue(out_return)) || !VeroScript::Interop::IsValidRunResultOutput(out_result))
-		{
-			return VS_INTEROP_STATUS_INVALID_ARGUMENT;
-		}
-		const auto StateHandle = session->State;
-		auto& State = *StateHandle;
-		if (const auto Status = VeroScript::Interop::RequireOwnerThread(State);
-		    Status != VS_INTEROP_STATUS_OK)
-		{
-			return Status;
-		}
-		try
-		{
-			VeroScript::FObjectHandle Object;
-			if (!VeroScript::Interop::GetObject(object, Object, State))
-			{
-				VeroScript::Interop::SetError(State, "method receiver is not a script object");
-				return VS_INTEROP_STATUS_TYPE_MISMATCH;
-			}
-			std::vector<VeroScript::FValue> Values;
-			if (const auto Status = VeroScript::Interop::BuildArguments(arguments,
-			        argument_count, Values, true, &State);
-			    Status != VS_INTEROP_STATUS_OK)
-			{
-				return Status;
-			}
-			const std::string Name = VeroScript::Interop::CopyString(method_name);
-			std::vector<std::uint8_t> WritableRefMask;
-			if (const auto* Module = State.Session.GetLoadedModule();
-			    Module && Values.size() <= std::numeric_limits<std::uint8_t>::max())
-			{
-				std::uint16_t FunctionIndex = static_cast<std::uint16_t>(-1);
-				if (VeroScript::ModuleMeta::TryResolveInstanceMethodOnType(
-				        *Module, Object->GetTypeName(), Name, static_cast<std::uint8_t>(Values.size()),
-				        FunctionIndex, Values.empty() ? nullptr : Values.data()) == VeroScript::EMethodResolveStatus::Found &&
-				    FunctionIndex < Module->Functions.size())
-				{
-					WritableRefMask = VeroScript::Interop::BuildWritableRefMask(Module->Functions[FunctionIndex]);
-				}
-			}
-			if (const auto AliasStatus = VeroScript::Interop::ValidateWritableOutputAliasing(
-			        arguments, argument_count, WritableRefMask, out_return);
-			    AliasStatus != VS_INTEROP_STATUS_OK)
-			{
-				VeroScript::Interop::SetError(State, "overlapping writable Interop output handles are not allowed");
-				VeroScript::Interop::InitializeFailedRunResult(out_result);
-				return AliasStatus;
-			}
-			VeroScript::FValue Return = std::int32_t{0};
-			const VeroScript::Interop::FScopedSessionActivity Activity(State, out_result);
-			const VeroScript::Interop::FStagedValueResults Staging(State, Return, &Values);
-			const VeroScript::FRunResult Result = State.Session.CallMethod(
-			    Object, Name, Values, out_return ? &Return : nullptr);
-			return VeroScript::Interop::FinishCall(State, Result, arguments,
-			    argument_count, Values, WritableRefMask, Return, out_return, out_result);
-		}
-		catch (...)
-		{
-			return VeroScript::Interop::TranslateException(&State, out_result);
-		}
+		return VeroScript::Interop::CallSessionMethod(
+		    session, object, method_name, arguments, argument_count, out_return, out_result, false);
 	}
 
 	vs_interop_status VS_INTEROP_CALL vs_interop_session_call_method_bypassing_interceptor(
@@ -437,67 +458,8 @@ extern "C"
 	    vs_interop_value* out_return,
 	    vs_interop_run_result* out_result)
 	{
-		if (!session || !session->State || !VeroScript::Interop::IsValidText(method_name) || method_name.size == 0 || (out_return && !VeroScript::Interop::IsWritableValue(out_return)) || !VeroScript::Interop::IsValidRunResultOutput(out_result))
-		{
-			return VS_INTEROP_STATUS_INVALID_ARGUMENT;
-		}
-		const auto StateHandle = session->State;
-		auto& State = *StateHandle;
-		if (const auto Status = VeroScript::Interop::RequireOwnerThread(State);
-		    Status != VS_INTEROP_STATUS_OK)
-		{
-			return Status;
-		}
-		try
-		{
-			VeroScript::FObjectHandle Object;
-			if (!VeroScript::Interop::GetObject(object, Object, State))
-			{
-				VeroScript::Interop::SetError(State, "method receiver is not a script object");
-				return VS_INTEROP_STATUS_TYPE_MISMATCH;
-			}
-			std::vector<VeroScript::FValue> Values;
-			if (const auto Status = VeroScript::Interop::BuildArguments(arguments,
-			        argument_count, Values, true, &State);
-			    Status != VS_INTEROP_STATUS_OK)
-			{
-				return Status;
-			}
-			const std::string Name = VeroScript::Interop::CopyString(method_name);
-			std::vector<std::uint8_t> WritableRefMask;
-			if (const auto* Module = State.Session.GetLoadedModule();
-			    Module && Values.size() <= std::numeric_limits<std::uint8_t>::max())
-			{
-				std::uint16_t FunctionIndex = static_cast<std::uint16_t>(-1);
-				if (VeroScript::ModuleMeta::TryResolveInstanceMethodOnType(
-				        *Module, Object->GetTypeName(), Name, static_cast<std::uint8_t>(Values.size()),
-				        FunctionIndex, Values.empty() ? nullptr : Values.data()) == VeroScript::EMethodResolveStatus::Found &&
-				    FunctionIndex < Module->Functions.size())
-				{
-					WritableRefMask = VeroScript::Interop::BuildWritableRefMask(Module->Functions[FunctionIndex]);
-				}
-			}
-			if (const auto AliasStatus = VeroScript::Interop::ValidateWritableOutputAliasing(
-			        arguments, argument_count, WritableRefMask, out_return);
-			    AliasStatus != VS_INTEROP_STATUS_OK)
-			{
-				VeroScript::Interop::SetError(State, "overlapping writable Interop output handles are not allowed");
-				VeroScript::Interop::InitializeFailedRunResult(out_result);
-				return AliasStatus;
-			}
-			VeroScript::FValue Return = std::int32_t{0};
-			const VeroScript::Interop::FScopedSessionActivity Activity(State, out_result);
-			const VeroScript::Interop::FStagedValueResults Staging(State, Return, &Values);
-			const VeroScript::FRunResult Result =
-			    State.Session.CallMethodBypassingInterceptor(Object,
-			        Name, Values, out_return ? &Return : nullptr);
-			return VeroScript::Interop::FinishCall(State, Result, arguments,
-			    argument_count, Values, WritableRefMask, Return, out_return, out_result);
-		}
-		catch (...)
-		{
-			return VeroScript::Interop::TranslateException(&State, out_result);
-		}
+		return VeroScript::Interop::CallSessionMethod(
+		    session, object, method_name, arguments, argument_count, out_return, out_result, true);
 	}
 
 	vs_interop_status VS_INTEROP_CALL vs_interop_session_has_method(
@@ -595,25 +557,45 @@ extern "C"
 		{
 			std::vector<VeroScript::FValue> Values;
 			if (const auto Status = VeroScript::Interop::BuildArguments(arguments,
-			        argument_count, Values, false, &State);
+			        argument_count, Values, true, &State);
 			    Status != VS_INTEROP_STATUS_OK)
 			{
 				return Status;
+			}
+			const std::string Name = VeroScript::Interop::CopyString(type_name);
+			std::vector<std::uint8_t> WritableRefMask;
+			if (const auto* Module = State.Session.GetLoadedModule();
+			    Module && Values.size() <= std::numeric_limits<std::uint8_t>::max())
+			{
+				std::uint16_t TypeIndex = static_cast<std::uint16_t>(-1);
+				std::uint16_t CtorIndex = static_cast<std::uint16_t>(-1);
+				if (VeroScript::ModuleMeta::FindTypeIndex(*Module, Name, TypeIndex) &&
+				    TypeIndex < Module->Types.size() &&
+				    VeroScript::ModuleMeta::TryResolveConstructorOnType(
+				        *Module, Module->Types[TypeIndex].Name, static_cast<std::uint8_t>(Values.size()),
+				        CtorIndex, Values.empty() ? nullptr : Values.data()) == VeroScript::EMethodResolveStatus::Found &&
+				    CtorIndex < Module->Functions.size())
+				{
+					WritableRefMask = VeroScript::Interop::BuildWritableRefMask(Module->Functions[CtorIndex]);
+				}
+			}
+			if (const auto AliasStatus = VeroScript::Interop::ValidateWritableOutputAliasing(
+			        arguments, argument_count, WritableRefMask, out_object);
+			    AliasStatus != VS_INTEROP_STATUS_OK)
+			{
+				VeroScript::Interop::SetError(State, "overlapping writable Interop output handles are not allowed");
+				VeroScript::Interop::InitializeFailedRunResult(out_result);
+				return AliasStatus;
 			}
 			VeroScript::FObjectHandle Object;
 			const VeroScript::Interop::FScopedSessionActivity Activity(State, out_result);
 			VeroScript::FValue OwnedObject = std::int32_t{0};
 			const VeroScript::Interop::FStagedValueResults Staging(State, OwnedObject, &Values);
 			const VeroScript::FRunResult Result = State.Session.ConstructObject(
-			    VeroScript::Interop::CopyString(type_name), Values, Object);
+			    Name, Values, Object);
 			OwnedObject = std::move(Object);
-			const auto Status = VeroScript::Interop::StoreRunResult(State, Result, out_result);
-			if (Status != VS_INTEROP_STATUS_OK || Result.bExitRequested)
-			{
-				return Status;
-			}
-			VeroScript::Interop::AssignValue(*out_object, OwnedObject);
-			return VS_INTEROP_STATUS_OK;
+			return VeroScript::Interop::FinishCall(State, Result, arguments,
+			    argument_count, Values, WritableRefMask, OwnedObject, out_object, out_result);
 		}
 		catch (...)
 		{
@@ -997,12 +979,19 @@ extern "C"
 			VeroScript::Interop::InitializeFailedRunResult(out_result);
 			return VS_INTEROP_STATUS_ENGINE_ERROR;
 		}
-		// A destructor callback may discard the wrapper while the active call keeps
-		// release of its Core callable deferred.
 		const auto Handle = callable->Handle;
-		const auto WritableRefMask = callable->WritableRefParams;
 		try
 		{
+			// A destructor callback may discard the wrapper while the active call keeps
+			// release of its Core callable deferred.
+#if defined(VEROSCRIPT_INTEROP_TEST_CALLABLE_MASK_FAULT)
+			if (!callable->WritableRefParams.empty() &&
+			    VeroScript::Interop::ShouldFailCallableMaskSnapshotForTest())
+			{
+				throw std::bad_alloc{};
+			}
+#endif
+			const auto WritableRefMask = callable->WritableRefParams;
 			std::vector<VeroScript::FValue> Values;
 			if (const auto Status = VeroScript::Interop::BuildArguments(arguments,
 			        argument_count, Values, true, &State);

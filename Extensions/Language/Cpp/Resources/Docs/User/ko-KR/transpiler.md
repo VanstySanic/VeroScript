@@ -64,8 +64,9 @@ C++ API의 `FTranspileOptions`는 검증, 소스 맵과 진단에 기록할 생�
 값 기반 코드, namespace, enum, class/struct, 생성자, 메서드, 전역, 컨테이너,
 `this->member`, scalar `static_cast`, `typedef`/`using` 별칭, 일반 및 `u8` raw string,
 typed `throw`, `try`/`catch`, catch-all, rethrow를 지원합니다. alias template은 구조화된
-선언 형식에서 확장됩니다. attribute는 VeroScript annotation으로 변환되며 매개변수
-attribute는 BindGen에 보존됩니다. 클래스 외부 정의와 정적 데이터 정의는 project mode에서
+선언 형식에서 확장됩니다. 선언 attribute는 VeroScript annotation으로 변환되지만,
+C++ 매개변수 attribute는 C++ 트랜스파일러가 VeroScript 매개변수 어노테이션 매핑을
+아직 지원하지 않아 거부되며 BindGen 카탈로그에 보존됩니다. 클래스 외부 정의와 정적 데이터 정의는 project mode에서
 병합됩니다.
 
 class, struct와 free function template은 `typename`/`class` 매개변수만 사용할 때 끝의 기본

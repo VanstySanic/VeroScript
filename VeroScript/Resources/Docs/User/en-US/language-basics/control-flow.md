@@ -23,6 +23,49 @@ else
 
 The condition must be an expression that can be evaluated by the language's boolean rules. Braces are recommended even for a single statement because they make the branch boundary explicit.
 
+### Condition initialization (`if` / `switch` / `if constexpr`)
+
+`if`, `switch`, and `if constexpr` support an optional initializer statement before the condition, separated by `;`:
+
+```VeroScript
+int compute(int x)
+{
+	if (int doubled = x * 2; doubled > 5)
+	{
+		return doubled;
+	}
+	else
+	{
+		return doubled + 1;
+	}
+}
+
+int main()
+{
+	assert(compute(3) == 6);
+	switch (int code = 2; code)
+	{
+	case 2:
+		{
+			assert(code == 2);
+			break;
+		}
+	default:
+		{
+			assert(false);
+			break;
+		}
+	}
+	if constexpr (constexpr int n = 3; n > 0)
+	{
+		assert(n == 3);
+	}
+	return 0;
+}
+```
+
+The initializer's scope covers the condition and all branches (`else if`/`else` or the `switch` body) and ends immediately after the statement. Declarations (including `auto`, references, same-type groups, and structured bindings) and assignments are permitted; `if constexpr (init; cond)` requires a compile-time `constexpr` initializer and constant condition. Empty initializers, empty conditions, and extra semicolons are rejected.
+
 ## `while`
 
 `while` checks its condition before every iteration:

@@ -504,6 +504,8 @@ namespace VeroScript::AsmJit
 				{
 					const auto Controlled = Storage->Controlled->GetStatistics();
 					Result.ControlledNativeExecutions = Controlled.ControlledNativeExecutions;
+					Result.ControlledScalarNativeExecutions = Controlled.ControlledScalarNativeExecutions;
+					Result.ControlledScalarNativeFallbacks = Controlled.ControlledScalarNativeFallbacks;
 					Result.NativeCfgEntries += Controlled.NativeCfgEntries;
 				}
 				if (Storage->Cache)

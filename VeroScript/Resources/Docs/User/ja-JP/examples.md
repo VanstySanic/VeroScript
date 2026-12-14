@@ -81,6 +81,7 @@ C# モバイルガイドには MAUI サンプル、Python モバイルガイド�
 | `constexpr.vs` | コンパイル時スカラー値、純粋関数、通常の実行時呼び出し。 |
 | `template_methods_main.vs`（`template_methods_decl.vs`, `template_methods_impl.vs` を伴う） | ファイル間のメソッドテンプレート宣言と定義。付属ファイルはインポート専用です。 |
 | `generic_constraints.vs` |一般的な制約と `where`。 |
+| `type_traits.vs` | [コンパイル時型特性](standard-library/traits.md)（`std::traits`）、可変長パックと畳み込み式、指示付き初期化子、`decltype`、ジェネリックラムダ、`if` 初期化子、構造化束縛。 |
 | `lambda.vs` | Lambda、値／参照の初期化キャプチャ、共有 mutable カウンターと初回到達時のローカル static。 |
 | `delegates.vs` | `std::delegate` / `std::multicast_delegate`、小文字メンバー、キャプチャ、再バインド、ブロードキャストのスナップショット。 |
 | `delegate_functions.vs` | 名前付き関数へのバインド、0～3 個の引数。VM と C++/C#/Python AOT。 |

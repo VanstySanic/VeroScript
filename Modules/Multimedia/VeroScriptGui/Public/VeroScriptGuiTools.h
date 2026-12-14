@@ -39,6 +39,19 @@ namespace VeroScript::Gui
 		std::vector<std::string> Resources;
 		FResourceReader ReadResource;
 	};
+	struct FGuiArtifactWorkloadCounters
+	{
+		std::uint64_t ModuleDeepCopies = 0;
+		std::uint64_t ModuleDeepCopyBytes = 0;
+		std::uint64_t PortablePreparations = 0;
+		std::uint64_t IntermediatePackageEncodes = 0;
+		std::uint64_t IntermediatePackageDecodes = 0;
+		std::uint64_t FinalPackageEncodes = 0;
+		std::uint64_t LegacyFallbackBuilds = 0;
+	};
+	FGuiArtifactWorkloadCounters GetGuiArtifactWorkloadCounters() noexcept;
+	void ResetGuiArtifactWorkloadCounters() noexcept;
+
 	/** Bake a Core application image for embedding. gui-compile wraps it in the standard .vsapp container.
 	 * ML factories, code and styles are in bytecode. Listed images and fonts are embedded as bytes.
 	 * For an installed Runtime, compile with VeroScriptCompile and the target project's package
@@ -47,6 +60,10 @@ namespace VeroScript::Gui
 	bool BakeGuiApplication(const FCompileResult& Compilation, FPackageBuildOptions Options,
 							std::vector<std::uint8_t>& Bytes, std::string& Error);
 	bool BakeGuiApplication(const FCompileResult& Compilation, FPackageBuildOptions Options,
+							const FGuiAssetOptions& Assets, std::vector<std::uint8_t>& Bytes, std::string& Error);
+	bool BakeGuiApplication(FCompileResult&& Compilation, FPackageBuildOptions Options,
+							std::vector<std::uint8_t>& Bytes, std::string& Error);
+	bool BakeGuiApplication(FCompileResult&& Compilation, FPackageBuildOptions Options,
 							const FGuiAssetOptions& Assets, std::vector<std::uint8_t>& Bytes, std::string& Error);
 	/** Reconstructs portable resource bases from the artifact, without original source files. */
 	bool ConfigureGuiArtifactServices(const FPackageData& Package, FScriptServices& Services, std::string& Error);

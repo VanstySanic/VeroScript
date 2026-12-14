@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1
+
+- Align the companion extension, bundled GUI schema, and Runtime verification with VeroScript 0.8.1 (`GUI-01`, `TOOL-01`, `MACRO-01`).
+- Support Runtime 0.8.1 GUI preview, checking, `#export define` source detection, and single-pass portable package preparation workflows.
+
 ## 0.7.1
 
 - Align the companion extension, bundled GUI schema, and Runtime verification with VeroScript 0.7.1 (`GUI-01..04`, `TOOL-01..03`, `L10N-11`).

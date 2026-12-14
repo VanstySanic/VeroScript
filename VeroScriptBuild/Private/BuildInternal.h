@@ -9,6 +9,12 @@
 #include <filesystem>
 #include <stdexcept>
 
+namespace VeroScript
+{
+	std::string ComputeCanonicalReflectionProjectionDigest(const FPreparedProgram& Prepared,
+	    bool bIncludeLocations = false);
+}
+
 namespace VeroScript::Build::Detail
 {
 	using J = nlohmann::json;
@@ -55,6 +61,81 @@ namespace VeroScript::Build::Detail
 	Application::FProtectionOptions Protection(const J&, bool Content);
 	std::string ResolveLauncherTemplate(const J& Platform, const FServices& Services);
 	void RunBuiltinStep(const std::string&, const FStepContext&, const FServices&, std::optional<FCompileInputSnapshot>&);
+
+	struct FPlanVerificationResult
+	{
+		enum class EStatus
+		{
+			Current,
+			Stale,
+			NeedsReplan,
+		};
+		EStatus Status = EStatus::NeedsReplan;
+		std::string Reason;
+	};
+
+	struct FBuildPlanVerificationStatistics
+	{
+		std::uint64_t VerifyCalls = 0;
+		std::uint64_t VerifyCurrentHits = 0;
+		std::uint64_t VerifyStaleHits = 0;
+		std::uint64_t VerifyReplanFallbacks = 0;
+		std::uint64_t FullPlanCalls = 0;
+	};
+
+	struct FBuildExecutionStatistics
+	{
+		std::uint64_t DefaultModulePackageWrites = 0;
+		std::uint64_t CustomModulePackageWrites = 0;
+		std::uint64_t CustomWriterPackagePreValidations = 0;
+		std::uint64_t ProgramEntryReuses = 0;
+		std::uint64_t ArchiveAssemblies = 0;
+		std::uint64_t ApplicationMemoryOpens = 0;
+		std::uint64_t ApplicationMemoryPrepares = 0;
+		std::uint64_t ApplicationFileOpens = 0;
+		std::uint64_t ApplicationFilePrepares = 0;
+	};
+
+	struct FDeclarationDiscoveryStatistics
+	{
+		std::uint64_t FullDiscoveryCalls = 0;
+		std::uint64_t DiscoverySkipChecks = 0;
+		std::uint64_t DiscoverySkipHits = 0;
+		std::uint64_t DiscoverySkipRejects = 0;
+		std::uint64_t DiscoveryRetries = 0;
+		std::uint64_t DiscoveryPreCommitMismatches = 0;
+	};
+
+	struct FNormalizedPlanInputs
+	{
+		std::string ProjectRoot;
+		std::string BuildFile;
+		bool bExplicitBuildFile = false;
+		std::string ExplicitOutputDirectory;
+		bool bExplicitOutputDirectory = false;
+		std::string Profile;
+		std::vector<std::string> RequestedTargets;
+		bool bExplicitTargets = false;
+		std::set<std::string> ExcludedDirectories;
+		std::set<std::string> SourceExtensions;
+		std::string LimitsDigest;
+		std::string ServicesDigest;
+		std::string LiveBindingProof;
+		std::string CompileBindingsCatalogSha256;
+	};
+
+	bool operator==(const FNormalizedPlanInputs& Left, const FNormalizedPlanInputs& Right) noexcept;
+	bool operator!=(const FNormalizedPlanInputs& Left, const FNormalizedPlanInputs& Right) noexcept;
+
+	FNormalizedPlanInputs CollectNormalizedPlanInputs(const FBuildRequest& Request, const FServices& Services);
+	std::string ComputeLiveHostBindingProof(const FServices& Services);
+	FPlanVerificationResult VerifyPlanCurrent(const FBuildPlan::FImpl& Plan,
+	    const FBuildRequest& Request, const FServices& Services);
+	FPlanVerificationResult VerifyPlanCurrent(const FBuildPlan& Plan,
+	    const FBuildRequest& Request, const FServices& Services);
+	FBuildPlanVerificationStatistics GetBuildPlanVerificationStatistics() noexcept;
+	FBuildExecutionStatistics GetBuildExecutionStatistics() noexcept;
+	FDeclarationDiscoveryStatistics GetDeclarationDiscoveryStatistics() noexcept;
 }
 namespace VeroScript::Build
 {
@@ -63,12 +144,17 @@ namespace VeroScript::Build
 		FBuildRequest Request;
 		FServices Services;
 		Detail::J Configuration, Targets, Platform;
-		std::string PlatformId, OutputRoot, Identity, CompileEnvironmentKey;
+		std::string PlatformId, OutputRoot, Identity, CompileEnvironmentKey, DiscoveryEnvironmentKey;
 		std::vector<std::string> Order;
 		std::map<std::string, std::string> Inputs;
 		std::map<std::string, std::string> ProviderIdentities;
 		std::map<std::string, std::string> ProviderVersions;
 		std::map<std::string, std::map<std::string, FArtifact>> Outputs;
 		std::vector<std::string> ImportPaths, StdlibPaths, Defines, ImplicitImports;
+		Detail::FNormalizedPlanInputs NormalizedInputs;
+		std::vector<std::string> SearchRoots;
+		std::set<std::string> ScannedSourceFiles;
+		std::set<std::string> MissingCandidates;
+		bool bHasDynamicPlanChecks = false;
 	};
 }

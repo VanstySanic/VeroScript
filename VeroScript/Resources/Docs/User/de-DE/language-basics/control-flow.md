@@ -23,6 +23,49 @@ else
 
 Die Bedingung muss ein Ausdruck sein, der nach den booleschen Regeln der Sprache ausgewertet werden kann. Geschweifte Klammern werden auch bei einer einzelnen Anweisung empfohlen, da sie die Zweiggrenze eindeutig machen.
 
+### Bedingungsinitialisierung (`if` / `switch` / `if constexpr`)
+
+`if`, `switch` und `if constexpr` unterstützen eine optionale Initialisiereranweisung vor der Bedingung, getrennt durch `;`:
+
+```VeroScript
+int compute(int x)
+{
+	if (int doubled = x * 2; doubled > 5)
+	{
+		return doubled;
+	}
+	else
+	{
+		return doubled + 1;
+	}
+}
+
+int main()
+{
+	assert(compute(3) == 6);
+	switch (int code = 2; code)
+	{
+	case 2:
+		{
+			assert(code == 2);
+			break;
+		}
+	default:
+		{
+			assert(false);
+			break;
+		}
+	}
+	if constexpr (constexpr int n = 3; n > 0)
+	{
+		assert(n == 3);
+	}
+	return 0;
+}
+```
+
+Der Gültigkeitsbereich des Initialisierers umfasst die Bedingung sowie alle Zweige (`else if`/`else` oder den `switch`-Rumpf) und endet unmittelbar nach der Anweisung. Deklarationen (einschließlich `auto`, Referenzen, gleichartiger Gruppen und Structured Bindings) und Zuweisungen sind zulässig; `if constexpr (init; cond)` erfordert einen Kompilierzeit-`constexpr`-Initialisierer und eine konstante Bedingung. Leere Initialisierer, leere Bedingungen und zusätzliche Semikolons werden abgelehnt.
+
 ## `while`
 
 `while` prüft seine Bedingung vor jeder Iteration:

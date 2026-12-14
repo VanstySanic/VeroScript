@@ -24,7 +24,7 @@ Duo<string> text_pair = Duo<string>("score", 10);
 Duo<int, string> number_pair = Duo<int, string>(10, "points");
 ```
 
-Parâmetros de tipo finais podem ter tipos padrão, e um padrão pode referir-se a um parâmetro de tipo anterior. Argumentos de tipo explícitos formam um prefixo; argumentos posteriores podem ser deduzidos do contexto ou dos argumentos da chamada.
+Parâmetros de tipo finais podem ter tipos padrão, e um padrão pode referir-se a um parâmetro de tipo anterior. Argumentos de tipo explícitos formam um prefixo; argumentos posteriores podem ser deduzidos do contexto ou dos argumentos da chamada. Classes genéricas, structs genéricas e o tipo integrado `pair` também oferecem suporte à **dedução de argumentos de template de classe (CTAD)** a partir de argumentos de construtor ou de agregado (por exemplo, `Duo("score", 10)` deduz `Duo<string, int>`, e `pair(1, "x")` / `pair{1, "x"}` deduz `pair<int, string>`).
 
 ## Funções genéricas
 
@@ -131,7 +131,7 @@ int main()
 - A condição deve ser avaliada como um `bool` em tempo de compilação (inteiros não são convertidos implicitamente). O curto-circuito padrão (`&&`, `||`, `!`) se aplica, portanto `requires (N != 0 && 64 / N > 0)` é avaliado com segurança como `false` quando `N == 0`.
 - Quando toda a condição é uma única referência de conceito, os parênteses externos podem ser omitidos (`requires Readable<T>`).
 - As restrições são verificadas em ordem: `where` primeiro, depois as abreviações de conceito na lista de parâmetros da esquerda para a direita e, em seguida, o `requires` final. Uma restrição `false` elimina o candidato sem instanciar seu corpo, permitindo que outras sobrecargas viáveis sejam selecionadas.
-- **Limites de escopo da v1**: cláusulas `requires` prefixadas isoladas, restrições em templates de alias, restrições em declarações não template e declarar duas sobrecargas de assinatura idêntica distinguidas apenas por cláusulas `requires` diferentes não são suportados na versão 0.7.1.
+- **Limites de escopo da v1**: cláusulas `requires` prefixadas isoladas, restrições em templates de alias, restrições em declarações não template e declarar duas sobrecargas de assinatura idêntica distinguidas apenas por cláusulas `requires` diferentes atualmente não são suportados.
 
 ### Declarações `concept` e verificações `requires(T x) { ... }`
 
@@ -170,7 +170,49 @@ int main()
 - Tanto `template<T> concept Name = ...;` quanto `concept Name<T> = ...;` são suportados.
 - `concept` e `requires` são palavras-chave contextuais: funções comuns, variáveis ou tipos chamados `concept` ou `requires` permanecem válidos fora de posições de restrição.
 - Sondagens de conceito verificam a validade de expressões e o acesso sem executar construtores, métodos ou callbacks de host.
-- Para os conceitos embutidos de chave de contêiner (`std::Equatable<T>` e `std::Hashable<K>`), consulte [Contêineres](containers.md).
+- Para os conceitos embutidos de chave de contêiner (`std::Equatable<T>` e `std::Hashable<K>`), consulte [Contêineres](containers.md). Para consultas e transformações de tipo em tempo de compilação (`std::traits`), consulte [Traits de tipo em tempo de compilação](../standard-library/traits.md).
+
+## Pacotes de parâmetros variádicos e expressões fold
+
+Declarações de template oferecem suporte a **pacotes de parâmetros** finais para tipos (`typename... Ts`, `class... Ts`, `Concept... Ts` ou pós-nome `<Ts...>`), valores em tempo de compilação (`int... Ns`) e parâmetros de função (`Ts... args`, `Ts&... refs`):
+
+- **Tamanho e expansão de pacotes**: `sizeof...(Ts)` e `sizeof...(args)` avaliam para a contagem de elementos em tempo de compilação. Padrões seguidos por `...` expandem elemento por elemento (por exemplo, `forward(args...)`, `array<int>{args...}` ou `Point{xs, ys}...`).
+- **Quatro formas de expressão fold** (sempre entre parênteses):
+  - Fold unário à esquerda: `(... op pack)` — por exemplo, `(... - xs)` para `10, 3, 2` produz `((10 - 3) - 2) == 5`.
+  - Fold unário à direita: `(pack op ...)` — por exemplo, `(xs - ...)` para `10, 3, 2` produz `(10 - (3 - 2)) == 9`.
+  - Fold binário à esquerda: `(init op ... op pack)` — por exemplo, `(20 - ... - xs)` produz `(((20 - 10) - 3) - 2) == 5`.
+  - Fold binário à direita: `(pack op ... op init)` — por exemplo, `(xs - ... - 20)` produz `(10 - (3 - (2 - 20))) == -11`.
+- **Pacotes vazios**: `&&` unário avalia para `true`, `||` unário avalia para `false`, folds binários avaliam `init` uma vez e folds aritméticos unários vazios são rejeitados.
+- **Distinção de variádicos tipados**: Um parâmetro variádico tipado homogêneo `int... xs` coleta os argumentos em um `array<int>` (e não oferece suporte a `xs...` nem `sizeof...(xs)`), enquanto um pacote de parâmetros de template `Ts... xs` expande cada argumento heterogêneo independentemente.
+
+```VeroScript
+template<typename... Ts>
+auto left_sub(Ts... xs)
+{
+	return (... - xs);
+}
+
+template<typename... Ts>
+auto right_sub(Ts... xs)
+{
+	return (xs - ...);
+}
+
+template<typename... Ts>
+int count_args(Ts... xs)
+{
+	return sizeof...(xs);
+}
+
+int main()
+{
+	assert(left_sub(10, 3, 2) == 5);
+	assert(right_sub(10, 3, 2) == 9);
+	assert(count_args(1, "a", true) == 3);
+	assert(count_args() == 0);
+	return 0;
+}
+```
 
 ## Membros genéricos e interfaces
 

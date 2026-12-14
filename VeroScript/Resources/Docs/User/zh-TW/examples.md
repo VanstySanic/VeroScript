@@ -81,6 +81,7 @@ C# 行動指南提供 MAUI 範例，Python 行動指南提供嵌入式 CPython �
 | `constexpr.vs` | 編譯期純量、純函式及一般執行期呼叫。 |
 | `template_methods_main.vs`（配套 `template_methods_decl.vs`、`template_methods_impl.vs`） | 跨檔案樣板方法宣告與定義；配套檔案僅供匯入。 |
 | `generic_constraints.vs` | 泛型限制和 `where`。 |
+| `type_traits.vs` | [編譯期型別特徵](standard-library/traits.md)（`std::traits`）、可變參數包與折疊運算式、指定初始化器、`decltype`、泛型 Lambda、`if` 初始化器與區域結構化繫結。 |
 | `lambda.vs` | Lambda、值／參考初始化擷取、共享 mutable 計數器及首次到達初始化的區域 static。 |
 | `delegates.vs` | `std::delegate` / `std::multicast_delegate`、小寫成員、捕獲、重新綁定與廣播快照。 |
 | `delegate_functions.vs` | 具名函式綁定、零到三個參數；可用於 VM 與 C++/C#/Python AOT。 |

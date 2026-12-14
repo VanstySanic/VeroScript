@@ -1261,6 +1261,18 @@ namespace VeroScript::Gui
 		    CompilePhaseMask(ECompileProcessingPhase::Bodies);
 		Processor.Operations = CompileOperationMask(ECompileOperation::AddDeclaration) |
 		    CompileOperationMask(ECompileOperation::ReplaceBody);
+		// Audited capabilities:
+		// - Does not inspect SourceMetadata syntax nodes or comments.
+		// - Members reads BodySource to detect 'elements' / 'AddInternalChild'.
+		// - Bodies rewrites bodies via GuiScopedBody without altering declarations.
+		Processor.Capabilities.CapabilityVersion = 1;
+		Processor.Capabilities.bRequiresSyntaxNodes = false;
+		Processor.Capabilities.bBodyPhaseCanAffectDeclarations = false;
+		Processor.Capabilities.BodyReadPhases =
+		    CompilePhaseMask(ECompileProcessingPhase::Members) |
+		    CompilePhaseMask(ECompileProcessingPhase::Bodies);
+		Processor.Capabilities.bReadsComments = false;
+		Processor.Capabilities.bPositionSensitive = false;
 		FCompileSubscription Subscription;
 		Subscription.Event = ECompileProcessingEvent::Module;
 		Processor.Subscriptions.push_back(std::move(Subscription));

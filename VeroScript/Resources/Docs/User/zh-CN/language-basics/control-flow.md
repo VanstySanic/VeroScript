@@ -23,6 +23,49 @@ else
 
 条件表达式必须是可以按布尔规则判断的表达式。使用花括号可以明确分支范围，即使分支中只有一条语句也建议保留花括号。
 
+### 条件初始化语句（`if` / `switch` / `if constexpr`）
+
+`if`、`switch` 与 `if constexpr` 支持在条件之前附加以 `;` 分隔的初始化语句：
+
+```VeroScript
+int compute(int x)
+{
+	if (int doubled = x * 2; doubled > 5)
+	{
+		return doubled;
+	}
+	else
+	{
+		return doubled + 1;
+	}
+}
+
+int main()
+{
+	assert(compute(3) == 6);
+	switch (int code = 2; code)
+	{
+	case 2:
+		{
+			assert(code == 2);
+			break;
+		}
+	default:
+		{
+			assert(false);
+			break;
+		}
+	}
+	if constexpr (constexpr int n = 3; n > 0)
+	{
+		assert(n == 3);
+	}
+	return 0;
+}
+```
+
+初始化变量的作用域覆盖条件以及所有分支（`else if`/`else` 或整个 `switch` 体），并在该语句结束时离开作用域。前段支持变量声明（含 `auto`、引用、同型声明组与结构化绑定）及赋值；`if constexpr (init; cond)` 要求前段为编译期 `constexpr` 声明且条件为编译期常量。空前段、空条件或多余分号都会被拒绝。
+
 ## `while`
 
 `while` 在每次执行循环体前检查条件：

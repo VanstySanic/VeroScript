@@ -13,8 +13,10 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 
 _VERIFIED_IMAGES={}
+_VERIFIED_IMAGES_LOCK=threading.Lock()
 
 
 def application_name(business):
@@ -178,19 +180,23 @@ def mounted_contents(path):
 				yield outer
 
 
-def verify_disk_image(path,business,package_version,target,repo=None,*,expected_payload=None,native_version=None):
+def verify_disk_image(path,business,package_version,target,repo=None,*,expected_payload=None,native_version=None,file_digest=None):
 	from veroscript_release import TARGETS,binary_prefix,digest,native_identity
 	from veroscript_products import INSTALLER_BUSINESSES
 	from veroscript_installer import verify_apphost
 	if business not in INSTALLER_BUSINESSES or target not in {'macos-x64','macos-arm64'}:
 		raise ValueError('Invalid macOS installer product/target')
-	key=(digest(Path(path)),business,package_version,target,digest(icon_source(repo)) if repo else None,expected_payload,native_version)
-	if key in _VERIFIED_IMAGES:
-		return dict(_VERIFIED_IMAGES[key])
+	image_digest=file_digest.lower() if file_digest else digest(Path(path))
+	key=(image_digest,business,package_version,target,digest(icon_source(repo)) if repo else None,expected_payload,native_version)
+	with _VERIFIED_IMAGES_LOCK:
+		cached=_VERIFIED_IMAGES.get(key)
+	if cached is not None:
+		return dict(cached)
 	distribution=os.environ.get('VEROSCRIPT_7ZIP_WSL_DISTRO')
 	if sys.platform=='win32' and distribution:
 		record=_verify_in_wsl(distribution,path,business,package_version,target,repo,expected_payload,native_version)
-		_VERIFIED_IMAGES[key]=dict(record)
+		with _VERIFIED_IMAGES_LOCK:
+			_VERIFIED_IMAGES[key]=dict(record)
 		return record
 	with Path(path).open('rb') as stream:
 		stream.seek(-512,2)
@@ -230,5 +236,6 @@ def verify_disk_image(path,business,package_version,target,repo=None,*,expected_
 		if sys.platform=='darwin':
 			# Static disk-image verification never executes code from the download.
 			subprocess.run(['/usr/bin/codesign','--verify','--deep','--strict',str(app)],check=True,stdout=subprocess.DEVNULL)
-	_VERIFIED_IMAGES[key]=dict(record)
+	with _VERIFIED_IMAGES_LOCK:
+		_VERIFIED_IMAGES[key]=dict(record)
 	return record

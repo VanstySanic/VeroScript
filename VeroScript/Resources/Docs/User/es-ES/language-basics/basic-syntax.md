@@ -94,7 +94,7 @@ for (int index = 0, end = 3; index < end; index++)
 }
 ```
 
-Cada elemento mantiene su propio inicializador y las comprobaciones ordinarias de declaración. En particular, `auto first = 1, second = 2;` se rechaza intencionadamente, y un sufijo de arreglo por nombre al final no sirve para declarar formas mixtas; en su lugar, coloca una extensión de arreglo compartida en el prefijo del tipo.
+Cada elemento mantiene su propio inicializador y las comprobaciones ordinarias de declaración. Se admiten grupos de declaración `auto` del mismo tipo (por ejemplo `auto a = 1, b = a + 1;` o `auto x(1), y{2}, z = x + y;`) cuando cada elemento deduce el mismo tipo canónico; se rechazan los grupos `auto` heterogéneos (como `auto a = 1, b = 2.0;`), los inicializadores faltantes, los calificadores de referencia mixtos y la mezcla de enlaces estructurados en un grupo. Un sufijo de arreglo por nombre al final no sirve para declarar formas mixtas; en su lugar, coloca una extensión de arreglo compartida en el prefijo del tipo.
 
 Las cadenas sin procesar UTF-8 usan la forma fija `r"..."`. Conservan las barras invertidas y los saltos de línea sin procesar secuencias de escape:
 
@@ -122,7 +122,7 @@ VeroScript conserva intencionadamente un pequeño conjunto de escrituras fuente 
 
 ## Límites de sintaxis deliberados
 
-VeroScript rechaza una sentencia vacía independiente `;`; usa `{}` para un cuerpo intencionadamente vacío. No admite expresiones coma generales, argumentos con nombre como `f(value: 1)`, tipos de retorno `auto` inferidos, enlaces estructurados ni operadores de diseño de C++ como `sizeof` y `alignof`. Utiliza grupos de declaración solo para declaraciones del mismo tipo, tipos de retorno explícitos y API del lenguaje o de contenedores en su lugar.
+VeroScript rechaza una sentencia vacía independiente `;`; usa `{}` para un cuerpo intencionadamente vacío. No admite expresiones coma generales, argumentos con nombre como `f(value: 1)`, operadores de diseño de C++ como `sizeof` y `alignof`, enlaces estructurados anidados de varios niveles, `-> auto`, paquetes de parámetros `auto...`, `array<auto>`, ni parámetros abreviados `auto` en métodos virtuales, `main` o constructores. Utiliza tipos explícitos, enlaces estructurados de un solo nivel y API del lenguaje o de contenedores en esas posiciones.
 
 ## Límites de seguridad del analizador sintáctico
 

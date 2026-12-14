@@ -15,10 +15,10 @@ print(values[0]);
 print(len(values));
 ```
 
-L'initialisation des accolades est également prise en charge :
+L'initialisation par accolades (à la fois par liste de copie et par initialisation directe entre accolades, évaluée strictement de gauche à droite) est également prise en charge ; les formes parenthésées à plusieurs éléments telles que `array<int> a(3, 4);` sont rejetées :
 
 ```VeroScript
-array<int> values = array<int>{1, 2, 3};
+array<int> values{1, 2, 3};
 ```
 
 Les opérations courantes comprennent :
@@ -40,10 +40,10 @@ Les tableaux dynamiques sont stockés via un handle de conteneur partagé. L'att
 
 ## Tableaux natifs de taille fixe
 
-Un tableau natif met sa longueur après le type d'élément :
+Un tableau natif place sa longueur après le type d'élément et prend en charge aussi bien `= {...}` que l'initialisation directe entre accolades (`int numbers[3]{10, 20, 30};`), ainsi que les liaisons structurées à un seul niveau (`auto [a, b, c] = numbers;`) :
 
 ```VeroScript
-int numbers[3] = {10, 20, 30};
+int numbers[3]{10, 20, 30};
 ```
 
 La longueur fait partie du type. `int[3]`, `int[4]` et `array<int>` sont des types différents. Les tableaux natifs peuvent être des champs de structure et peuvent être multidimensionnels :
@@ -74,7 +74,7 @@ string first = names[0];
 names[1] = "Grace";
 ```
 
-Le résultat d'une expression d'indexation a le type d'élément. L'index doit être un entier compris dans la plage valide du tableau actuel ; un accès hors de portée produit une erreur d'exécution.
+Le résultat d'une expression d'indexation a le type d'élément. Les indices non entiers (tels que `string`, `bool` ou `double`) sont rejetés à la compilation ; un indice entier en dehors de la plage valide du tableau actuel produit une erreur d'exécution.
 
 ## Itération de plage
 

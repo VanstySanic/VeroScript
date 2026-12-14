@@ -15,10 +15,10 @@ print(values[0]);
 print(len(values));
 ```
 
-Brace initialization is also supported:
+Brace initialization (both copy-list and direct braced forms, evaluated strictly left to right) is also supported; parenthesized multi-element forms such as `array<int> a(3, 4);` are rejected:
 
 ```VeroScript
-array<int> values = array<int>{1, 2, 3};
+array<int> values{1, 2, 3};
 ```
 
 Common operations include:
@@ -40,10 +40,10 @@ Dynamic arrays are stored through a shared container handle. Assigning one `arra
 
 ## Fixed-size native arrays
 
-A native array puts its length after the element type:
+A native array puts its length after the element type and supports both `= {...}` and direct braced initialization (`int numbers[3]{10, 20, 30};`), as well as single-level structured bindings (`auto [a, b, c] = numbers;`):
 
 ```VeroScript
-int numbers[3] = {10, 20, 30};
+int numbers[3]{10, 20, 30};
 ```
 
 The length is part of the type. `int[3]`, `int[4]`, and `array<int>` are different types. Native arrays can be struct fields and can be multidimensional:
@@ -74,7 +74,7 @@ string first = names[0];
 names[1] = "Grace";
 ```
 
-The result of an indexing expression has the element type. The index must be an integer within the current array's valid range; an out-of-range access produces a runtime error.
+The result of an indexing expression has the element type. Non-integer indices (such as `string`, `bool`, or `double`) are rejected at compile time; an integer index outside the current array's valid range produces a runtime error.
 
 ## Range iteration
 

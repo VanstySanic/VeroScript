@@ -74,6 +74,21 @@ namespace VeroScript::Gui
 			Options.SourceOverlays = std::move(Sources.SourceOverlays);
 			return true;
 		}
+		std::string ResolveGuiFrameworkPath(const FCompileResult& Compilation)
+		{
+			std::string Framework;
+			if (Compilation.PreparedProgram)
+			{
+				const auto& Environment = Compilation.PreparedProgram->GetProgram().ModuleEnvironment;
+				const auto* Resolved = Environment ? Environment->FindModule("VeroScriptGui.vs") : nullptr;
+				if (Resolved && std::any_of(Compilation.LoadedModulePaths.begin(), Compilation.LoadedModulePaths.end(),
+				    [&](const auto& Path) { return PathUtil::Equal(Path, Resolved->Path); }))
+				{
+					Framework = Resolved->Path;
+				}
+			}
+			return Framework;
+		}
 	} // namespace
 
 	FCompileResult CompileGuiSource(std::string_view Source, std::string_view FileLabel, const FCompileOptions& Options,
@@ -138,17 +153,27 @@ namespace VeroScript::Gui
 			Error = "gui.tool.invalid_application_compilation";
 			return false;
 		}
-		std::string Framework;
-		if (Compilation.PreparedProgram)
-		{
-			const auto& Environment = Compilation.PreparedProgram->GetProgram().ModuleEnvironment;
-			const auto* Resolved = Environment ? Environment->FindModule("VeroScriptGui.vs") : nullptr;
-			if (Resolved && std::any_of(Compilation.LoadedModulePaths.begin(), Compilation.LoadedModulePaths.end(),
-			    [&](const auto& Path) { return PathUtil::Equal(Path, Resolved->Path); }))
-			{
-				Framework = Resolved->Path;
-			}
-		}
+		const std::string Framework = ResolveGuiFrameworkPath(Compilation);
 		return BuildGuiArtifact(Compilation, std::move(Options), Bytes, Error, Assets, Framework);
+	}
+	bool BakeGuiApplication(FCompileResult&& Compilation, FPackageBuildOptions Options,
+							std::vector<std::uint8_t>& Bytes, std::string& Error)
+	{
+		return BakeGuiApplication(std::move(Compilation), std::move(Options), {}, Bytes, Error);
+	}
+	bool BakeGuiApplication(FCompileResult&& Compilation, FPackageBuildOptions Options,
+							const FGuiAssetOptions& Assets, std::vector<std::uint8_t>& Bytes, std::string& Error)
+	{
+		Error.clear();
+		if (!Compilation.bSuccess || !Compilation.Module || Options.Kind != EPackageKind::Application)
+		{
+			Error = "gui.tool.invalid_application_compilation";
+			return false;
+		}
+		// Resolve framework path and retain lifetime anchors before moving the owned module.
+		const std::string Framework = ResolveGuiFrameworkPath(Compilation);
+		const auto PreparedProgramAnchor = Compilation.PreparedProgram;
+		(void)PreparedProgramAnchor;
+		return BuildGuiArtifact(std::move(Compilation), std::move(Options), Bytes, Error, Assets, Framework);
 	}
 } // namespace VeroScript::Gui

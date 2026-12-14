@@ -230,8 +230,8 @@ veroscript --cli-module ./my-cli-module.dll my-command --help
 
 Ces options s'appliquent à `--check` sur les fichiers source hors paquet :
 
-- `--compile-threads <n>` : Contrôle le parallélisme de compilation (par défaut `<= min(75% cores, 8)` ; `<= 1` ou WebAssembly emprunte directement le chemin mono-thread sans surcoût). Le bytecode et l'ordre des diagnostics restent 100 % déterministes.
-- `--incremental-cache <dir>` : Active le cache incrémental disque local `VSIC v1` (`mod_<sha256_24>.vsic`, quota par défaut de 64 Mio avec éviction par heure de modification, écriture atomique par fichier temporaire + renommage) pour la réutilisation inter-processus (par exemple `veroscript --check --incremental-cache <dir> main.vs`). Toute incompatibilité, corruption, processeur `Cacheable = false`, avertissement ou répertoire non accessible en écriture bascule silencieusement en compilation mémoire sans modifier `VSBC`, `.vsapp`/`.vslib` ni l'ABI C `0x102`.
+- `--compile-threads <n>` : Contrôle le parallélisme de compilation (`0` sélectionne le plafond automatique `<= min(75% cores, 8)`, `1` force la compilation monothread explicite, et WebAssembly est toujours monothread). Le bytecode et l'ordre des diagnostics restent 100 % déterministes.
+- `--incremental-cache <dir>` : Active le cache incrémental disque local `VSIC v3` (`mod_<sha256_24>.vsic`, quota par défaut de 64 Mio avec éviction par heure de modification, écriture atomique par fichier temporaire + renommage) pour la réutilisation inter-processus (par exemple `veroscript --check --incremental-cache <dir> main.vs`). Les anciens fragments `VSIC v1`/`v2` ainsi que toute incompatibilité, corruption, processeur `Cacheable = false`, avertissement ou répertoire non accessible en écriture invalident le fragment ou basculent silencieusement en compilation mémoire sans modifier `VSBC`, `.vsapp`/`.vslib` ni l'ABI C `0x102`.
 
 ```sh
 veroscript --check --compile-threads 4 --incremental-cache /absolute/vsic-cache main.vs

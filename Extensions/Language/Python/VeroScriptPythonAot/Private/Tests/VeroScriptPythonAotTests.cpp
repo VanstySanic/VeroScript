@@ -645,7 +645,7 @@ int main()
 		return EXIT_FAILURE;
 	}
 
-	// Python built-in container ordering must not bypass the Core numeric guard.
+	// Built-in container ordering is rejected at compile time (FIX-07) so Python AOT cannot bypass Core rules.
 	for (const char* Source : {
 	         "void main(){array<int> a={1};array<int> b={2};print(a<b);}",
 	         "template<typename T> bool less(T a,T b){return a<b;}void main(){array<int> a={1};array<int> b={2};print(less<array<int>>(a,b));}",
@@ -654,8 +654,7 @@ int main()
 	         "void main(){queue<int>a=queue<int>();a.push(1);queue<int>b=queue<int>();b.push(2);print(a<b);}",
 	         "void main(){stack<int>a=stack<int>();a.push(1);stack<int>b=stack<int>();b.push(2);print(a<b);}"})
 	{
-		if (!EmitAndRequireBothFailureWithBundle(Source, "diag.comparison_operands_must_be_numeric",
-		        "comparison operands must be numeric", "container ordering fails in VM, single file and bundle"))
+		if (!EmitMustFail(Source, "cannot be applied to", "container ordering fails at compile time"))
 		{
 			return EXIT_FAILURE;
 		}
@@ -670,7 +669,7 @@ int main()
 	         {"template<typename T>bool eq(T x,T y){return x==y;}template<typename T>bool ne(T x,T y){return x!=y;}template<typename T>bool lt(T x,T y){return x<y;}template<typename T>bool le(T x,T y){return x<=y;}template<typename T>bool gt(T x,T y){return x>y;}template<typename T>bool ge(T x,T y){return x>=y;}void main(){print(eq<wstring>(L\"𐀀\",L\"\"));print(ne<wstring>(L\"𐀀\",L\"\"));print(lt<wstring>(L\"𐀀\",L\"\"));print(le<wstring>(L\"𐀀\",L\"\"));print(gt<wstring>(L\"𐀀\",L\"\"));print(ge<wstring>(L\"𐀀\",L\"\"));}", "false\ntrue\ntrue\ntrue\nfalse\nfalse\n"},
 	         {"void main(){print(L\"𐀀\"==L\"\");print(L\"𐀀\"!=L\"\");print(L\"𐀀\"<L\"\");print(L\"𐀀\"<=L\"\");print(L\"𐀀\">L\"\");print(L\"𐀀\">=L\"\");}", "false\ntrue\ntrue\ntrue\nfalse\nfalse\n"},
 	         {"template<typename T>bool eq(T x,T y){return x==y;}template<typename T>bool ne(T x,T y){return x!=y;}template<typename T>bool lt(T x,T y){return x<y;}template<typename T>bool le(T x,T y){return x<=y;}template<typename T>bool gt(T x,T y){return x>y;}template<typename T>bool ge(T x,T y){return x>=y;}void main(){print(eq<int>(1,2));print(ne<int>(1,2));print(lt<int>(1,2));print(le<int>(1,2));print(gt<int>(1,2));print(ge<int>(1,2));print(eq<double>(1.5,2.0));print(ne<double>(1.5,2.0));print(lt<double>(1.5,2.0));print(le<double>(1.5,2.0));print(gt<double>(1.5,2.0));print(ge<double>(1.5,2.0));}", "false\ntrue\ntrue\ntrue\nfalse\nfalse\nfalse\ntrue\ntrue\ntrue\nfalse\nfalse\n"},
-	         {"bool first=read_a();bool second=read_b();bool a=true;bool b=false;bool read_a(){return a;}bool read_b(){return b;}template<typename T>bool eq(T x,T y){return x==y;}template<typename T>bool ne(T x,T y){return x!=y;}template<typename T>bool lt(T x,T y){return x<y;}template<typename T>bool le(T x,T y){return x<=y;}template<typename T>bool gt(T x,T y){return x>y;}template<typename T>bool ge(T x,T y){return x>=y;}void main(){print(eq<bool>(first,second));print(ne<bool>(first,second));print(lt<bool>(first,second));print(le<bool>(first,second));print(gt<bool>(first,second));print(ge<bool>(first,second));}", "true\nfalse\nfalse\ntrue\nfalse\ntrue\n"},
+	         {"bool first=read_a();bool second=read_b();bool a=true;bool b=false;bool read_a(){return a;}bool read_b(){return b;}template<typename T>bool eq(T x,T y){return x==y;}template<typename T>bool ne(T x,T y){return x!=y;}void main(){print(eq<bool>(first,second));print(ne<bool>(first,second));}", "true\nfalse\n"},
 	         {"class C{public:bool operator<(bool other){return other;}};void main(){C c=C();print(c<true);print(c<false);}", "true\nfalse\n"},
 	         {"enum E{A=0,B=1};template<typename T>bool eq(T x,T y){return x==y;}template<typename T>bool ne(T x,T y){return x!=y;}template<typename T>bool lt(T x,T y){return x<y;}template<typename T>bool le(T x,T y){return x<=y;}template<typename T>bool gt(T x,T y){return x>y;}template<typename T>bool ge(T x,T y){return x>=y;}void main(){print(eq<E>(E::A,E::B));print(ne<E>(E::A,E::B));print(lt<E>(E::A,E::B));print(le<E>(E::A,E::B));print(gt<E>(E::A,E::B));print(ge<E>(E::A,E::B));}", "false\ntrue\ntrue\ntrue\nfalse\nfalse\n"}})
 	{
@@ -684,12 +683,19 @@ int main()
 	         std::tuple<const char*, const char*, const char*>{"string first=read_a();string second=read_b();string a=\"x\";string b=\"y\";string read_a(){return a;}string read_b(){return b;}void main(){print(first==\"x\");}", "diag.cannot_compare_mismatched_string_types", "cannot compare strings with different runtime types"},
 	         {"wstring first=read_a();wstring second=read_b();wstring a=L\"x\";wstring b=L\"y\";wstring read_a(){return a;}wstring read_b(){return b;}void main(){print(L\"x\"<first);}", "diag.comparison_operands_must_be_numeric", "cannot compare strings with different runtime types"},
 	         {"wstring first=read_a();wstring second=read_b();wstring a=L\"x\";wstring b=L\"y\";wstring read_a(){return a;}wstring read_b(){return b;}template<typename T>bool eq(T x,T y){return x==y;}template<typename T>bool ne(T x,T y){return x!=y;}template<typename T>bool lt(T x,T y){return x<y;}template<typename T>bool le(T x,T y){return x<=y;}template<typename T>bool gt(T x,T y){return x>y;}template<typename T>bool ge(T x,T y){return x>=y;}void main(){print(eq<wstring>(first,L\"x\"));}", "diag.cannot_compare_mismatched_string_types", "cannot compare strings with different runtime types"},
-	         {"wstring first=read_a();wstring second=read_b();wstring a=L\"x\";wstring b=L\"y\";wstring read_a(){return a;}wstring read_b(){return b;}template<typename T>bool eq(T x,T y){return x==y;}template<typename T>bool ne(T x,T y){return x!=y;}template<typename T>bool lt(T x,T y){return x<y;}template<typename T>bool le(T x,T y){return x<=y;}template<typename T>bool gt(T x,T y){return x>y;}template<typename T>bool ge(T x,T y){return x>=y;}void main(){print(ge<wstring>(L\"x\",first));}", "diag.comparison_operands_must_be_numeric", "cannot compare strings with different runtime types"},
-	         {"void main(){bool x=false;bool y=true;print(x<y);}", "diag.comparison_operands_must_be_numeric", "comparison operands must be numeric"},
-	         {"template<typename T>bool eq(T x,T y){return x==y;}template<typename T>bool ne(T x,T y){return x!=y;}template<typename T>bool lt(T x,T y){return x<y;}template<typename T>bool le(T x,T y){return x<=y;}template<typename T>bool gt(T x,T y){return x>y;}template<typename T>bool ge(T x,T y){return x>=y;}void main(){print(le<bool>(false,true));}", "diag.comparison_operands_must_be_numeric", "comparison operands must be numeric"}})
+	         {"wstring first=read_a();wstring second=read_b();wstring a=L\"x\";wstring b=L\"y\";wstring read_a(){return a;}wstring read_b(){return b;}template<typename T>bool eq(T x,T y){return x==y;}template<typename T>bool ne(T x,T y){return x!=y;}template<typename T>bool lt(T x,T y){return x<y;}template<typename T>bool le(T x,T y){return x<=y;}template<typename T>bool gt(T x,T y){return x>y;}template<typename T>bool ge(T x,T y){return x>=y;}void main(){print(ge<wstring>(L\"x\",first));}", "diag.comparison_operands_must_be_numeric", "cannot compare strings with different runtime types"}})
 	{
 		if (!EmitAndRequireBothFailureWithBundle(std::get<0>(Case), std::get<1>(Case), std::get<2>(Case),
 		        "invalid actual comparison payloads fail in VM, single file and bundle"))
+		{
+			return EXIT_FAILURE;
+		}
+	}
+	for (const char* Source : {
+	         "void main(){bool x=false;bool y=true;print(x<y);}",
+	         "template<typename T>bool le(T x,T y){return x<=y;}void main(){print(le<bool>(false,true));}"})
+	{
+		if (!EmitMustFail(Source, "cannot be applied to", "bool ordering fails at compile time"))
 		{
 			return EXIT_FAILURE;
 		}
@@ -731,9 +737,9 @@ int main()
 		}
 	}
 
-	if (!EmitAndRequirePythonFailure(
+	if (!EmitMustFail(
 	        "void main(){string text=\"abc\";print(text[0]);}",
-	        "string indexing is unsupported in Python AOT", "string indexing does not silently use Python semantics"))
+	        "not subscriptable", "string indexing is rejected at compile time"))
 	{
 		return EXIT_FAILURE;
 	}
@@ -2414,21 +2420,19 @@ void main() {
 		return EXIT_FAILURE;
 	}
 
-	if (!EmitAndRequireBothFailure(
+	if (!EmitMustFail(
 	        "double rem(double left, double right) { return left % right; }\n"
 	        "void main() { print(rem(5.5, 2.0)); }\n",
-	        "modulo is only defined for integers",
-	        "TypeError: modulo is only defined for integers",
-	        "double modulo matches the Core runtime rejection"))
+	        "cannot be applied to",
+	        "double modulo is rejected at compile time"))
 	{
 		return EXIT_FAILURE;
 	}
-	if (!EmitAndRequireBothFailure(
+	if (!EmitMustFail(
 	        "float rem(float left, float right) { return left % right; }\n"
 	        "void main() { print(rem(5.5f, 2.0f)); }\n",
-	        "modulo is only defined for integers",
-	        "TypeError: modulo is only defined for integers",
-	        "float modulo matches the Core runtime rejection"))
+	        "cannot be applied to",
+	        "float modulo is rejected at compile time"))
 	{
 		return EXIT_FAILURE;
 	}

@@ -5,10 +5,13 @@
 `core.vs` は、集約された標準ライブラリのエントリ ポイントです。これらのモジュールは `export import` で再エクスポートされます。
 
 - `i18n.vs`
+- `traits.vs`
 - `memory.vs`
 - `math.vs`
 - `algorithm.vs`
 - `numeric.vs`
+- `bigint.vs`
+- `rational.vs`
 - `random.vs`
 - `io.vs`
 - `string.vs`
@@ -29,6 +32,7 @@ import "core.vs";
 書式設定、ファイル、同時実行性、およびイベント操作の署名については、対応するモジュールのページを参照してください。
 
 - [アプリケーションの国際化 — std::i18n](i18n.md): `std::i18n`
+- [コンパイル時型トレイト — std::traits](traits.md): `std::traits`
 
 コンパイル拡張では `compiler.vs` を明示的に import します。`core.vs` は再エクスポートせず、通常の実行コードから import してもコンパイル権限は得られません。
 

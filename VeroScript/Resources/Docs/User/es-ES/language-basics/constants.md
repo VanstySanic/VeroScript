@@ -39,22 +39,50 @@ public:
 };
 ```
 
-En su lugar, un campo no estático sin inicializador de declaración puede inicializarse en la lista de inicializadores del constructor:
+Un campo no estático (con o sin inicializador predeterminado de declaración) puede inicializarse o anularse en la lista de inicializadores del constructor:
 
 ```VeroScript
-class Settings
+struct Settings
 {
-public:
-	const int version;
+	const int version = 1;
+
+	Settings()
+	{
+	}
 
 	Settings(int initial_version)
 		: version(initial_version)
 	{
 	}
 };
+
+int main()
+{
+	Settings a = Settings();
+	Settings b = Settings(7);
+	assert(a.version == 1 && b.version == 7);
+	return 0;
+}
 ```
 
-La lista solo puede nombrar campos de instancia directos. Las entradas de base directa en la lista de inicializadores del constructor se ejecutan primero; a continuación, las entradas de campos de esa lista se ejecutan en el orden de declaración de los campos, antes del cuerpo del constructor. Un campo con inicializador de declaración no puede aparecer también en la lista de inicializadores del constructor, y un campo no puede aparecer dos veces en ella. La asignación dentro del cuerpo del constructor sigue siendo una asignación ordinaria y, por lo tanto, no puede modificar un campo `const`. Los inicializadores de declaración y los campos omitidos de la lista siguen rigiéndose por las reglas existentes de construcción predeterminada.
+La lista solo puede nombrar campos de instancia directos. Las entradas de base directa en la lista de inicializadores del constructor se ejecutan primero; a continuación, las entradas de campos de esa lista se ejecutan en el orden de declaración de los campos, antes del cuerpo del constructor. Cuando una lista de inicializadores de constructor inicializa explícitamente un campo que también tiene un valor predeterminado de declaración (mediante `x(expr)`, `x{expr}`, `x()` o `x{}`), se omite el valor predeterminado de declaración (se evalúa 0 veces); los campos omitidos siguen utilizando sus valores predeterminados de declaración. Un campo no puede aparecer dos veces en la misma lista de inicializadores. La asignación dentro del cuerpo del constructor sigue siendo una asignación ordinaria y, por lo tanto, no puede modificar un campo `const`.
+
+## `const` de dos niveles y permisos de envoltorios
+
+Para los tipos de valor (escalares y estructuras), el prefijo `const T` y el sufijo `T const` son equivalentes. Para los identificadores de clase (`class C`) y los envoltorios compartidos (`shared<T>` / `handle<T>`), el `const` externo y el `const` interno controlan permisos distintos:
+
+| Declaración | ¿Puede revincular la ranura/envoltorio? | ¿Puede mutar el objeto/carga útil destino? | Notas |
+| --- | --- | --- | --- |
+| `C` | Sí | Sí | Ranura de identificador mutable y objeto mutable. |
+| `const C` | Sí | No | La ranura de identificador puede revincularse; el objeto destino es de solo lectura. |
+| `C const` | No | Sí | La ranura de identificador es fija; el objeto destino sigue siendo mutable. |
+| `const C const` | No | No | Tanto la ranura de identificador como el objeto destino son de solo lectura. |
+| `const shared<int>` | No | No | La ranura del envoltorio es de solo lectura; la carga útil entera no puede mutarse a través de esta ruta. |
+| `const shared<C>` (o `const handle<C>`) | No | Sí | La ranura del envoltorio no puede revincularse a otra carga útil, mientras que el objeto mutable `C` interior sigue siendo escribible. |
+| `shared<const C>` (o `handle<const C>`) | Sí | No | La ranura del envoltorio puede revincularse, mientras que el objeto `C` referenciado es de solo lectura. |
+| `const shared<const C>` | No | No | Tanto la ranura del envoltorio como el objeto `C` referenciado son de solo lectura. |
+
+Los tipos envoltorio no reenvían implícitamente el acceso a campos; accede a los campos mediante `.value.field` o `.get().field` (los métodos se reenvían según lo documentado).
 
 ## Funciones miembro `const`
 

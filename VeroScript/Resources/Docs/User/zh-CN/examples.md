@@ -81,6 +81,7 @@ C# 移动指南提供 MAUI 示例，Python 移动指南提供嵌入式 CPython �
 | `constexpr.vs` | 编译期标量、纯函数及普通运行时调用。 |
 | `template_methods_main.vs`（配套 `template_methods_decl.vs`、`template_methods_impl.vs`） | 跨文件模板方法声明与定义；配套文件仅供导入。 |
 | `generic_constraints.vs` | 泛型约束和 `where`。 |
+| `type_traits.vs` | [编译期类型特征](standard-library/traits.md)（`std::traits`）、可变参数包与折叠表达式、指定初始化器、`decltype`、泛型 Lambda、`if` 初始化器与局部结构化绑定。 |
 | `lambda.vs` | Lambda、值／引用初始化捕获、共享 mutable 计数器及首次到达初始化的局部 static。 |
 | `delegates.vs` | `std::delegate` / `std::multicast_delegate`、小写成员、捕获、重绑与广播快照。 |
 | `delegate_functions.vs` | 命名函数绑定、零到三个参数；可用于 VM 与 C++/C#/Python AOT。 |

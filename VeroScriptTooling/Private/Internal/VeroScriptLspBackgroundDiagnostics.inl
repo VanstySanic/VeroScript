@@ -133,9 +133,13 @@
 						FPhysicalImportOverlayScope ImportOverlays(MakePhysicalDraftLookup(Job->Snapshot->ImportDrafts, Job->Project));
 						Detail::FToolingCompileFileObservation ObserveFiles(Job->FileStamps, Job->bProcessorInputsChanged, Job->Snapshot);
 						CheckAnalysisCancellation();
-						auto Result = Job->Snapshot->Workspace.AnalyzeDocument(Job->Path);
+						const auto Analyzed = Job->Snapshot->Workspace.AnalyzeDocument(Job->Path, {});
+						if (Analyzed.bCancelled)
+						{
+							throw FAnalysisCancelled();
+						}
 						CheckAnalysisCancellation();
-						Job->Result.emplace(std::move(Result));
+						Job->Result.emplace(std::move(Analyzed.Result));
 						if (Detail::FToolingCompileFileObservation::PreparedQueryInput())
 						{
 							FDocumentOverlay Document;

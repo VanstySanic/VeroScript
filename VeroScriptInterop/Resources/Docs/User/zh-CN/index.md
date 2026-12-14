@@ -220,11 +220,11 @@ int ConfigureLocale(void)
 ### 公开宏与包
 
 `defines` 和 `predefined_macros` 为每个源模块提供预处理初始宏。`#define` 为私有宏，
-`#define_export` 公开模块的最终宏定义。显式 `import` 在路径字符串之后激活公开宏；
+`#export define` 公开模块的最终宏定义（旧指令 `#define_export` 在 0.8.1 编译期拒绝）。显式 `import` 在路径字符串之后激活公开宏；
 `export import` 和 `#include` 还会再导出这些宏。`implicit_import_paths` 仅导入声明。
 这些规则同样适用于 `source_overlays`。公开函数式宏在调用方环境中展开，不捕获私有
 辅助宏。不同来源的同名公开宏会冲突；有意替换前先使用 `#undef`。
-源码导入环的依赖闭包中出现任何 `#define_export`（包括非活动分支中的指令）时，
+源码导入环的依赖闭包中出现任何 `#export define`（包括非活动分支中的指令）时，
 都会被拒绝，不受 `allow_circular_imports` 影响。
 
 C ABI 构建的库包在两种 `strip_debug_info` 设置下都保留公开宏。条件导出在构建时

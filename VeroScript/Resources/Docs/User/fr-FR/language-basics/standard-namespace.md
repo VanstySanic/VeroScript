@@ -100,6 +100,7 @@ Les noms suivants sont des orthographes d’espace de noms standard des fonction
 | `algorithm.vs` | `std::algorithm::{sort, reverse, find_index, count, lower_bound, binary_search, fill, copy, contains, equal, is_sorted, min_index, max_index, rotate, shuffle}` |
 | `numeric.vs` | `std::numeric::{accumulate, sum, average}` |
 | `random.vs` | `std::random::{make_engine, seed, next_uint, next_bounded_uint, next_int, next_double, next_double_range, next_bool}` |
+| `traits.vs` | Requêtes et transformations de types à la compilation sous `std::traits::*` (voir [Traits de type à la compilation](../standard-library/traits.md)) ; indépendant de `std::i18n` |
 
 Par exemple, `std::sqrt` est disponible dans l’exemple précédent car il importe `math.vs`. L'écriture de `std::sqrt` seule ne charge pas un module de bibliothèque standard ; `std::format` et `std::formatf` sont des points d’entrée de formatage fournis par le compilateur et ne nécessitent pas `string.vs` uniquement pour être résolus.
 

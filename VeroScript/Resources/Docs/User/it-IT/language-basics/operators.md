@@ -67,6 +67,8 @@ bool enabled = !disabled;
 bool has_key = "timeout" in settings;
 ```
 
+Poiché gli operatori di uguaglianza (`==`, `!=`) e relazionali (`<`, `>`, `<=`, `>=`) condividono lo stesso livello di precedenza associativo a sinistra, usa esplicitamente le parentesi nei confronti misti: `1 < 2 == true` viene valutato come `(1 < 2) == true` (`true`, e gli editor emettono un suggerimento di raggruppamento), mentre `true == 1 < 2` viene analizzato come `(true == 1) < 2` ed è un errore di tipo in fase di compilazione; scrivi invece `true == (1 < 2)`.
+
 ## Operatori di assegnazione
 
 `=` esegue l'assegnazione ordinaria. L'assegnazione composta combina un'operazione con l'assegnazione:
@@ -170,9 +172,9 @@ Alcune forme di confronto possono ottenere un comportamento speculare da un oper
 
 ## Riferimenti negli overload degli operatori
 
-Sia gli operandi degli operatori sia le chiamate ordinarie legano automaticamente i parametri per riferimento: `a + b`, `a[i]` e `f(x)` non richiedono `&`. Le chiamate ordinarie possono comunque usare `&x` esplicito per richiedere un parametro per riferimento o disambiguare gli overload. `T&` accetta archiviazione scrivibile dello stesso tipo canonico (dopo la normalizzazione degli alias); rifiuta oggetti `const`, temporanei e conversioni numeriche. `const T&` accetta archiviazione di sola lettura e temporanei convertiti.
+Sia gli operandi degli operatori sia le chiamate ordinarie legano automaticamente i parametri per riferimento: `a + b` e `a[i]` non usano il marcatore di argomento di chiamata `&x` (che si applica solo alle chiamate di funzioni, metodi e costruttori, non alle espressioni di operatori). `T&` accetta archiviazione scrivibile dello stesso tipo canonico (dopo la normalizzazione degli alias); rifiuta oggetti `const`, temporanei e conversioni numeriche. `const T&` accetta archiviazione di sola lettura e temporanei convertiti.
 
-Un lvalue mutabile preferisce `T&` rispetto a `const T&` quando le restanti conversioni sono equivalenti. Gli overload per valore e per riferimento con conversioni indistinguibili sono ambigui; il compilatore li rifiuta.
+Quando gli overload candidati hanno esattamente lo stesso tipo di operando in una singola posizione di parametro/operando, un candidato per valore viene preferito rispetto a un candidato per riferimento (e tra soli `T&` e `const T&`, un lvalue mutabile preferisce `T&` mentre un lvalue di sola lettura preferisce `const T&`). Quando più operandi favoriscono ciascuno un candidato diverso (ad esempio, un candidato è migliore sull'operando sinistro e un altro sull'operando destro), nessun candidato domina e il compilatore rifiuta l'espressione come genuinamente ambigua.
 
 Un operatore che restituisce `T&` può essere usato come destinazione di un'assegnazione o come alias locale. Un risultato `const T&` è di sola lettura. La constness del ricevitore e le restrizioni di accesso ai membri si applicano anche agli operatori sovraccaricati. Continuano ad applicarsi i controlli sul ciclo di vita dei ritorni per riferimento; `return this` si riferisce all'handle dell'oggetto corrente.
 

@@ -75,7 +75,7 @@ Windows Runtime 清單會保留已暫存的 MSVC 執行階段程式庫及授權�
 }
 ```
 
-- **封存資源增量重新整理（`BUILD-01`）**：僅於完整三階段編譯輸入證明（`CompileInputProofVersion = 2`）未變更且未啟用 `Cacheable = false` 編譯處理器時，`files` 中的純封存資源才會直接重用 `program/entry.bin` 重新封存 `.vsapp`；雙用途檔案、未驗證讀取或不可快取處理器均自動回退全量重編。
+- **封存資源增量重新整理（`BUILD-01`）**：僅於完整三階段編譯輸入證明（`CompileInputProofVersion = 3`，建置回執 `cacheRevision = 7`）未變更且未啟用 `Cacheable = false` 編譯處理器時，`files` 中的純封存資源才會直接重用 `program/entry.bin` 重新封存 `.vsapp`；雙用途檔案、未驗證讀取或不可快取處理器均自動回退全量重編。
 
 <!-- docs-navigation -->
 

@@ -88,6 +88,28 @@ namespace VeroScript
 		SkippedLazyFunctionBodies = 0;
 		PrecomputedFunctionProofs.clear();
 		SymbolProofIndex.reset();
+		SymbolProofGeneration = {};
+		CachedProgramSurfaceDigest = 0;
+		CachedProgramSurfaceGeneration = {};
+		bProgramSurfaceDigestValid = false;
+		TrackedEmissionFunctionWatermark = 0;
+		TrackedEmissionNonClosureFunctions = 0;
+		TrackedEmissionVirtualFunctions = 0;
+		TrackedEmissionGlobalWatermark = 0;
+		TrackedEmissionNonLocalStaticGlobals = 0;
+		EmissionProofStats = {};
+		LayoutFingerprintIndex.reset();
+		LayoutMutationGeneration = 0;
+		ValidatedMethodMetadataCache.clear();
+		LayoutAndMethodIndexStats = {};
+		struct FMethodMetadataScopeGuard
+		{
+			std::unordered_map<const FMethodDecl*, FValidatedMethodMetadata>& Cache;
+			~FMethodMetadataScopeGuard()
+			{
+				Cache.clear();
+			}
+		} MethodMetadataGuard{ValidatedMethodMetadataCache};
 		if (Program.bDeclarationsPrepared &&
 		    !VeroScriptProgramPreparation::MatchesHost(Program, Natives, Bindings))
 		{
@@ -991,6 +1013,7 @@ namespace VeroScript
 						return nullptr;
 					}
 					Module->Interfaces[ChildIt->second].BaseInterfaceIndices.push_back(BaseIt->second);
+					NotifyInterfaceLayoutMutated(ChildIt->second);
 				}
 			}
 			for (const FInterfaceDecl& InterfaceDecl : Program.Interfaces)
@@ -1369,6 +1392,7 @@ namespace VeroScript
 				return nullptr;
 			}
 		}
+
 		for (const FStructDecl* const StructDeclPtr : AllStructDecls)
 		{
 			const FStructDecl& StructDecl = *StructDeclPtr;
@@ -1512,15 +1536,17 @@ namespace VeroScript
 					return nullptr;
 				}
 				const bool bIsVirtual = Method.bVirtual || Method.bFinal || bFoundVirtualBase;
+				const std::vector<std::string> CanonicalParams =
+				    CanonicalMethodParamTypeNames(Method, StructDecl.ModulePath, {});
+				const std::string MethodLinkageName = MakeMethodFunctionName(
+				    TypeLinkageName,
+				    Method.Name,
+				    CanonicalParams,
+				    Method.bIsConst);
 				if (Method.bPureVirtual)
 				{
 					if (!EnsurePureVirtualFunctionDeclaration(
-					        MakeMethodFunctionName(
-					            TypeLinkageName,
-					            Method.Name,
-					            CanonicalMethodParamTypeNames(
-					                Method, StructDecl.ModulePath, {}),
-					            Method.bIsConst),
+					        MethodLinkageName,
 					        Method.ReturnType,
 					        Method.Parameters,
 					        TypeIndex,
@@ -1532,17 +1558,18 @@ namespace VeroScript
 					{
 						return nullptr;
 					}
+					RecordValidatedMethodMetadata(
+					    Method, TypeLinkageName, StructDecl.ModulePath, MethodLinkageName, CanonicalParams, bIsVirtual);
 					continue;
 				}
 				if (!EnsureMethodDeclarationStub(
-				        MakeMethodFunctionName(
-				            TypeLinkageName,
-				            Method.Name,
-				            CanonicalMethodParamTypeNames(Method, StructDecl.ModulePath, {}), Method.bIsConst),
+				        MethodLinkageName,
 				        Method, TypeIndex, bIsVirtual, StructDecl.ModulePath))
 				{
 					return nullptr;
 				}
+				RecordValidatedMethodMetadata(
+				    Method, TypeLinkageName, StructDecl.ModulePath, MethodLinkageName, CanonicalParams, bIsVirtual);
 			}
 		}
 		for (const FClassDecl& ClassDecl : Program.Classes)
@@ -1706,15 +1733,17 @@ namespace VeroScript
 					return nullptr;
 				}
 				const bool bIsVirtual = Method.bVirtual || Method.bFinal || bFoundVirtualBase;
+				const std::vector<std::string> CanonicalParams =
+				    CanonicalMethodParamTypeNames(Method, ClassDecl.ModulePath, {});
+				const std::string MethodLinkageName = MakeMethodFunctionName(
+				    TypeLinkageName,
+				    Method.Name,
+				    CanonicalParams,
+				    Method.bIsConst);
 				if (Method.bPureVirtual)
 				{
 					if (!EnsurePureVirtualFunctionDeclaration(
-					        MakeMethodFunctionName(
-					            TypeLinkageName,
-					            Method.Name,
-					            CanonicalMethodParamTypeNames(
-					                Method, ClassDecl.ModulePath, {}),
-					            Method.bIsConst),
+					        MethodLinkageName,
 					        Method.ReturnType,
 					        Method.Parameters,
 					        TypeIndex,
@@ -1726,17 +1755,18 @@ namespace VeroScript
 					{
 						return nullptr;
 					}
+					RecordValidatedMethodMetadata(
+					    Method, TypeLinkageName, ClassDecl.ModulePath, MethodLinkageName, CanonicalParams, bIsVirtual);
 					continue;
 				}
 				if (!EnsureMethodDeclarationStub(
-				        MakeMethodFunctionName(
-				            TypeLinkageName,
-				            Method.Name,
-				            CanonicalMethodParamTypeNames(Method, ClassDecl.ModulePath, {}), Method.bIsConst),
+				        MethodLinkageName,
 				        Method, TypeIndex, bIsVirtual, ClassDecl.ModulePath))
 				{
 					return nullptr;
 				}
+				RecordValidatedMethodMetadata(
+				    Method, TypeLinkageName, ClassDecl.ModulePath, MethodLinkageName, CanonicalParams, bIsVirtual);
 			}
 		}
 
@@ -1755,6 +1785,12 @@ namespace VeroScript
 			                             Declaration.ModulePath, Declaration.bExported, Declaration.Name)]
 			    .push_back(Index);
 		}
+		bool bAnyCompileUnitFailed = false;
+		const auto RecoverUnitError = [&]() -> bool
+		{
+			bAnyCompileUnitFailed = true;
+			return RecoverAfterCompileUnitError();
+		};
 		std::unordered_set<std::string> ConstructorsCompiled;
 		const auto EnsureConstructorsCompiled = [&](auto&& Self, const std::string& TypeLinkageName) -> bool
 		{
@@ -1808,7 +1844,7 @@ namespace VeroScript
 					        StructDecl.ModulePath,
 					        Constructor.Location))
 					{
-						if (!RecoverAfterCompileUnitError())
+						if (!RecoverUnitError())
 						{
 							return false;
 						}
@@ -1863,7 +1899,7 @@ namespace VeroScript
 					        ClassDecl.ModulePath,
 					        Constructor.Location))
 					{
-						if (!RecoverAfterCompileUnitError())
+						if (!RecoverUnitError())
 						{
 							return false;
 						}
@@ -1916,6 +1952,10 @@ namespace VeroScript
 			}
 		}
 
+		// UP-01: Freeze symbol proof index, batch-prefetch cache hints, and precompute
+		// struct/class method + free-function proofs before method & function emission.
+		PrecomputeEmissionProofsForProgram(Program, AllStructDecls);
+
 		for (const FStructDecl* const StructDeclPtr : AllStructDecls)
 		{
 			const FStructDecl& StructDecl = *StructDeclPtr;
@@ -1953,14 +1993,14 @@ namespace VeroScript
 					ReportError("method declared but not defined in the same file: " + Method.Name, Method.Location);
 					return nullptr;
 				}
-				const std::string MethodName = MakeMethodFunctionName(
-				    TypeLinkageName,
-				    Method.Name,
-				    CanonicalMethodParamTypeNames(Method, StructDecl.ModulePath, {}), Method.bIsConst);
 				// Static member functions compile like free functions (no `this`, no
 				// virtual dispatch); skip the virtual-override validation entirely.
 				if (Method.bIsStatic)
 				{
+					const std::string MethodName = MakeMethodFunctionName(
+					    TypeLinkageName,
+					    Method.Name,
+					    CanonicalMethodParamTypeNames(Method, StructDecl.ModulePath, {}), Method.bIsConst);
 					if (!CompileFunction(
 					        MethodName,
 					        Method.ReturnType,
@@ -1972,42 +2012,52 @@ namespace VeroScript
 					        Method.Location,
 					        false, nullptr, Method.bIsConst, &Method.DeclMeta, nullptr, false, Method.bConstexpr))
 					{
-						if (!RecoverAfterCompileUnitError())
+						if (!RecoverUnitError())
 						{
 							return nullptr;
 						}
 					}
 					continue;
 				}
-				std::string BaseLinkage;
-				const FMethodDecl* BaseMethod = nullptr;
-				const bool bFoundVirtualBase = FindVirtualBaseMethod(
-				    TypeLinkageName,
-				    Method,
-				    StructDecl.ModulePath,
-				    BaseLinkage,
-				    BaseMethod);
-				if (!bFoundVirtualBase && ReportIncompatibleVirtualOverride(TypeLinkageName, Method, StructDecl.ModulePath, Method.Location))
+				std::string MethodName;
+				bool bIsVirtual = false;
+				if (!TryGetValidatedMethodMetadata(
+				        Method, TypeLinkageName, StructDecl.ModulePath, MethodName, bIsVirtual))
 				{
-					return nullptr;
+					MethodName = MakeMethodFunctionName(
+					    TypeLinkageName,
+					    Method.Name,
+					    CanonicalMethodParamTypeNames(Method, StructDecl.ModulePath, {}), Method.bIsConst);
+					std::string BaseLinkage;
+					const FMethodDecl* BaseMethod = nullptr;
+					const bool bFoundVirtualBase = FindVirtualBaseMethod(
+					    TypeLinkageName,
+					    Method,
+					    StructDecl.ModulePath,
+					    BaseLinkage,
+					    BaseMethod);
+					if (!bFoundVirtualBase && ReportIncompatibleVirtualOverride(TypeLinkageName, Method, StructDecl.ModulePath, Method.Location))
+					{
+						return nullptr;
+					}
+					if (Method.bOverride && !bFoundVirtualBase)
+					{
+						ReportErrorId(
+						    "diag.override_method_has_no_matching_virtual_base_method",
+						    Method.Location,
+						    {Method.Name});
+						return nullptr;
+					}
+					if (ReportIfCannotOverrideFinalMethod(
+					        bFoundVirtualBase,
+					        BaseMethod,
+					        Method,
+					        Method.Location))
+					{
+						return nullptr;
+					}
+					bIsVirtual = Method.bVirtual || Method.bFinal || bFoundVirtualBase;
 				}
-				if (Method.bOverride && !bFoundVirtualBase)
-				{
-					ReportErrorId(
-					    "diag.override_method_has_no_matching_virtual_base_method",
-					    Method.Location,
-					    {Method.Name});
-					return nullptr;
-				}
-				if (ReportIfCannotOverrideFinalMethod(
-				        bFoundVirtualBase,
-				        BaseMethod,
-				        Method,
-				        Method.Location))
-				{
-					return nullptr;
-				}
-				const bool bIsVirtual = Method.bVirtual || Method.bFinal || bFoundVirtualBase;
 				if (!CompileFunction(
 				        MethodName,
 				        Method.ReturnType,
@@ -2019,7 +2069,7 @@ namespace VeroScript
 				        Method.Location,
 				        bIsVirtual, nullptr, Method.bIsConst, &Method.DeclMeta, nullptr, false, Method.bConstexpr))
 				{
-					if (!RecoverAfterCompileUnitError())
+					if (!RecoverUnitError())
 					{
 						return nullptr;
 					}
@@ -2035,7 +2085,7 @@ namespace VeroScript
 			}
 			if (StructDecl.Destructor && !CompileDestructor(TypeLinkageName, StructDecl.Name, *StructDecl.Destructor, TypeIndex, StructDecl.ModulePath))
 			{
-				if (!RecoverAfterCompileUnitError())
+				if (!RecoverUnitError())
 				{
 					return nullptr;
 				}
@@ -2079,7 +2129,7 @@ namespace VeroScript
 				        ClassDecl.ClassDefaults->Location,
 				        false))
 				{
-					if (!RecoverAfterCompileUnitError())
+					if (!RecoverUnitError())
 					{
 						return nullptr;
 					}
@@ -2118,14 +2168,14 @@ namespace VeroScript
 					ReportError("method declared but not defined in the same file: " + Method.Name, Method.Location);
 					return nullptr;
 				}
-				const std::string MethodName = MakeMethodFunctionName(
-				    TypeLinkageName,
-				    Method.Name,
-				    CanonicalMethodParamTypeNames(Method, ClassDecl.ModulePath, {}), Method.bIsConst);
 				// Static member functions compile like free functions (no `this`, no
 				// virtual dispatch); skip the virtual-override validation entirely.
 				if (Method.bIsStatic)
 				{
+					const std::string MethodName = MakeMethodFunctionName(
+					    TypeLinkageName,
+					    Method.Name,
+					    CanonicalMethodParamTypeNames(Method, ClassDecl.ModulePath, {}), Method.bIsConst);
 					if (!CompileFunction(
 					        MethodName,
 					        Method.ReturnType,
@@ -2137,42 +2187,52 @@ namespace VeroScript
 					        Method.Location,
 					        false, nullptr, Method.bIsConst, &Method.DeclMeta, nullptr, false, Method.bConstexpr))
 					{
-						if (!RecoverAfterCompileUnitError())
+						if (!RecoverUnitError())
 						{
 							return nullptr;
 						}
 					}
 					continue;
 				}
-				std::string BaseLinkage;
-				const FMethodDecl* BaseMethod = nullptr;
-				const bool bFoundVirtualBase = FindVirtualBaseMethod(
-				    TypeLinkageName,
-				    Method,
-				    ClassDecl.ModulePath,
-				    BaseLinkage,
-				    BaseMethod);
-				if (!bFoundVirtualBase && ReportIncompatibleVirtualOverride(TypeLinkageName, Method, ClassDecl.ModulePath, Method.Location))
+				std::string MethodName;
+				bool bIsVirtual = false;
+				if (!TryGetValidatedMethodMetadata(
+				        Method, TypeLinkageName, ClassDecl.ModulePath, MethodName, bIsVirtual))
 				{
-					return nullptr;
+					MethodName = MakeMethodFunctionName(
+					    TypeLinkageName,
+					    Method.Name,
+					    CanonicalMethodParamTypeNames(Method, ClassDecl.ModulePath, {}), Method.bIsConst);
+					std::string BaseLinkage;
+					const FMethodDecl* BaseMethod = nullptr;
+					const bool bFoundVirtualBase = FindVirtualBaseMethod(
+					    TypeLinkageName,
+					    Method,
+					    ClassDecl.ModulePath,
+					    BaseLinkage,
+					    BaseMethod);
+					if (!bFoundVirtualBase && ReportIncompatibleVirtualOverride(TypeLinkageName, Method, ClassDecl.ModulePath, Method.Location))
+					{
+						return nullptr;
+					}
+					if (Method.bOverride && !bFoundVirtualBase)
+					{
+						ReportErrorId(
+						    "diag.override_method_has_no_matching_virtual_base_method",
+						    Method.Location,
+						    {Method.Name});
+						return nullptr;
+					}
+					if (ReportIfCannotOverrideFinalMethod(
+					        bFoundVirtualBase,
+					        BaseMethod,
+					        Method,
+					        Method.Location))
+					{
+						return nullptr;
+					}
+					bIsVirtual = Method.bVirtual || Method.bFinal || bFoundVirtualBase;
 				}
-				if (Method.bOverride && !bFoundVirtualBase)
-				{
-					ReportErrorId(
-					    "diag.override_method_has_no_matching_virtual_base_method",
-					    Method.Location,
-					    {Method.Name});
-					return nullptr;
-				}
-				if (ReportIfCannotOverrideFinalMethod(
-				        bFoundVirtualBase,
-				        BaseMethod,
-				        Method,
-				        Method.Location))
-				{
-					return nullptr;
-				}
-				const bool bIsVirtual = Method.bVirtual || Method.bFinal || bFoundVirtualBase;
 				if (!CompileFunction(
 				        MethodName,
 				        Method.ReturnType,
@@ -2184,7 +2244,7 @@ namespace VeroScript
 				        Method.Location,
 				        bIsVirtual, nullptr, Method.bIsConst, &Method.DeclMeta, nullptr, false, Method.bConstexpr))
 				{
-					if (!RecoverAfterCompileUnitError())
+					if (!RecoverUnitError())
 					{
 						return nullptr;
 					}
@@ -2200,7 +2260,7 @@ namespace VeroScript
 			}
 			if (ClassDecl.Destructor && !CompileDestructor(TypeLinkageName, ClassDecl.Name, *ClassDecl.Destructor, TypeIndex, ClassDecl.ModulePath))
 			{
-				if (!RecoverAfterCompileUnitError())
+				if (!RecoverUnitError())
 				{
 					return nullptr;
 				}
@@ -2274,6 +2334,7 @@ namespace VeroScript
 					}
 					Module->Interfaces[ChildIndex].BaseInterfaceIndices.push_back(BaseIndex);
 				}
+				NotifyInterfaceLayoutMutated(ChildIndex);
 			}
 		}
 		// Parents may now include type-app instances; re-check cycles.
@@ -2359,7 +2420,7 @@ namespace VeroScript
 				CurrentInterfaceOwnerLinkage.clear();
 				if (!bCompiled)
 				{
-					if (!RecoverAfterCompileUnitError())
+					if (!RecoverUnitError())
 					{
 						return nullptr;
 					}
@@ -2411,52 +2472,8 @@ namespace VeroScript
 			}
 		}
 
-		// CORE-09: Precompute free-function semantic hashes & symbol proofs in parallel when reuse cache is active.
-		if (!bInspectDeclarations &&
-		    FCompileEmissionScope::Current && FCompileEmissionScope::Current->Cache &&
-		    CompileConcurrency::ResolveEffectiveCompileThreads(MaxParallelCompileThreads) > 1)
-		{
-			std::vector<const FFunctionDecl*> ProofCandidates;
-			ProofCandidates.reserve(Program.Functions.size());
-			for (const FFunctionDecl& Function : Program.Functions)
-			{
-				if (TemplateParameterNames(Function).empty() && !Function.bPrecompiledPackage &&
-				    !Function.bDeleted && Function.Body)
-				{
-					ProofCandidates.push_back(&Function);
-				}
-			}
-			if (ProofCandidates.size() >= 4)
-			{
-				EnsureSymbolProofIndex();
-				std::vector<std::pair<std::uint64_t, std::uint64_t>> Results(ProofCandidates.size());
-				CompileConcurrency::ParallelForBounded(ProofCandidates.size(), MaxParallelCompileThreads,
-				    [&](const std::size_t Idx)
-				{
-					const FFunctionDecl& Fn = *ProofCandidates[Idx];
-					std::uint64_t BodyHash = ComputeCallableSemanticIdentity(Fn.Body.get());
-					for (const auto& P : Fn.Parameters)
-					{
-						BodyHash = Runtime::Fnv1a64(BodyHash, P.Name);
-						BodyHash = Runtime::Fnv1a64(BodyHash, ":");
-						BodyHash = Runtime::Fnv1a64(BodyHash, P.TypeName);
-						if (P.DefaultValue)
-						{
-							BodyHash = Runtime::Fnv1a64(BodyHash, "=");
-							BodyHash = Runtime::Fnv1a64(BodyHash, std::to_string(ComputeCallableSemanticIdentity(nullptr, P.DefaultValue.get())));
-						}
-					}
-					const std::uint64_t Proof = ComputeFunctionSymbolProofDigest(*Fn.Body, Fn.ModulePath, {});
-					Results[Idx] = {BodyHash, Proof};
-				});
-				PrecomputedFunctionProofs.reserve(ProofCandidates.size());
-				for (std::size_t I = 0; I < ProofCandidates.size(); ++I)
-				{
-					PrecomputedFunctionProofs.emplace(ProofCandidates[I]->Body.get(), Results[I]);
-				}
-				ParallelCompiledFunctions += ProofCandidates.size();
-			}
-		}
+		// Free-function proofs were precomputed alongside struct/class methods in
+		// PrecomputeEmissionProofsForProgram() with generation-drift fallback.
 
 		for (const FFunctionDecl& Function : Program.Functions)
 		{
@@ -2527,7 +2544,7 @@ namespace VeroScript
 			    bEntryMain && NormalizeTypeAlias(Function.ReturnType, Function.ModulePath) == "int", Function.bConstexpr);
 			if (!bCompiledFunction)
 			{
-				if (!RecoverAfterCompileUnitError())
+				if (!RecoverUnitError())
 				{
 					return nullptr;
 				}
@@ -2546,13 +2563,25 @@ namespace VeroScript
 		LoopStack.clear();
 		NextLocalSlot = 0;
 		NextAssignTempId = 0;
+		// Ensure Error always exposes the first recorded diagnostic on any post-recovery abort.
+		const auto AbortWithFirstError = [&]() -> std::unique_ptr<FBytecodeModule>
+		{
+			if (Error.Message.empty() && !Diagnostics.empty())
+			{
+				Error = Diagnostics.front();
+			}
+			bHasError = true;
+			ActiveProgram = nullptr;
+			Module.reset();
+			return nullptr;
+		};
 		// Initialize static data members (into module init code) before top-level statements.
 		// Non-generic statics first, then any generic instantiations queued during
 		// method/body compile — so `class A { static int X = 10; }` runs before
 		// `class B<T> { static int Y = A.X; }` (instantiation-time emit would reverse).
 		if (!CompileStaticFieldInitializers())
 		{
-			return nullptr;
+			return AbortWithFirstError();
 		}
 		for (const std::unique_ptr<FStmt>& Statement : Program.TopLevelStatements)
 		{
@@ -2593,7 +2622,7 @@ namespace VeroScript
 			}
 			if (!bStatementCompiled)
 			{
-				if (!RecoverAfterCompileUnitError())
+				if (!RecoverUnitError())
 				{
 					return nullptr;
 				}
@@ -2663,12 +2692,12 @@ namespace VeroScript
 				continue;
 			}
 			std::uint16_t ConstructorIndex = static_cast<std::uint16_t>(-1);
-			if (!EnsureImplicitDefaultConstructor(TypeName, static_cast<std::uint16_t>(Index), Location, ConstructorIndex)) return nullptr;
+			if (!EnsureImplicitDefaultConstructor(TypeName, static_cast<std::uint16_t>(Index), Location, ConstructorIndex)) return AbortWithFirstError();
 		}
 		// Top-level / mid-body Ensures may have queued generic static inits.
 		if (!FlushPendingGenericStaticFieldInitializers())
 		{
-			return nullptr;
+			return AbortWithFirstError();
 		}
 		// Ranges are appended in emit order, so BeginOffsets are not necessarily
 		// monotonic. Keep them sorted for tooling / stable iteration (Begin asc,
@@ -2688,15 +2717,15 @@ namespace VeroScript
 		Module->InitLocalCount =
 		    std::max(Module->InitLocalCount, NextLocalSlot);
 
-		if (!FinalizeSpecialMembers()) return nullptr;
+		if (!FinalizeSpecialMembers()) return AbortWithFirstError();
 		if ((bEmittedCoroutineBytecode || (bEmitCoroutineBytecode && !Program.PrecompiledPackageModules.empty())) &&
 		    !ValidateCoroutineCalls())
 		{
-			return nullptr;
+			return AbortWithFirstError();
 		}
 		if (bInspectDeclarations)
 		{
-			return HasError() ? nullptr : std::move(Module);
+			return HasError() ? AbortWithFirstError() : std::move(Module);
 		}
 		OptimizeInitBytecode();
 		OptimizeModuleCalls();
@@ -2763,9 +2792,16 @@ namespace VeroScript
 			}
 		}
 		ActiveProgram = nullptr;
-		if (!Diagnostics.empty())
+		if (bAnyCompileUnitFailed || bHasError || !Diagnostics.empty())
 		{
-			Error = Diagnostics.front();
+			if (!Diagnostics.empty())
+			{
+				Error = Diagnostics.front();
+			}
+			else if (Error.Message.empty())
+			{
+				ReportError("compilation failed", CurrentEmitLocation);
+			}
 			bHasError = true;
 			Module.reset();
 			return nullptr;

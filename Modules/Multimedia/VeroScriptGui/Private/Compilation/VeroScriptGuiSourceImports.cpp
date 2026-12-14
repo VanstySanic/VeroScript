@@ -20,13 +20,106 @@ namespace VeroScript::Gui
 		constexpr const char* ProcessorId = "veroscript.gui.source-imports";
 		std::string ConfigurationKey(const std::string& FrameworkPath)
 		{
-			return "source-imports-7:" + FrameworkPath + ':' + std::string(GetGuiCompilationFingerprint());
+			return "source-imports-8:" + FrameworkPath + ':' + std::string(GetGuiCompilationFingerprint());
+		}
+		std::string JoinLineContinuations(const std::string_view Source)
+		{
+			std::string Result;
+			Result.reserve(Source.size());
+			for (std::size_t Index = 0; Index < Source.size();)
+			{
+				if (Source[Index] == '\\')
+				{
+					if (Index + 1 < Source.size() && Source[Index + 1] == '\n')
+					{
+						Index += 2;
+						continue;
+					}
+					if (Index + 2 < Source.size() && Source[Index + 1] == '\r' && Source[Index + 2] == '\n')
+					{
+						Index += 3;
+						continue;
+					}
+				}
+				Result.push_back(Source[Index++]);
+			}
+			return Result;
 		}
 		bool DirectiveToken(const std::vector<FToken>& Tokens, std::size_t Index)
 		{
 			return Tokens[Index].Lexeme == "#" && Index + 1 < Tokens.size() &&
 			    (!Index || Tokens[Index - 1].Location.Line != Tokens[Index].Location.Line) &&
 			    Tokens[Index + 1].Location.Line == Tokens[Index].Location.Line;
+		}
+		struct FMacroDefinitionHeader
+		{
+			bool bValid = false;
+			bool bHasParameters = false;
+			std::size_t NameIndex = 0;
+			std::size_t BodyStartIndex = 0;
+			std::size_t LineEndIndex = 0;
+		};
+		bool TryParseMacroDefinitionDirective(
+		    const std::vector<FToken>& Tokens, const std::size_t HashIndex, FMacroDefinitionHeader& Out)
+		{
+			Out = {};
+			if (!DirectiveToken(Tokens, HashIndex))
+			{
+				return false;
+			}
+			const std::uint32_t Line = Tokens[HashIndex].Location.Line;
+			std::size_t LineEnd = HashIndex + 1;
+			while (LineEnd < Tokens.size() && Tokens[LineEnd].Location.Line == Line &&
+			    !Tokens[LineEnd].Lexeme.empty())
+			{
+				++LineEnd;
+			}
+			std::size_t NameIndex = 0;
+			const std::string_view FirstWord = Tokens[HashIndex + 1].Lexeme;
+			if (FirstWord == "define")
+			{
+				NameIndex = HashIndex + 2;
+			}
+			else if (FirstWord == "export")
+			{
+				if (HashIndex + 2 >= LineEnd || Tokens[HashIndex + 2].Lexeme != "define")
+				{
+					return false;
+				}
+				NameIndex = HashIndex + 3;
+			}
+			else
+			{
+				return false;
+			}
+			if (NameIndex >= LineEnd ||
+			    (Tokens[NameIndex].Kind != ETokenKind::Identifier &&
+			        Tokens[NameIndex].Kind != ETokenKind::Keyword))
+			{
+				return false;
+			}
+			std::size_t BodyStart = NameIndex + 1;
+			bool bHasParameters = false;
+			if (BodyStart < LineEnd && Tokens[BodyStart].Lexeme == "(" &&
+			    Tokens[BodyStart].Location.Column ==
+			        Tokens[NameIndex].Location.Column + Tokens[NameIndex].Lexeme.size())
+			{
+				++BodyStart;
+				if (BodyStart < LineEnd && Tokens[BodyStart].Lexeme == ")")
+				{
+					++BodyStart;
+				}
+				else
+				{
+					bHasParameters = true;
+				}
+			}
+			Out.bValid = true;
+			Out.bHasParameters = bHasParameters;
+			Out.NameIndex = NameIndex;
+			Out.BodyStartIndex = BodyStart;
+			Out.LineEndIndex = LineEnd;
+			return true;
 		}
 		bool GuiToken(const std::vector<FToken>& Tokens, std::size_t Index, bool MacroBody = false)
 		{
@@ -35,7 +128,13 @@ namespace VeroScript::Gui
 			{
 				if (!DirectiveToken(Tokens, Index)) return true;
 				const auto Name = Tokens[Index + 1].Lexeme;
-				return Name != "include" && Name != "define" && Name != "define_export" && Name != "undef" &&
+				if (Name == "export")
+				{
+					return !(Index + 2 < Tokens.size() &&
+					    Tokens[Index + 2].Location.Line == Token.Location.Line &&
+					    Tokens[Index + 2].Lexeme == "define");
+				}
+				return Name != "include" && Name != "define" && Name != "undef" &&
 				    Name != "if" && Name != "ifdef" && Name != "ifndef" && Name != "elif" &&
 				    Name != "else" && Name != "endif" && Name != "error" && Name != "line";
 			}
@@ -58,27 +157,16 @@ namespace VeroScript::Gui
 			}
 			return false;
 		}
-		bool MacroDefinitionNeedsGui(const std::vector<FToken>& Tokens, std::size_t Index)
+		bool MacroDefinitionNeedsGui(
+		    const std::vector<FToken>& Tokens, const FMacroDefinitionHeader& Header)
 		{
-			std::size_t Begin = Index + 3, End = Begin;
-			while (End < Tokens.size() && Tokens[End].Location.Line == Tokens[Index].Location.Line &&
-			    !Tokens[End].Lexeme.empty())
+			if (!Header.bValid || Header.bHasParameters)
 			{
-				++End;
-			}
-			if (Begin < End && Tokens[Begin].Lexeme == "(" &&
-			    Tokens[Begin].Location.Column == Tokens[Begin - 1].Location.Column + Tokens[Begin - 1].Lexeme.size())
-			{
-				++Begin;
-				if (Begin < End && Tokens[Begin].Lexeme != ")") return true;
-				if (Begin < End)
-				{
-					++Begin;
-				}
+				return true;
 			}
 			// Names and macro parameters can forward a namespace in any token
 			// position, not only as a standalone replacement (for example {} x).
-			for (std::size_t Body = Begin; Body < End; ++Body)
+			for (std::size_t Body = Header.BodyStartIndex; Body < Header.LineEndIndex; ++Body)
 			{
 				if (Tokens[Body].Kind == ETokenKind::Identifier || Tokens[Body].Kind == ETokenKind::Keyword) return true;
 			}
@@ -152,7 +240,8 @@ namespace VeroScript::Gui
 				{
 					Context.CheckCancelled();
 				}
-				const auto Tokenized = TokenizeScript(Context.Source->Text, Context.ModuleId);
+				const std::string LogicalSource = JoinLineContinuations(Context.Source->Text);
+				const auto Tokenized = TokenizeScript(LogicalSource, Context.ModuleId);
 				const auto& Tokens = Tokenized.Tokens;
 				// Inspect macro bodies as well as ordinary syntax. Identifier pasting,
 				// stringification and unknown directives keep the conservative fallback.
@@ -163,16 +252,25 @@ namespace VeroScript::Gui
 					return Document.ModuleId == Context.ModuleId && HasScriptCompileExtensionImport(Document.Text);
 				});
 				std::uint32_t MacroLine = 0;
+				std::size_t MacroBodyStart = 0;
 				for (std::size_t Index = 0; Index < Tokens.size() && !Needed; ++Index)
 				{
 					const auto& Token = Tokens[Index];
-					if (DirectiveToken(Tokens, Index) &&
-					    (Tokens[Index + 1].Lexeme == "define" || Tokens[Index + 1].Lexeme == "define_export"))
+					if (DirectiveToken(Tokens, Index))
 					{
-						MacroLine = Token.Location.Line;
-						Needed = MacroDefinitionNeedsGui(Tokens, Index);
+						FMacroDefinitionHeader MacroHeader;
+						if (TryParseMacroDefinitionDirective(Tokens, Index, MacroHeader))
+						{
+							MacroLine = Token.Location.Line;
+							MacroBodyStart = MacroHeader.BodyStartIndex;
+							Needed = MacroDefinitionNeedsGui(Tokens, MacroHeader);
+						}
+						else if (Tokens[Index + 1].Lexeme == "define" || Tokens[Index + 1].Lexeme == "export")
+						{
+							Needed = true;
+						}
 					}
-					const bool MacroBody = Token.Location.Line == MacroLine;
+					const bool MacroBody = Token.Location.Line == MacroLine && Index >= MacroBodyStart;
 					Needed = Needed || GuiToken(Tokens, Index, MacroBody) ||
 					    (MacroBody && (Token.Lexeme == "namespace" || Token.Lexeme == "::" || Token.Lexeme == "."));
 					const bool Include = DirectiveToken(Tokens, Index) && Tokens[Index + 1].Lexeme == "include";

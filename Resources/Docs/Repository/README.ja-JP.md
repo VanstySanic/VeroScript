@@ -31,7 +31,7 @@ VeroScript は開発の初期段階にあり、新しいバージョンには後
 
 ## 文書
 
-[総合概要](../Overview/ja-JP/index.md) · [ユーザーガイド](../User/ja-JP/index.md) · [チュートリアル](../Tutorials/ja-JP/index.md) · [サンプル](../../../VeroScript/Resources/Scripts/examples/README.md) · [開発者ガイド](../Developer/ja-JP/index.md) · [文書一覧](../README.md) · [リリースノート](../Releases/ja-JP/index.md) · [VeroScript 0.7.1](../Releases/ja-JP/0.7.1.md)
+[総合概要](../Overview/ja-JP/index.md) · [ユーザーガイド](../User/ja-JP/index.md) · [チュートリアル](../Tutorials/ja-JP/index.md) · [サンプル](../../../VeroScript/Resources/Scripts/examples/README.md) · [開発者ガイド](../Developer/ja-JP/index.md) · [文書一覧](../README.md) · [リリースノート](../Releases/ja-JP/index.md) · [VeroScript 0.8.1](../Releases/ja-JP/0.8.1.md)
 
 ## リポジトリ
 

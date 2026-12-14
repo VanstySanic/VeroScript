@@ -80,13 +80,13 @@ public final class QuickStart {
 
 ```sh
 # 1. frontend: Java 17 선언을 JSON 의미 모델로 파싱
-java -jar veroscript-java-tools-0.7.1.jar frontend --out build/model.json src/Example.java
+java -jar veroscript-java-tools-0.8.1.jar frontend --out build/model.json src/Example.java
 
 # 2. bindgen: bindings.json 및 <name>.java 생성 (--out <dir> 필수)
-java -jar veroscript-java-tools-0.7.1.jar bindgen --out build/bindings --package com.example --name VeroScriptBindings src/Example.java
+java -jar veroscript-java-tools-0.8.1.jar bindgen --out build/bindings --package com.example --name VeroScriptBindings src/Example.java
 
 # 3. transpile: VeroScript 소스 및 <out>.map.json 생성
-java -jar veroscript-java-tools-0.7.1.jar transpile --out build/example.vs --entry Example src/Example.java
+java -jar veroscript-java-tools-0.8.1.jar transpile --out build/example.vs --entry Example src/Example.java
 ```
 
 - **`frontend`** (`--out path`, `--classpath paths`): 지원되는 Java 17 선언을 파싱해 JSON 의미 모델을 출력합니다.

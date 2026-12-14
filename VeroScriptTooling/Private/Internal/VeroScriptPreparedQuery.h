@@ -118,11 +118,34 @@ namespace VeroScript::Tooling::Detail
 			return true;
 		}
 
+		if (!bExactSource)
+		{
+			FPreparedQueryScope::RecordNotEntered(EPreparedQuerySkipReason::NotEnteredNonExactSource);
+		}
 		auto Shared = bExactSource ? FPreparedQueryScope::TryPrepare(
 			Program, Options.AnnotationProcessing, Options.CompileProcessing,
 			Options.Defines, Options.PredefinedMacros, Options.Bindings) : std::nullopt;
-		auto Result = Shared ? std::move(*Shared) : VeroScriptProgramPreparation::Prepare(
-			std::move(Program), Options.AnnotationProcessing, nullptr, Options.Bindings);
+		FProgramPreparationResult Result;
+		if (Shared)
+		{
+			Result = std::move(*Shared);
+		}
+		else
+		{
+			try
+			{
+				Result = VeroScriptProgramPreparation::Prepare(
+					std::move(Program), Options.AnnotationProcessing, nullptr, Options.Bindings);
+			}
+			catch (const FAnalysisCancelled&)
+			{
+				FPreparedQueryScope::RecordTerminal(FPreparedQueryScope::IsCurrentSessionRetired()
+					? EPreparedQueryTerminalOutcome::Retired
+					: EPreparedQueryTerminalOutcome::Cancelled);
+				throw;
+			}
+			FPreparedQueryScope::RecordTerminal(EPreparedQueryTerminalOutcome::FallbackFullPrepare);
+		}
 		Program.reset();
 		if (Dependencies)
 		{

@@ -121,9 +121,71 @@ int main()
 
 VeroScript has no general-purpose script pointer type, and references do not support pointer arithmetic. See [References](references.md) for two-level `const`, explicit `&x` disambiguation, and overload ranking.
 
-## Variadic parameters
+## Return type deduction and trailing return types
 
-A function can use `T... name` to declare a sequence of variadic arguments with one element type:
+Free functions, static methods, non-virtual methods, and generic functions can deduce their return type with `auto`, `auto&`, `const auto&`, or `decltype(auto)`, or declare an explicit trailing return type with `auto name(...) -> ReturnType`:
+
+```VeroScript
+auto scale(int x) -> double
+{
+	return x * 1.5;
+}
+
+auto double_it(int x)
+{
+	return x * 2;
+}
+
+int GlobalCounter = 1;
+decltype(auto) counter_ref()
+{
+	return (GlobalCounter);
+}
+
+int main()
+{
+	assert(double_it(3) == 6);
+	assert(scale(2) == 3.0);
+	counter_ref() = 9;
+	assert(GlobalCounter == 9);
+	return 0;
+}
+```
+
+- Ordinary `auto` strips references and top-level `const`; `decltype(auto)` preserves the exact type (including reference-ness) of the return expression while still enforcing reference-return lifetime checks.
+- All reachable `return` statements must agree on the exact same type; empty or bare-`return` bodies deduce `void`.
+- Bare braced lists (`return {3, 4};`), bare `null`/`nullptr`, `-> auto`, `auto main(...)`, virtual/interface methods, and native declarations cannot use return-type deduction.
+
+## Abbreviated generic parameters
+
+Ordinary free functions and non-virtual methods may use `auto`, `auto&`, or `const auto&` parameters as shorthand for template parameters:
+
+```VeroScript
+auto add_any(auto a, auto b)
+{
+	return a + b;
+}
+
+void bump_any(auto& value)
+{
+	value += 1;
+}
+
+int main()
+{
+	int n = 2;
+	bump_any(n);
+	assert(add_any(n, 4) == 7);
+	assert(add_any(1, 2.5) == 3.5);
+	return 0;
+}
+```
+
+Each `auto` parameter introduces an independent template parameter. `auto...`, nested placeholders such as `array<auto>`, and abbreviated `auto` parameters on virtual methods, `main`, or constructors are not supported.
+
+## Typed variadic parameters vs. parameter packs
+
+A function can use `T... name` to declare a homogeneous sequence of arguments with one element type:
 
 ```VeroScript
 void print_all(string... values)
@@ -135,7 +197,7 @@ void print_all(string... values)
 }
 ```
 
-Inside the function, the variadic parameter behaves as an array of its element type. A variadic parameter must be last.
+Inside the function, a homogeneous typed variadic parameter (`T... name`) behaves as an `array<T>` (so `values...` and `sizeof...(values)` are rejected on it). It must be the last parameter, cannot have a default value, and cannot be a reference (`T&...` is only for template parameter packs). For heterogeneous element-by-element parameter packs (`template<typename... Ts> void f(Ts... args)`) and fold expressions, see [Generics](generics.md).
 
 ## Function values and lambdas
 

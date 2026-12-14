@@ -8,6 +8,7 @@
 #include "VeroScriptHostBinding.h"
 #include "VeroScriptHost.h"
 #include "VeroScriptLexer.h"
+#include "VeroScriptNativeScriptServices.h"
 #include "VeroScriptPackage.h"
 #include "VeroScriptPackageInterface.h"
 #include "VeroScriptParser.h"
@@ -2386,5 +2387,397 @@ int main()
 		}
 	}
 
-	return EXIT_SUCCESS;
+	const auto TestGui01PackagePreparationAndWorkload = [&]() -> bool
+	{
+		using namespace VeroScript;
+
+		// Compile-time guard: VeroScript::BuildPackage must remain non-overloaded for FNativeScriptServices.
+		using FBuildPackageFn = decltype(&VeroScript::BuildPackage);
+		static_assert(std::is_same_v<FBuildPackageFn,
+		    bool (*)(const FBytecodeModule&, const FPackageBuildOptions&, std::vector<std::uint8_t>&, std::string&)>);
+		if (!Expect(std::string_view(NativeScriptServicesId) == "veroscript.native.script" &&
+		        std::string_view(NativeScriptServicesVersion) == "0.3.1" &&
+		        std::string_view(NativePackagePreparationServicesId) == "veroscript.native.package.preparation" &&
+		        std::string_view(NativePackagePreparationServicesVersion) == "0.1.0",
+		        "native package preparation service must have an independent id and version"))
+		{
+			return false;
+		}
+
+		// 1. Unstripped Application: identity path projection, 0 copies, 0 portable preps, 1 encode, 0 decodes.
+		{
+			auto Module = CompileSource(
+			    "int gValue = 10;\n"
+			    "int helper(int x) { return x + gValue; }\n"
+			    "int main() { return helper(5); }\n");
+			if (!Expect(Module != nullptr, "GUI-01 unstripped app compile failed"))
+			{
+				return false;
+			}
+			Module->EntryModulePath = "C:/gui01/app/main.vs";
+			for (auto& Fn : Module->Functions)
+			{
+				Fn.ModulePath = "C:/gui01/app/main.vs";
+			}
+			for (auto& Global : Module->GlobalMetadata)
+			{
+				Global.ModulePath = "C:/gui01/app/main.vs";
+			}
+
+			FPackageBuildOptions Options;
+			Options.Kind = EPackageKind::Application;
+			Options.PackageName = "gui01.unstripped";
+			Options.PackageVersion = 1;
+			Options.bStripDebugInfo = false;
+			Options.HostMetadata["host.tag"] = {'o', 'k'};
+
+			std::vector<std::uint8_t> ReferenceBytes;
+			std::string Error;
+			if (!Expect(BuildPackage(*Module, Options, ReferenceBytes, Error), "reference BuildPackage failed"))
+			{
+				return false;
+			}
+
+			ResetPackageWorkloadCounters();
+			FPreparedPackageHandle Prepared;
+			if (!Expect(PreparePackageForEncoding(*Module, Options, Prepared, Error) && Prepared != nullptr,
+			        "PreparePackageForEncoding (unstripped) failed"))
+			{
+				return false;
+			}
+			const auto AfterPrep = GetPackageWorkloadCounters();
+			if (!Expect(AfterPrep.ModuleDeepCopies == 0 && AfterPrep.ModuleDeepCopyBytes == 0 &&
+			        AfterPrep.PortablePreparations == 0 && AfterPrep.PackageEncodes == 0 && AfterPrep.PackageDecodes == 0,
+			        "unstripped borrowed app without macros/templates must do 0 copies and 0 portable preps"))
+			{
+				return false;
+			}
+			const auto* Projection = GetPreparedPackagePathProjection(*Prepared);
+			const auto* Portable = GetPreparedPackageModule(*Prepared);
+			if (!Expect(Projection != nullptr && Portable != nullptr &&
+			        Projection->Entry.OriginalPath == "C:/gui01/app/main.vs" &&
+			        Projection->Entry.PackagedPath == "C:/gui01/app/main.vs" &&
+			        Projection->Functions.size() == Module->Functions.size() &&
+			        Projection->Globals.size() == Module->GlobalMetadata.size(),
+			        "unstripped app identity projection mismatch"))
+			{
+				return false;
+			}
+			for (std::size_t I = 0; I < Projection->Functions.size(); ++I)
+			{
+				if (!Expect(Projection->Functions[I].OriginalPath == Projection->Functions[I].PackagedPath &&
+				        Projection->Functions[I].PackagedPath == Portable->Functions[I].ModulePath,
+				        "unstripped function identity projection mismatch"))
+				{
+					return false;
+				}
+			}
+			for (std::size_t I = 0; I < Projection->Globals.size(); ++I)
+			{
+				if (!Expect(Projection->Globals[I].OriginalPath == Projection->Globals[I].PackagedPath &&
+				        Projection->Globals[I].PackagedPath == Portable->GlobalMetadata[I].ModulePath,
+				        "unstripped global identity projection mismatch"))
+				{
+					return false;
+				}
+			}
+
+			std::vector<std::uint8_t> SinglePassBytes;
+			if (!Expect(EncodePreparedPackage(*Prepared, Options.HostMetadata, SinglePassBytes, Error),
+			        "EncodePreparedPackage (unstripped) failed"))
+			{
+				return false;
+			}
+			const auto AfterEncode = GetPackageWorkloadCounters();
+			if (!Expect(AfterEncode.PackageEncodes == 1 && AfterEncode.PackageDecodes == 0 &&
+			        SinglePassBytes == ReferenceBytes,
+			        "unstripped EncodePreparedPackage must encode once with exact reference bytes"))
+			{
+				return false;
+			}
+		}
+
+		// 2. Stripped Application with macros, template facade, and synthetic <vslib:...> paths:
+		//    borrowed (1 copy, intact input) vs owned (0 copies), exact bytes & independent ReadPackage match.
+		{
+			auto MakeStrippedFixture = []() -> std::unique_ptr<FBytecodeModule>
+			{
+				auto Module = CompileSource(
+				    "int gLocal = 1;\n"
+				    "int gSynth = 2;\n"
+				    "int localFn() { return gLocal; }\n"
+				    "int synthFn() { return gSynth; }\n"
+				    "int main() { return localFn() + synthFn(); }\n");
+				if (!Module)
+				{
+					return nullptr;
+				}
+				Module->EntryModulePath = "C:/gui01/project/main.vs";
+				if (Module->Functions.size() >= 3)
+				{
+					Module->Functions[0].ModulePath = "C:/gui01/project/sub/local.vs";
+					Module->Functions[1].ModulePath = "<vslib:dep.lib:module-0123456789abcdef>";
+					Module->Functions[2].ModulePath = "C:/gui01/project/main.vs";
+				}
+				if (Module->GlobalMetadata.size() >= 2)
+				{
+					Module->GlobalMetadata[0].ModulePath = "C:/gui01/project/sub/local.vs";
+					Module->GlobalMetadata[1].ModulePath = "<vslib:dep.lib:module-0123456789abcdef>";
+				}
+				FBytecodePackageTemplateModule TemplateMod;
+				TemplateMod.ModulePath = "C:/gui01/project/sub/local.vs";
+				TemplateMod.Source = "export template<typename T> T id(T v) { return v; }";
+				TemplateMod.bFromPackage = false;
+				TemplateMod.bPackageSurface = true;
+				Module->PackageTemplateModules.push_back(std::move(TemplateMod));
+				FPublicMacro Macro;
+				Macro.Name = "GUI01_MACRO";
+				Macro.Body = "42";
+				Macro.OriginModule = "C:/gui01/project/main.vs";
+				Module->PublicMacros.push_back(std::move(Macro));
+				return Module;
+			};
+
+			auto Borrowed = MakeStrippedFixture();
+			auto Owned = MakeStrippedFixture();
+			if (!Expect(Borrowed && Owned, "GUI-01 stripped fixture compile failed"))
+			{
+				return false;
+			}
+
+			FPackageBuildOptions Options;
+			Options.Kind = EPackageKind::Application;
+			Options.PackageName = "gui01.stripped";
+			Options.PackageVersion = 7;
+			Options.bStripDebugInfo = true;
+			Options.HostMetadata["gui01.meta"] = {1, 2, 3};
+
+			std::vector<std::uint8_t> ReferenceBytes;
+			std::string Error;
+			if (!Expect(BuildPackage(*Borrowed, Options, ReferenceBytes, Error), "stripped reference BuildPackage failed"))
+			{
+				return false;
+			}
+
+			// Borrowed path
+			const std::string SavedEntry = Borrowed->EntryModulePath;
+			const std::size_t SavedMacros = Borrowed->PublicMacros.size();
+			const std::size_t SavedTemplates = Borrowed->PackageTemplateModules.size();
+
+			ResetPackageWorkloadCounters();
+			FPreparedPackageHandle BorrowedPrepared;
+			std::vector<std::uint8_t> BorrowedBytes;
+			if (!Expect(PreparePackageForEncoding(*Borrowed, Options, BorrowedPrepared, Error) && BorrowedPrepared,
+			        "PreparePackageForEncoding (stripped borrowed) failed"))
+			{
+				return false;
+			}
+			const auto BorrowedPrepStats = GetPackageWorkloadCounters();
+			if (!Expect(BorrowedPrepStats.ModuleDeepCopies == 1 && BorrowedPrepStats.ModuleDeepCopyBytes > 0 &&
+			        BorrowedPrepStats.PortablePreparations == 1 && BorrowedPrepStats.PackageEncodes == 0 &&
+			        BorrowedPrepStats.PackageDecodes == 0,
+			        "stripped borrowed prep must copy at most once and prepare once"))
+			{
+				return false;
+			}
+			if (!Expect(Borrowed->EntryModulePath == SavedEntry &&
+			        Borrowed->PublicMacros.size() == SavedMacros &&
+			        Borrowed->PackageTemplateModules.size() == SavedTemplates,
+			        "borrowed input module was mutated by PreparePackageForEncoding"))
+			{
+				return false;
+			}
+			const auto* BorrowedProj = GetPreparedPackagePathProjection(*BorrowedPrepared);
+			const auto* BorrowedPortable = GetPreparedPackageModule(*BorrowedPrepared);
+			if (!Expect(BorrowedProj && BorrowedPortable &&
+			        BorrowedPortable->PublicMacros.empty() &&
+			        BorrowedPortable->PackageTemplateModules.empty() &&
+			        BorrowedProj->Entry.OriginalPath == "C:/gui01/project/main.vs" &&
+			        BorrowedProj->Entry.PackagedPath.rfind("<vslib:gui01.stripped:module-", 0) == 0 &&
+			        BorrowedProj->Functions[1].OriginalPath == "<vslib:dep.lib:module-0123456789abcdef>" &&
+			        BorrowedProj->Functions[1].PackagedPath == "<vslib:dep.lib:module-0123456789abcdef>" &&
+			        BorrowedProj->Globals[1].OriginalPath == "<vslib:dep.lib:module-0123456789abcdef>" &&
+			        BorrowedProj->Globals[1].PackagedPath == "<vslib:dep.lib:module-0123456789abcdef>",
+			        "stripped app projection did not preserve synthetic path or strip app macros/templates"))
+			{
+				return false;
+			}
+			if (!Expect(EncodePreparedPackage(*BorrowedPrepared, Options.HostMetadata, BorrowedBytes, Error),
+			        "EncodePreparedPackage (stripped borrowed) failed"))
+			{
+				return false;
+			}
+			const auto BorrowedEncodeStats = GetPackageWorkloadCounters();
+			if (!Expect(BorrowedEncodeStats.PackageEncodes == 1 && BorrowedEncodeStats.PackageDecodes == 0 &&
+			        BorrowedBytes == ReferenceBytes,
+			        "stripped borrowed EncodePreparedPackage mismatch"))
+			{
+				return false;
+			}
+
+			// Owned path (0 whole-module copies!)
+			ResetPackageWorkloadCounters();
+			FPreparedPackageHandle OwnedPrepared;
+			std::vector<std::uint8_t> OwnedBytes;
+			if (!Expect(PrepareOwnedPackageForEncoding(std::move(Owned), Options, OwnedPrepared, Error) && OwnedPrepared,
+			        "PrepareOwnedPackageForEncoding (stripped owned) failed"))
+			{
+				return false;
+			}
+			const auto OwnedPrepStats = GetPackageWorkloadCounters();
+			if (!Expect(OwnedPrepStats.ModuleDeepCopies == 0 && OwnedPrepStats.ModuleDeepCopyBytes == 0 &&
+			        OwnedPrepStats.PortablePreparations == 1 && OwnedPrepStats.PackageEncodes == 0 &&
+			        OwnedPrepStats.PackageDecodes == 0,
+			        "stripped owned prep must do 0 whole-module copies and 1 portable prep"))
+			{
+				return false;
+			}
+			if (!Expect(EncodePreparedPackage(*OwnedPrepared, Options.HostMetadata, OwnedBytes, Error),
+			        "EncodePreparedPackage (stripped owned) failed"))
+			{
+				return false;
+			}
+			const auto OwnedEncodeStats = GetPackageWorkloadCounters();
+			if (!Expect(OwnedEncodeStats.PackageEncodes == 1 && OwnedEncodeStats.PackageDecodes == 0 &&
+			        OwnedBytes == ReferenceBytes && OwnedBytes == BorrowedBytes,
+			        "stripped owned EncodePreparedPackage must match reference bytes"))
+			{
+				return false;
+			}
+
+			// Independent ReadPackage check against every Entry/Function/Global projection
+			FPackageData Decoded;
+			if (!Expect(ReadPackage(FByteView(OwnedBytes), Decoded, Error) && Decoded.Module,
+			        "independent ReadPackage failed for stripped app"))
+			{
+				return false;
+			}
+			const auto* OwnedProj = GetPreparedPackagePathProjection(*OwnedPrepared);
+			if (!Expect(OwnedProj &&
+			        Decoded.Module->EntryModulePath == OwnedProj->Entry.PackagedPath &&
+			        Decoded.Module->Functions.size() == OwnedProj->Functions.size() &&
+			        Decoded.Module->GlobalMetadata.size() == OwnedProj->Globals.size(),
+			        "ReadPackage counts/entry mismatch vs projection"))
+			{
+				return false;
+			}
+			for (std::size_t I = 0; I < Decoded.Module->Functions.size(); ++I)
+			{
+				if (!Expect(Decoded.Module->Functions[I].ModulePath == OwnedProj->Functions[I].PackagedPath,
+				        "ReadPackage function ModulePath mismatch vs projection"))
+				{
+					return false;
+				}
+			}
+			for (std::size_t I = 0; I < Decoded.Module->GlobalMetadata.size(); ++I)
+			{
+				if (!Expect(Decoded.Module->GlobalMetadata[I].ModulePath == OwnedProj->Globals[I].PackagedPath,
+				        "ReadPackage global ModulePath mismatch vs projection"))
+				{
+					return false;
+				}
+			}
+
+			// J20 error boundaries: invalid metadata key & metadata count budget exceeded preserve previous OutBytes!
+			const std::vector<std::uint8_t> PreviousValid = OwnedBytes;
+			std::map<std::string, std::vector<std::uint8_t>> BadKeyMeta;
+			BadKeyMeta["bad key!"] = {1};
+			if (!Expect(!EncodePreparedPackage(*OwnedPrepared, BadKeyMeta, OwnedBytes, Error) &&
+			        OwnedBytes == PreviousValid,
+			        "invalid metadata key must fail and preserve previous OutBytes"))
+			{
+				return false;
+			}
+			std::map<std::string, std::vector<std::uint8_t>> TooManyMeta;
+			for (std::uint32_t I = 0; I < 4097; ++I)
+			{
+				TooManyMeta.emplace("k" + std::to_string(I), std::vector<std::uint8_t>{1});
+			}
+			if (!Expect(!EncodePreparedPackage(*OwnedPrepared, TooManyMeta, OwnedBytes, Error) &&
+			        OwnedBytes == PreviousValid,
+			        "metadata entry count overflow must fail and preserve previous OutBytes"))
+			{
+				return false;
+			}
+			FPreparedPackageHandle NullPrepared;
+			if (!Expect(!PrepareOwnedPackageForEncoding(nullptr, Options, NullPrepared, Error) && !NullPrepared,
+			        "null owned module must be rejected"))
+			{
+				return false;
+			}
+		}
+
+		// 3. Non-GUI Library package preserves owner identity, macros, templates, and exact BuildPackage bytes.
+		{
+			auto MakeLibFixture = []() -> std::unique_ptr<FBytecodeModule>
+			{
+				auto Module = CompileSource(
+				    "int privHelper(int x) { return x + 1; }\n"
+				    "export int pubAdd(int x) { return privHelper(x); }\n");
+				if (!Module)
+				{
+					return nullptr;
+				}
+				Module->EntryModulePath = "C:/gui01/lib/math.vs";
+				for (auto& Fn : Module->Functions)
+				{
+					Fn.ModulePath = "C:/gui01/lib/math.vs";
+				}
+				return Module;
+			};
+			for (const bool bStrip : {false, true})
+			{
+				auto LibBorrowed = MakeLibFixture();
+				auto LibOwned = MakeLibFixture();
+				if (!Expect(LibBorrowed && LibOwned, "GUI-01 library compile failed"))
+				{
+					return false;
+				}
+				FPackageBuildOptions LibOptions;
+				LibOptions.Kind = EPackageKind::Library;
+				LibOptions.PackageName = "gui01.non-gui-lib";
+				LibOptions.PackageVersion = 3;
+				LibOptions.bStripDebugInfo = bStrip;
+
+				std::vector<std::uint8_t> RefLibBytes, BorrowedLibBytes, OwnedLibBytes;
+				std::string Error;
+				if (!Expect(BuildPackage(*LibBorrowed, LibOptions, RefLibBytes, Error), "reference library BuildPackage failed"))
+				{
+					return false;
+				}
+				ResetPackageWorkloadCounters();
+				FPreparedPackageHandle OwnedLibPrep;
+				if (!Expect(PrepareOwnedPackageForEncoding(std::move(LibOwned), LibOptions, OwnedLibPrep, Error) &&
+				        OwnedLibPrep &&
+				        GetPackageWorkloadCounters().ModuleDeepCopies == 0 &&
+				        EncodePreparedPackage(*OwnedLibPrep, {}, OwnedLibBytes, Error) &&
+				        OwnedLibBytes == RefLibBytes,
+				        "owned library single-pass prepare/encode mismatch"))
+				{
+					return false;
+				}
+				FPreparedPackageHandle BorrowedLibPrep;
+				if (!Expect(PreparePackageForEncoding(*LibBorrowed, LibOptions, BorrowedLibPrep, Error) &&
+				        BorrowedLibPrep &&
+				        EncodePreparedPackage(*BorrowedLibPrep, {}, BorrowedLibBytes, Error) &&
+				        BorrowedLibBytes == RefLibBytes,
+				        "borrowed library single-pass prepare/encode mismatch"))
+				{
+					return false;
+				}
+				FPackageData DecodedLib;
+				if (!Expect(ReadPackage(FByteView(OwnedLibBytes), DecodedLib, Error) && DecodedLib.Module &&
+				        !DecodedLib.Module->PackageComponents.empty() &&
+				        DecodedLib.Module->PackageComponents.back().Id == "gui01.non-gui-lib@3",
+				        "non-GUI library owner identity was not preserved"))
+				{
+					return false;
+				}
+			}
+		}
+
+		return true;
+	};
+
+	return TestGui01PackagePreparationAndWorkload() ? EXIT_SUCCESS : EXIT_FAILURE;
 }

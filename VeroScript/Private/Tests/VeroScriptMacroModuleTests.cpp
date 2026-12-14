@@ -34,7 +34,7 @@ namespace
 		VeroScript::FCompileOptions O = VeroScript::Test::MakeCompileOptions();
 		O.SourceOverlays = {
 		    {"macro-tests/base.vs",
-		        "#define PRIVATE 999\n#define_export VALUE 21\n#define_export ADD(x, ...) ((x) + VALUE "
+		        "#define PRIVATE 999\n#export define VALUE 21\n#export define ADD(x, ...) ((x) + VALUE "
 		        "__VA_OPT__(+ __VA_ARGS__))\nexport int value() { return VALUE; }\n"},
 		    {"macro-tests/facade.vs", "export import \"base.vs\";\n"},
 		    {"macro-tests/ordinary.vs", "import \"base.vs\";\n"}};
@@ -121,7 +121,7 @@ int main()
 		const auto WriteModule = [](const auto& Path, int Value)
 		{
 			std::ofstream Out(Path);
-			Out << "#define_export VALUE " << Value << "\nexport int value(){return VALUE;}\n";
+			Out << "#export define VALUE " << Value << "\nexport int value(){return VALUE;}\n";
 		};
 		WriteModule(Fallback, 21);
 		const auto SearchPath = VeroScript::PathUtil::ToUtf8(Search);
@@ -174,7 +174,7 @@ int main()
 	Run("import r\"base.vs\"; int main() { print(VALUE); return 0; }", 21);
 	{
 		FCompileOptions O = VeroScript::Test::MakeCompileOptions();
-		O.SourceOverlays = {{"macro-tests/hash.vs", "#define_export HASH #\n"}};
+		O.SourceOverlays = {{"macro-tests/hash.vs", "#export define HASH #\n"}};
 		Run("import \"hash.vs\";\n#define INNER_STRING(x) #x\n#define STRING(x) INNER_STRING(x)\n"
 		    "int main(){print(STRING(HASH) == \"#\" ? 42 : 0);return 0;}",
 		    42, O);
@@ -225,13 +225,13 @@ int main()
 		FPreprocessContext Context;
 		Context.Result = &Result;
 		std::string Out, Error;
-		Check(PreprocessSource("#define_export X 1\nimport \"missing.vs\";", {}, {}, Context, Out,
+		Check(PreprocessSource("#export define X 1\nimport \"missing.vs\";", {}, {}, Context, Out,
 		          Error) &&
 		        Result.bComplete && !Result.bModuleImportsResolved &&
 		        Result.PublicMacros.size() == 1,
 		    "standalone processing preserves imports and reports unresolved interface");
 		Context.Mode = EPreprocessMode::Module;
-		Check(!PreprocessSource("#define_export X 1\nimport \"missing.vs\";", {}, {}, Context, Out,
+		Check(!PreprocessSource("#export define X 1\nimport \"missing.vs\";", {}, {}, Context, Out,
 		          Error) &&
 		        !Result.bComplete && Result.PublicMacros.empty() &&
 		        Result.Diagnostic.bPhysicalLocation &&
@@ -265,8 +265,8 @@ int main()
 	{
 		FCompileOptions O = VeroScript::Test::MakeCompileOptions();
 		O.SourceOverlays = {
-		    {"macro-tests/helpers.vs", "#define PRIVATE_HELPER 999\n#define_export USE_HELPER "
-		                               "PRIVATE_HELPER\n#define_export CALL_LINE __LINE__\n"}};
+		    {"macro-tests/helpers.vs", "#define PRIVATE_HELPER 999\n#export define USE_HELPER "
+		                               "PRIVATE_HELPER\n#export define CALL_LINE __LINE__\n"}};
 		Run("import \"helpers.vs\";\n#define PRIVATE_HELPER 40\nint main(){print(USE_HELPER + "
 		    "CALL_LINE - 1);return 0;}\n",
 		    42, O);
@@ -276,7 +276,7 @@ int main()
 		    42, O);
 		auto R = VeroScriptCompile::CompileSource("int main(){return CALL_LINE;}", "macro-tests/main.vs", O);
 		Check(R.bSuccess && R.Module->PublicMacros.empty(), "implicit imports do not reexport public macros");
-		O.SourceOverlays = {{"macro-tests/source.vslib", "#define_export VALUE 42\n"}};
+		O.SourceOverlays = {{"macro-tests/source.vslib", "#export define VALUE 42\n"}};
 		O.ImplicitImportPaths.clear();
 		Run("import \"source.vslib\"; int main(){print(VALUE);return 0;}", 42, O);
 	}
@@ -305,14 +305,14 @@ int main()
 			Check(bool(Loader.LoadSourceModule("int main(){return VALUE;}", "macro-tests/main.vs")),
 			    "prepare implicit macro fingerprint");
 			const auto Fingerprint = Loader.GetSourceFingerprint();
-			O.SourceOverlays.front().Source = "#define_export VALUE 22\n#define_export ADD(x) ((x) + VALUE)\n";
+			O.SourceOverlays.front().Source = "#export define VALUE 22\n#export define ADD(x) ((x) + VALUE)\n";
 			Loader.SetSourceOverlay(O.SourceOverlays.front().Path, O.SourceOverlays.front().Source);
 			auto Changed = Loader.LoadSourceModule("int main(){return VALUE;}", "macro-tests/main.vs");
 			Check(Changed && Loader.GetSourceFingerprint() != Fingerprint,
 			    "implicit macro source changes invalidate the source fingerprint");
 			Run("int main(){print(ADD(VALUE));return 0;}", 44, O);
 		}
-		O.SourceOverlays.push_back({"macro-tests/conflict.vs", "#define_export VALUE 22\n"});
+		O.SourceOverlays.push_back({"macro-tests/conflict.vs", "#export define VALUE 22\n"});
 		O.ImplicitImportPaths.push_back("macro-tests/conflict.vs");
 		R = VeroScriptCompile::CompileSource("int main(){return 0;}", "macro-tests/main.vs", O);
 		Check(!R.bSuccess && R.Error.bPhysicalLocation && R.Error.Location.Line == 1 &&
@@ -321,8 +321,8 @@ int main()
 	}
 	{
 		FCompileOptions O = VeroScript::Test::MakeCompileOptions();
-		O.SourceOverlays = {{"macro-tests/a.vs", "#define_export A 21\n"},
-		    {"macro-tests/b.vs", "import \"a.vs\";\n#define_export B(x) ((x) + A)\n"}};
+		O.SourceOverlays = {{"macro-tests/a.vs", "#export define A 21\n"},
+		    {"macro-tests/b.vs", "import \"a.vs\";\n#export define B(x) ((x) + A)\n"}};
 		O.ImplicitImportPaths = {"macro-tests/b.vs", "macro-tests/a.vs"};
 		Run("int main(){print(B(A));return 0;}", 42, O);
 		O.Defines = {"A=21"};
@@ -332,7 +332,7 @@ int main()
 	{
 		FCompileOptions O = VeroScript::Test::MakeCompileOptions();
 		O.ImplicitImportPaths = {"macro-tests/globals.vs"};
-		O.SourceOverlays = {{"macro-tests/globals.vs", "#define_export ENABLED 1\n#define_export ANSWER 42\n"},
+		O.SourceOverlays = {{"macro-tests/globals.vs", "#export define ENABLED 1\n#export define ANSWER 42\n"},
 		    {"macro-tests/a.vs", "#if ENABLED\nimport \"b.vs\";\n#else\n#error missing implicit macro\n#endif\n"
 		                         "export int from_a(){return from_b();}"},
 		    {"macro-tests/b.vs", "import \"a.vs\"; export int from_b(){return ANSWER;}"}};
@@ -383,7 +383,7 @@ int main()
 			}
 			else
 			{
-				Source = "#define_export DEEP 42\n";
+				Source = "#export define DEEP 42\n";
 			}
 
 			O.SourceOverlays.push_back({"macro-tests/d" + std::to_string(I) + ".vs", std::move(Source)});
@@ -392,7 +392,7 @@ int main()
 	}
 	{
 		auto O = Options();
-		O.SourceOverlays.push_back({"macro-tests/other.vs", "#define_export VALUE 21\n"});
+		O.SourceOverlays.push_back({"macro-tests/other.vs", "#export define VALUE 21\n"});
 		for (const auto& Source :
 		    {"import \"base.vs\"; import \"other.vs\";", "#define VALUE 21\nimport \"base.vs\";",
 		        "import \"base.vs\";\n#define VALUE 21\n"})
@@ -421,11 +421,11 @@ int main()
 
 		Check(
 		    WatchesSearchCandidate, "failed import retains missing search-path candidate for watch recovery");
-		L.SetSourceOverlay("macro-tests/base.vs", "#define_export VALUE 21\n");
+		L.SetSourceOverlay("macro-tests/base.vs", "#export define VALUE 21\n");
 		for (const auto& Source :
 		    {"import \"base.vs\";", "export import \"base.vs\";\n#undef VALUE\n",
-		        "#define_export VALUE 1\n#define VALUE 2\n",
-		        "#define_export VALUE 1\n#undef VALUE\n"})
+		        "#export define VALUE 1\n#define VALUE 2\n",
+		        "#export define VALUE 1\n#undef VALUE\n"})
 		{
 			auto P = L.LoadSourceModule(Source, "macro-tests/main.vs");
 			Check(P && P->PublicMacros.empty(), "root final public table is authoritative");
@@ -439,7 +439,7 @@ int main()
 		O.SourceOverlays = {{"macro-tests/a.vs", "import \"b.vs\";\nexport int a(){return 1;}"},
 		    {"macro-tests/b.vs", "import \"a.vs\";\nexport int b(){return 2;}"}};
 		Run("import \"a.vs\"; int main(){print(a());return 0;}", 1, O);
-		O.SourceOverlays[1].Source = "#if 0\n#define_export UNUSED 1\n#endif\nimport \"a.vs\";";
+		O.SourceOverlays[1].Source = "#if 0\n#export define UNUSED 1\n#endif\nimport \"a.vs\";";
 		auto R = VeroScriptCompile::CompileSource("import \"a.vs\";", "macro-tests/main.vs", O);
 		Check(!R.bSuccess && R.Error.Message.find("public macro interface") != std::string::npos,
 		    "uncertain cyclic macro interface rejected");
@@ -448,7 +448,7 @@ int main()
 		// A packaged interface survives deletion of all original source files.
 		auto O = Options();
 		O.SourceOverlays.front().Source =
-		    "#define_export VALUE 21\n#define_export ADD(x, ...) ((x) + VALUE __VA_OPT__(+ __VA_ARGS__))\n"
+		    "#export define VALUE 21\n#export define ADD(x, ...) ((x) + VALUE __VA_OPT__(+ __VA_ARGS__))\n"
 		    "int initialized = 0;\ninitialized += 1;\n"
 		    "export int value(){return VALUE + initialized - 1;}\n";
 		auto Library = VeroScriptCompile::CompileSource("export import \"base.vs\";",
@@ -698,7 +698,7 @@ int main()
 			for (bool Strip : {false, true})
 			{
 				auto AppModule = VeroScriptCompile::CompileSource(
-				    "#define_export APP_VALUE 42\nint main(){return 0;}", "macro-tests/app.vs");
+				    "#export define APP_VALUE 42\nint main(){return 0;}", "macro-tests/app.vs");
 				FPackageBuildOptions App;
 				App.PackageName = "macro-app";
 				App.bStripDebugInfo = Strip;
@@ -717,6 +717,171 @@ int main()
 				Check(!VeroScriptBytecodeIO::DeserializeBytecode(FByteView(Cache), 123, Error),
 				    "truncated macro tail rejected");
 			}
+		}
+	}
+	// N1-N4: #export define syntax, whitespace/continuation/CRLF, and #define_export / malformed rejections.
+	{
+		// N1: Section 2.4 settings.vs / main.vs + empty body, zero-param, spaced parens, variadic/# /##/__VA_OPT__.
+		{
+			const std::string SettingsSource =
+			    "#define PRIVATE_VALUE 7\n"
+			    "#export define VALUE 21\n"
+			    "#export define DOUBLE(x) ((x) * 2)\n"
+			    "#export define LOG(fmt, ...) print(fmt __VA_OPT__(,) __VA_ARGS__)\n";
+			FPreprocessResult PrepResult;
+			FPreprocessContext Context;
+			Context.LogicalPath = "n1/settings.vs";
+			Context.Result = &PrepResult;
+			std::string Out, Err;
+			Check(PreprocessSource(SettingsSource, {}, {}, Context, Out, Err) &&
+			          PrepResult.PublicMacros.size() == 3 &&
+			          PrepResult.bContainsExportDirective,
+			    "N1 standalone settings.vs exports exactly three public macros");
+
+			FCompileOptions Opts = VeroScript::Test::MakeCompileOptions();
+			Opts.SourceOverlays = {
+			    {"macro-tests/settings.vs", SettingsSource},
+			    {"macro-tests/extras.vs",
+			        "#export define EMPTY\n"
+			        "#export define ZERO() 5\n"
+			        "#export define SPACED (21)\n"
+			        "#export define STR(x) #x\n"
+			        "#export define CAT(a, b) a ## b\n"
+			        "#export define SUM(x, ...) ((x) __VA_OPT__(+ __VA_ARGS__))\n"}};
+			const std::string MainSource =
+			    "import \"settings.vs\";\n"
+			    "import \"extras.vs\";\n"
+			    "#ifdef PRIVATE_VALUE\n"
+			    "#error PRIVATE_VALUE leaked\n"
+			    "#endif\n"
+			    "int main() {\n"
+			    "    int ab = 10;\n"
+			    "    EMPTY\n"
+			    "    int total = DOUBLE(VALUE) + ZERO() + SPACED + CAT(a, b) + SUM(1) + SUM(1, 2);\n"
+			    "    string tag = STR(ok);\n"
+			    "    if (tag != \"ok\") return -1;\n"
+			    "    print(total);\n"
+			    "    return 0;\n"
+			    "}\n";
+			Run(MainSource, 42 + 5 + 21 + 10 + 1 + 3, Opts);
+		}
+
+		// N2: indentation, tabs, LF/CRLF, line continuations, and physical line/column metadata.
+		{
+			const std::string ContinuedSource =
+			    "  \t# \texport  \t define  \t TABBED 11\r\n"
+			    "#export \\\r\n"
+			    "define CONT_HEADER 13\r\n"
+			    "#export define \\\n"
+			    "CONT_NAME \\\n"
+			    "17\n"
+			    "#define export 42\n"
+			    "string s = \"#define_export\";\n"
+			    "// #define_export comment\n"
+			    "int define_export = export;\n";
+			FPreprocessResult PrepResult;
+			FPreprocessContext Context;
+			Context.LogicalPath = "n2/valid.vs";
+			Context.Result = &PrepResult;
+			std::string Out, Err;
+			const std::string Msg =
+			    "N2 valid whitespace, CRLF, continuations, private #define export, and non-directive old spelling pass: " + Err;
+			Check(PreprocessSource(ContinuedSource, {}, {}, Context, Out, Err) &&
+			          PrepResult.PublicMacros.size() == 3,
+			    Msg.c_str());
+			if (PrepResult.PublicMacros.size() == 3)
+			{
+				const auto FindMacro = [&](const std::string& Name) -> const FPublicMacro*
+				{
+					for (const auto& M : PrepResult.PublicMacros)
+					{
+						if (M.Name == Name) return &M;
+					}
+					return nullptr;
+				};
+				const auto* Tabbed = FindMacro("TABBED");
+				const auto* ContHeader = FindMacro("CONT_HEADER");
+				const auto* ContName = FindMacro("CONT_NAME");
+				Check(Tabbed && Tabbed->Line == 1 && Tabbed->DirectiveStartLine == 1 &&
+				          Tabbed->DirectiveEndLine == 1,
+				    "N2 TABBED physical line and directive bounds");
+				Check(ContHeader && ContHeader->Line == 3 && ContHeader->Column == 8 &&
+				          ContHeader->DirectiveStartLine == 2 && ContHeader->DirectiveEndLine == 3,
+				    "N2 CONT_HEADER physical line/col and directive bounds");
+				Check(ContName && ContName->Line == 5 && ContName->Column == 1 &&
+				          ContName->DirectiveStartLine == 4 && ContName->DirectiveEndLine == 6,
+				    "N2 CONT_NAME physical line/col and directive bounds");
+			}
+		}
+
+		// N2: #define_export rejected in both active and inactive (#if 0) branches with migration hint & column.
+		{
+			struct FRejectCase
+			{
+				const char* Label;
+				const char* Source;
+				std::uint32_t ExpectedLine;
+				std::uint32_t ExpectedColumn;
+				const char* ExpectedSubstr;
+			};
+			const FRejectCase Cases[] = {
+			    {"active #define_export", "  #define_export X 1\n", 1, 4, "#export define"},
+			    {"inactive #define_export", "#if 0\n  #define_export X 1\n#endif\n", 2, 4, "#export define"},
+			    {"bare #export", "#export\n", 1, 8, "define"},
+			    {"#export NAME", "#export NAME\n", 1, 9, "define"},
+			    {"#export undef X", "#export undef X\n", 1, 9, "define"},
+			    {"#exportdefine", "#exportdefine X 1\n", 1, 2, "exportdefine"},
+			    {"#export defineX", "#export defineX 1\n", 1, 9, "define"},
+			    {"#export define missing name", "#export define\n", 1, 15, "identifier"},
+			    {"#EXPORT define uppercase", "#EXPORT define X 1\n", 1, 2, "EXPORT"},
+			    {"#export DEFINE uppercase", "#export DEFINE X 1\n", 1, 9, "define"},
+			    {"comment instead of space after export", "#export/* */define X 1\n", 1, 8, "define"},
+			    {"comment instead of space after define", "#export define/* */X 1\n", 1, 15, "identifier"},
+			    {"uncontinued newline after export", "#export\ndefine X 1\n", 1, 8, "define"},
+			    {"macro-assembled directive word", "#define DEF define\n#export DEF X 1\n", 2, 9, "define"},
+			    {"continuation without space", "#export\\\ndefine X 1\n", 1, 2, "exportdefine"},
+			};
+			for (const auto& Case : Cases)
+			{
+				FPreprocessResult PrepResult;
+				FPreprocessContext Context;
+				Context.LogicalPath = "n2/reject.vs";
+				Context.Result = &PrepResult;
+				std::string Out, Err;
+				std::uint32_t ErrLine = 0;
+				const bool Ok = PreprocessSource(Case.Source, {}, {}, Context, Out, Err, &ErrLine);
+				const std::string Msg =
+				    std::string("N2 reject [") + Case.Label + "] got ok=" + (Ok ? "1" : "0") +
+				    " line=" + std::to_string(PrepResult.Diagnostic.Location.Line) +
+				    " col=" + std::to_string(PrepResult.Diagnostic.Location.Column) +
+				    " err=" + Err;
+				Check(!Ok && ErrLine == Case.ExpectedLine &&
+				          PrepResult.Diagnostic.Location.Line == Case.ExpectedLine &&
+				          PrepResult.Diagnostic.Location.Column == Case.ExpectedColumn &&
+				          Err.find(Case.ExpectedSubstr) != std::string::npos &&
+				          PrepResult.PublicMacros.empty(),
+				    Msg.c_str());
+			}
+			// export #define X 1 must fail compilation (not a directive at line start).
+			const auto ExportBeforeHash =
+			    VeroScriptCompile::CompileSource("export #define X 1\nint main(){return 0;}\n", "n2/bad_order.vs");
+			Check(!ExportBeforeHash.bSuccess, "N2 rejects 'export #define X 1'");
+		}
+
+		// N4: non-cyclic inactive #export define does not leak or shadow active definition.
+		{
+			FCompileOptions Opts = VeroScript::Test::MakeCompileOptions();
+			Opts.SourceOverlays = {
+			    {"macro-tests/inactive.vs",
+			        "#export define VAL 10\n"
+			        "#if 0\n"
+			        "#export define VAL 99\n"
+			        "#export define HIDDEN 77\n"
+			        "#endif\n"}};
+			Run("import \"inactive.vs\";\n"
+			    "#ifdef HIDDEN\n#error inactive public macro leaked\n#endif\n"
+			    "int main(){print(VAL);return 0;}\n",
+			    10, Opts);
 		}
 	}
 	std::cout << "VeroScriptMacroModuleTests: " << Failures << " failure(s)\n";

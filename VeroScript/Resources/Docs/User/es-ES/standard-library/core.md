@@ -5,10 +5,13 @@ Archivo de módulo: `core.vs`
 `core.vs` es el punto de entrada agregado de la biblioteca estándar. Reexporta estos módulos con `export import`:
 
 - `i18n.vs`
+- `traits.vs`
 - `memory.vs`
 - `math.vs`
 - `algorithm.vs`
 - `numeric.vs`
+- `bigint.vs`
+- `rational.vs`
 - `random.vs`
 - `io.vs`
 - `string.vs`
@@ -29,6 +32,7 @@ También se pueden importar módulos individuales directamente para hacer explí
 Consulte las páginas de módulos correspondientes para conocer las firmas de las operaciones de formateo, archivos, concurrencia y eventos.
 
 - [Internacionalización de aplicaciones — std::i18n](i18n.md): `std::i18n`
+- [Rasgos de tipo en tiempo de compilación — std::traits](traits.md): `std::traits`
 
 Importe `compiler.vs` de forma explícita en una extensión de compilación. No se reexporta mediante `core.vs`, e importarlo en código ordinario en tiempo de ejecución no otorga autoridad de compilación.
 

@@ -7,7 +7,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
+import shutil
 import sys
+import tempfile
 import unittest
 
 TOOLS = Path(__file__).resolve().parents[1]
@@ -16,6 +18,88 @@ sys.path.insert(0, str(TOOLS))
 
 from veroscript_business_release import load_versions
 from veroscript_products import ALL_BUSINESSES, check_product_inventory
+
+# All 11 official locales must stay synchronized with header VSIC / CompileInputProofVersion constants.
+J6_DOC_LOCALES = (
+	'en-US',
+	'de-DE',
+	'es-ES',
+	'fr-FR',
+	'it-IT',
+	'ja-JP',
+	'ko-KR',
+	'pt-BR',
+	'ru-RU',
+	'zh-CN',
+	'zh-TW',
+)
+
+J6_VSIC_DOC_TEMPLATES = (
+	'VeroScript/Resources/Docs/Developer/{locale}/architecture-and-pipeline.md',
+	'VeroScript/Resources/Docs/User/{locale}/language-reference/versioning.md',
+	'Extensions/Language/Cpp/Resources/Docs/User/{locale}/embedding.md',
+	'VeroScriptCli/Resources/Docs/User/{locale}/index.md',
+	'VeroScriptTooling/Resources/Docs/User/{locale}/index.md',
+	'VeroScriptTooling/Resources/Docs/Developer/{locale}/architecture-and-protocols.md',
+	'Resources/Docs/Developer/{locale}/version-contracts.md',
+)
+
+J6_PROOF_DOC_TEMPLATES = (
+	'VeroScript/Resources/Docs/Developer/{locale}/architecture-and-pipeline.md',
+	'VeroScript/Resources/Docs/User/{locale}/language-reference/versioning.md',
+	'VeroScriptTooling/Resources/Docs/Developer/{locale}/architecture-and-protocols.md',
+	'VeroScriptBuild/Resources/Docs/User/{locale}/index.md',
+	'Resources/Docs/Developer/{locale}/version-contracts.md',
+)
+
+
+def read_header_cache_contract_versions(repo_root: Path) -> tuple[int, int]:
+	vsic_hdr = (repo_root / 'VeroScript/Private/Compiler/VeroScriptDiskIncrementalCache.h').read_text(encoding='utf-8')
+	m_vsic = re.search(r'FormatVersion\s*=\s*(\d+)\s*;', vsic_hdr)
+	if not m_vsic:
+		raise AssertionError('Could not read FormatVersion from VeroScriptDiskIncrementalCache.h')
+
+	inputs_hdr = (repo_root / 'VeroScript/Public/VeroScriptCompileInputs.h').read_text(encoding='utf-8')
+	m_proof = re.search(r'CompileInputProofVersion\s*=\s*(\d+)\s*;', inputs_hdr)
+	if not m_proof:
+		raise AssertionError('Could not read CompileInputProofVersion from VeroScriptCompileInputs.h')
+
+	return int(m_vsic.group(1)), int(m_proof.group(1))
+
+
+def verify_j6_cache_docs(
+	repo_root: Path,
+	vsic_version: int,
+	proof_version: int,
+	locales: tuple[str, ...] = J6_DOC_LOCALES,
+) -> None:
+	expected_vsic_tag = f'VSIC v{vsic_version}'
+	expected_proof_tag = f'CompileInputProofVersion = {proof_version}'
+	expected_ver_tag = f'ver={proof_version}'
+
+	for locale in locales:
+		for tpl in J6_VSIC_DOC_TEMPLATES:
+			rel = tpl.format(locale=locale)
+			doc = repo_root / rel
+			if not doc.is_file():
+				raise AssertionError(f'Missing J6 VSIC doc: {rel}')
+			text = doc.read_text(encoding='utf-8')
+			if expected_vsic_tag not in text:
+				raise AssertionError(f'{rel}: expected current disk cache tag "{expected_vsic_tag}"')
+			if rel.endswith('architecture-and-pipeline.md') or rel.endswith('version-contracts.md'):
+				if not re.search(rf'FormatVersion\s*=\s*{vsic_version}\b', text):
+					raise AssertionError(f'{rel}: expected FormatVersion={vsic_version}')
+			if rel.endswith('embedding.md') and expected_ver_tag not in text:
+				raise AssertionError(f'{rel}: expected C++ proof sidecar tag "{expected_ver_tag}"')
+
+		for tpl in J6_PROOF_DOC_TEMPLATES:
+			rel = tpl.format(locale=locale)
+			doc = repo_root / rel
+			if not doc.is_file():
+				raise AssertionError(f'Missing J6 proof doc: {rel}')
+			text = doc.read_text(encoding='utf-8')
+			if expected_proof_tag not in text:
+				raise AssertionError(f'{rel}: expected current proof tag "{expected_proof_tag}"')
 
 
 class VersionContractsTests(unittest.TestCase):
@@ -171,6 +255,27 @@ class VersionContractsTests(unittest.TestCase):
 			schema = json.loads((REPO / rel).read_text(encoding='utf-8'))
 			self.assertEqual(schema['properties']['formatVersion']['const'], expected_ver, f'Schema mismatch in {rel}')
 
+		inputs_hdr = (REPO / 'VeroScript/Public/VeroScriptCompileInputs.h').read_text(encoding='utf-8')
+		m_proof = re.search(r'CompileInputProofVersion\s*=\s*(\d+)\s*;', inputs_hdr)
+		self.assertIsNotNone(m_proof)
+		self.assertEqual(int(m_proof.group(1)), 3)
+
+		vsic_hdr = (REPO / 'VeroScript/Private/Compiler/VeroScriptDiskIncrementalCache.h').read_text(encoding='utf-8')
+		self.assertIn("Magic[4] = {'V', 'S', 'I', 'C'}", vsic_hdr)
+		m_vsic = re.search(r'FormatVersion\s*=\s*(\d+)\s*;', vsic_hdr)
+		self.assertIsNotNone(m_vsic)
+		self.assertEqual(int(m_vsic.group(1)), 3)
+
+		emit_hdr = (REPO / 'VeroScript/Private/Compiler/VeroScriptEmissionCache.h').read_text(encoding='utf-8')
+		m_emit_proof = re.search(r'EmissionProofFormatVersion\s*=\s*(\d+)\s*;', emit_hdr)
+		self.assertIsNotNone(m_emit_proof)
+		self.assertEqual(int(m_emit_proof.group(1)), 3)
+		self.assertIn('EmissionProofDomain = "proof:v3"', emit_hdr)
+
+		cli_src = (REPO / 'VeroScriptCli/Private/VeroScriptCli.cpp').read_text(encoding='utf-8')
+		self.assertNotIn('VSIC v1', cli_src)
+		self.assertNotIn('VSIC v2', cli_src)
+
 		cpp_cache = (REPO / 'Extensions/Language/Cpp/VeroScriptCpp/Private/VeroScriptEngineInternal.cpp').read_text(encoding='utf-8')
 		self.assertIn('vs-env-proof-v1', cpp_cache)
 
@@ -181,6 +286,44 @@ class VersionContractsTests(unittest.TestCase):
 			self.assertIn('VSBC', text)
 			self.assertIn('0x00000102', text)
 			self.assertIn('1.1', text)
+
+	def test_j6_cache_and_proof_docs_aligned_with_headers(self):
+		vsic_ver, proof_ver = read_header_cache_contract_versions(REPO)
+		verify_j6_cache_docs(REPO, vsic_ver, proof_ver, locales=J6_DOC_LOCALES)
+
+	def test_j6_cache_docs_drift_detected_on_temp_copy(self):
+		vsic_ver, proof_ver = read_header_cache_contract_versions(REPO)
+		all_templates = sorted(set(J6_VSIC_DOC_TEMPLATES) | set(J6_PROOF_DOC_TEMPLATES))
+
+		with tempfile.TemporaryDirectory() as tmp:
+			tmp_root = Path(tmp)
+			for locale in J6_DOC_LOCALES:
+				for tpl in all_templates:
+					rel = tpl.format(locale=locale)
+					dst = tmp_root / rel
+					dst.parent.mkdir(parents=True, exist_ok=True)
+					shutil.copy2(REPO / rel, dst)
+
+			# Baseline temp copy passes.
+			verify_j6_cache_docs(tmp_root, vsic_ver, proof_ver, locales=J6_DOC_LOCALES)
+
+			# Corrupt VSIC version on CLI doc -> must fail naming the page and expected tag.
+			cli_doc = tmp_root / 'VeroScriptCli/Resources/Docs/User/en-US/index.md'
+			orig_cli = cli_doc.read_text(encoding='utf-8')
+			cli_doc.write_text(orig_cli.replace(f'VSIC v{vsic_ver}', f'VSIC v{vsic_ver - 1}'), encoding='utf-8')
+			with self.assertRaisesRegex(AssertionError, r'VeroScriptCli/Resources/Docs/User/en-US/index\.md'):
+				verify_j6_cache_docs(tmp_root, vsic_ver, proof_ver, locales=J6_DOC_LOCALES)
+			cli_doc.write_text(orig_cli, encoding='utf-8')
+
+			# Corrupt CompileInputProofVersion on Build doc -> must fail naming the page.
+			build_doc = tmp_root / 'VeroScriptBuild/Resources/Docs/User/zh-CN/index.md'
+			orig_build = build_doc.read_text(encoding='utf-8')
+			build_doc.write_text(
+				orig_build.replace(f'CompileInputProofVersion = {proof_ver}', f'CompileInputProofVersion = {proof_ver - 1}'),
+				encoding='utf-8',
+			)
+			with self.assertRaisesRegex(AssertionError, r'VeroScriptBuild/Resources/Docs/User/zh-CN/index\.md'):
+				verify_j6_cache_docs(tmp_root, vsic_ver, proof_ver, locales=J6_DOC_LOCALES)
 
 
 if __name__ == '__main__':

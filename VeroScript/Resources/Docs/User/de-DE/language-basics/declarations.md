@@ -94,6 +94,10 @@ Der Aufruf eines gelöschten Konstruktors, einer gelöschten Methode, eines gel�
 
 Ab Version 0.5.1 verwendet `typedef` die C-ähnliche Schreibweise `typedef Type Alias;` (das ältere `typedef Alias = Type;` meldet eine Migrationsdiagnose). Sowohl `using` als auch `typedef` unterstützen generische Typaliase auf Modul- und Namensraumebene (`template<typename T> using Boxed = shared<T>;` oder `template<typename T> typedef array<T> List;`), einschließlich Standard-Typargumenten, Argumentdeduktion, Rekursionsprüfung und `.vslib`-Export.
 
+## Ausdrucks-Typspezifizierer (`decltype`)
+
+`decltype(expr)` kann überall verwendet werden, wo ein Typname erwartet wird, einschließlich Variablendeklarationen, nachgestellter Rückgabetypen und Nicht-Referenz-Typaliasen. Sein Operand wird nicht ausgewertet (es laufen keine Nebeneffekte ab), und das Einklammern eines L-Wert-Ausdrucks (`decltype((x))`) erzeugt einen Referenztyp (`T&` oder `const T&`). Gewöhnliche Typaliase verbieten weiterhin rohe Referenztypen; verwenden Sie `std::traits::remove_reference_t<decltype((x))>`, wenn eine Referenz entfernt werden muss.
+
 <!-- docs-navigation -->
 
 ---

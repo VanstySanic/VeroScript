@@ -5,7 +5,9 @@
 
 #include "VeroScriptAnnotationProcessing.h"
 #include "VeroScriptCompileProcessing.h"
+#include <cstdint>
 #include <memory>
+#include <unordered_map>
 
 namespace VeroScript
 {
@@ -24,6 +26,52 @@ namespace VeroScript
 		std::shared_ptr<const FPreparedProgram> Prepared;
 		std::vector<FScriptError> Diagnostics;
 		std::vector<FAnnotationDependency> Dependencies;
+	};
+
+	enum class EBodyDeltaRejectReason : std::uint8_t
+	{
+		None = 0,
+		InvalidInput,
+		CandidateNotReusable,
+		CandidateHasDiagnostics,
+		HostMismatch,
+		ConfigOrLimitsMismatch,
+		ProcessorIncompatible,
+		DependenciesChanged,
+		ModuleGraphChanged,
+		NonBodyRegionChanged,
+		UnsupportedDeclarationShape,
+		BodyParseFailed,
+		GeneratedOpRelocationFailed,
+		UnprovableShift,
+		ScopeOrValidationFailed,
+		Cancelled
+	};
+
+	struct FBodyOnlyDeltaOptions
+	{
+		FAnnotationProcessingOptions Annotation;
+		FCompileProcessingOptions Processing;
+		const std::vector<FNativeFunction>* Natives = nullptr;
+		const IHostBindingCatalog* Bindings = nullptr;
+		// When true, allows rebinding to a different host catalog instance ONLY when
+		// strict semantic equivalence is proven (matching canonical catalog digest,
+		// native signatures, host types/aliases/annotations, and no unprovable
+		// compile-time callback divergence).
+		bool bAllowEquivalentHostRebind = false;
+		// Previous candidate must have been produced without diagnostics.
+		bool bPreviousDiagnosticFree = true;
+	};
+
+	struct FBodyOnlyDeltaResult
+	{
+		bool bApplied = false;
+		EBodyDeltaRejectReason RejectReason = EBodyDeltaRejectReason::None;
+		std::string RejectDetail;
+		FProgramPreparationResult Preparation;
+		std::vector<std::string> ModifiedModules;
+		std::size_t ReplacedBodies = 0;
+		bool bHostRebound = false;
 	};
 
 	class FProgramPreparationSeal
@@ -75,7 +123,9 @@ namespace VeroScript
 		std::vector<FAnnotationDeclarationView> Declarations;
 		std::vector<FAnnotationDependency> Dependencies;
 		std::vector<FAnnotationGenerationOperation> Operations;
-		std::string Fingerprint, HostFingerprint;
+		std::string Fingerprint, HostFingerprint, SemanticHostFingerprint;
+		std::unordered_map<std::string, std::string> RawModuleSources;
+		std::unordered_map<std::string, std::uint64_t> SourceDocumentHashes;
 		bool bCacheable = true;
 	};
 	class VeroScriptProgramPreparation
@@ -100,5 +150,11 @@ namespace VeroScript
 		static FProgramPreparationResult PrepareWithProcessing(std::unique_ptr<FProgram>,
 		    const FCompileProcessingOptions &, const std::vector<FNativeFunction> * = nullptr,
 		    const IHostBindingCatalog * = nullptr);
+		// UP-05 shared body-only incremental preparation. Leaves CurrentProgram untouched
+		// and performs zero extension-task side effects on rejection.
+		static FBodyOnlyDeltaResult TryPrepareBodyOnlyDelta(
+		    const FPreparedProgram &PreviousPrepared,
+		    const FProgram &CurrentProgram,
+		    const FBodyOnlyDeltaOptions &Options = {});
 	};
 } // namespace VeroScript

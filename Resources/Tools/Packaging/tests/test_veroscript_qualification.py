@@ -128,6 +128,38 @@ class QualificationTests(unittest.TestCase):
 		with self.assertRaisesRegex(ValueError, 'not supported'):
 			locked_target_businesses('android', extra_businesses=('Java',))
 
+	def test_standard_optional_businesses_distinguishes_desktop_and_mobile(self):
+		from veroscript_products import (
+			LANGUAGE_DISTRIBUTIONS, MEDIA_BROWSER_BUSINESSES, MOBILE_LANGUAGE_BUSINESSES,
+			MOBILE_SDK_MODULE_BUSINESSES, locked_target_businesses, standard_optional_businesses,
+		)
+		win_all = locked_target_businesses('win-x64', include_optional=True)
+		self.assertEqual(len(win_all), 46)
+		self.assertTrue(set(LANGUAGE_DISTRIBUTIONS).issubset(win_all))
+		self.assertTrue(set(MEDIA_BROWSER_BUSINESSES).issubset(win_all))
+
+		android_all = locked_target_businesses('android', include_optional=True)
+		self.assertEqual(len(android_all), 13)
+		self.assertEqual(set(standard_optional_businesses('android')), {*MOBILE_LANGUAGE_BUSINESSES, 'Jit'})
+		self.assertIn('Jit', android_all)
+		self.assertTrue(set(MOBILE_LANGUAGE_BUSINESSES).issubset(android_all))
+		for desktop_only in (*MEDIA_BROWSER_BUSINESSES, 'Java', 'VSCode'):
+			self.assertNotIn(desktop_only, android_all)
+		for opt_in_native in MOBILE_SDK_MODULE_BUSINESSES:
+			self.assertNotIn(opt_in_native, android_all)
+
+		ios_all = locked_target_businesses('ios', include_optional=True)
+		self.assertEqual(len(ios_all), 12)
+		self.assertEqual(set(standard_optional_businesses('ios')), set(MOBILE_LANGUAGE_BUSINESSES))
+		self.assertNotIn('Jit', ios_all)
+		for opt_in_native in MOBILE_SDK_MODULE_BUSINESSES:
+			self.assertNotIn(opt_in_native, ios_all)
+
+		# Opt-in mobile native C++ module SDKs remain explicitly lockable via extra_businesses.
+		android_plus_gui = locked_target_businesses('android', include_optional=True, extra_businesses=('Gui', 'RmlUi'))
+		self.assertIn('Gui', android_plus_gui)
+		self.assertIn('RmlUi', android_plus_gui)
+
 
 if __name__=='__main__':
 	unittest.main()

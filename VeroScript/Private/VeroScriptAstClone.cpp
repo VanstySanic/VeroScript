@@ -371,6 +371,19 @@ namespace VeroScript
 					R->bImplementationBuiltinAccess = Copy(S.bImplementationBuiltinAccess);
 					R->bImplicitReceiverArgument = Copy(S.bImplicitReceiverArgument);
 					R->bImplicitReceiverRefBinding = Copy(S.bImplicitReceiverRefBinding);
+					R->bIsBraceInit = S.bIsBraceInit;
+					R->bHasTrailingComma = S.bHasTrailingComma;
+					R->bIsDesignated = S.bIsDesignated;
+					for (const auto& Entry : S.DesignatedEntries)
+					{
+						FDesignatedInitEntry Cloned;
+						Cloned.FieldName = Copy(Entry.FieldName);
+						Cloned.FieldLocation = Copy(Entry.FieldLocation);
+						Cloned.FieldRange = Entry.FieldRange;
+						Cloned.Value = Copy(Entry.Value);
+						Cloned.bIsBraceValue = Entry.bIsBraceValue;
+						R->DesignatedEntries.push_back(std::move(Cloned));
+					}
 					R->Location = Copy(V.Location);
 					R->SourceRange = V.SourceRange;
 					R->DeclMeta = V.DeclMeta;
@@ -433,6 +446,18 @@ namespace VeroScript
 					auto R = std::make_unique<FArrayInitExpr>(std::vector<std::unique_ptr<FExpr>>{});
 					R->Elements = Copy(S.Elements);
 					R->TypeName = Copy(S.TypeName);
+					R->bHasTrailingComma = S.bHasTrailingComma;
+					R->bIsDesignated = S.bIsDesignated;
+					for (const auto& Entry : S.DesignatedEntries)
+					{
+						FDesignatedInitEntry Cloned;
+						Cloned.FieldName = Copy(Entry.FieldName);
+						Cloned.FieldLocation = Copy(Entry.FieldLocation);
+						Cloned.FieldRange = Entry.FieldRange;
+						Cloned.Value = Copy(Entry.Value);
+						Cloned.bIsBraceValue = Entry.bIsBraceValue;
+						R->DesignatedEntries.push_back(std::move(Cloned));
+					}
 					R->Location = Copy(V.Location);
 					R->SourceRange = V.SourceRange;
 					R->DeclMeta = V.DeclMeta;
@@ -445,6 +470,7 @@ namespace VeroScript
 					auto R = std::make_unique<FMapInitExpr>(std::vector<FMapInitEntry>{});
 					R->Entries = Copy(S.Entries);
 					R->TypeName = Copy(S.TypeName);
+					R->bHasTrailingComma = S.bHasTrailingComma;
 					R->Location = Copy(V.Location);
 					R->SourceRange = V.SourceRange;
 					R->DeclMeta = V.DeclMeta;
@@ -460,6 +486,14 @@ namespace VeroScript
 					R->bMutable = S.bMutable;
 					R->Parameters = Copy(S.Parameters);
 					R->ReturnType = Copy(S.ReturnType);
+					R->TemplateParameters = Copy(S.TemplateParameters);
+					R->TypeParams = S.TypeParams;
+					R->TypeParamDefaults = S.TypeParamDefaults;
+					R->Bounds = Copy(S.Bounds);
+					R->RequiresClause = Copy(S.RequiresClause);
+					R->ReturnPlaceholder = S.ReturnPlaceholder;
+					R->TrailingReturnArrowLocation = Copy(S.TrailingReturnArrowLocation);
+					R->bHasExplicitTemplateHeader = S.bHasExplicitTemplateHeader;
 					R->Body = Copy(S.Body);
 					R->ExpressionBody = Copy(S.ExpressionBody);
 					R->bCapturesThis.store(S.bCapturesThis.load());
@@ -475,6 +509,41 @@ namespace VeroScript
 					auto R = std::make_unique<FRequiresExpr>();
 					R->Parameters = Copy(S.Parameters);
 					R->Items = Copy(S.Items);
+					R->Location = Copy(V.Location);
+					R->SourceRange = V.SourceRange;
+					R->DeclMeta = V.DeclMeta;
+					R->DeferredSyntax = V.DeferredSyntax;
+					return R;
+				}
+			case EExprKind::PackExpansion:
+				{
+					const auto& S = static_cast<const FPackExpansionExpr&>(V);
+					auto R = std::make_unique<FPackExpansionExpr>(Copy(S.Pattern));
+					R->EllipsisLocation = Copy(S.EllipsisLocation);
+					R->Location = Copy(V.Location);
+					R->SourceRange = V.SourceRange;
+					R->DeclMeta = V.DeclMeta;
+					R->DeferredSyntax = V.DeferredSyntax;
+					return R;
+				}
+			case EExprKind::SizeofPack:
+				{
+					const auto& S = static_cast<const FSizeofPackExpr&>(V);
+					auto R = std::make_unique<FSizeofPackExpr>(Copy(S.PackName));
+					R->PackNameLocation = Copy(S.PackNameLocation);
+					R->PackNameRange = S.PackNameRange;
+					R->Location = Copy(V.Location);
+					R->SourceRange = V.SourceRange;
+					R->DeclMeta = V.DeclMeta;
+					R->DeferredSyntax = V.DeferredSyntax;
+					return R;
+				}
+			case EExprKind::Fold:
+				{
+					const auto& S = static_cast<const FFoldExpr&>(V);
+					auto R = std::make_unique<FFoldExpr>(S.FoldKind, S.Op, Copy(S.PackPattern), Copy(S.Init));
+					R->OperatorLocation = Copy(S.OperatorLocation);
+					R->EllipsisLocation = Copy(S.EllipsisLocation);
 					R->Location = Copy(V.Location);
 					R->SourceRange = V.SourceRange;
 					R->DeclMeta = V.DeclMeta;
@@ -552,6 +621,8 @@ namespace VeroScript
 					R->DeclarationContext = V.DeclarationContext;
 					R->ModulePath = V.ModulePath;
 					R->InitializerSource = S.InitializerSource;
+					R->InitializerKind = S.InitializerKind;
+					R->TypePlaceholder = S.TypePlaceholder;
 					return R;
 				}
 			case EStmtKind::VarDeclGroup:
@@ -559,6 +630,27 @@ namespace VeroScript
 					const auto& S = static_cast<const FVarDeclGroupStmt&>(V);
 					auto R = std::make_unique<FVarDeclGroupStmt>(std::vector<std::unique_ptr<FVarDeclStmt>>{});
 					R->Declarations = Copy(S.Declarations);
+					R->bIsAutoGroup = S.bIsAutoGroup;
+					R->Location = Copy(V.Location);
+					R->ScopeId = V.ScopeId;
+					R->SourceRange = V.SourceRange;
+					R->DeclMeta = V.DeclMeta;
+					R->DeferredSyntax = V.DeferredSyntax;
+					R->DeclarationContext = V.DeclarationContext;
+					R->ModulePath = V.ModulePath;
+					return R;
+				}
+			case EStmtKind::StructuredBinding:
+				{
+					const auto& S = static_cast<const FStructuredBindingStmt&>(V);
+					auto R = std::make_unique<FStructuredBindingStmt>();
+					R->Placeholder = S.Placeholder;
+					R->bIsConst = S.bIsConst;
+					R->bIsRef = S.bIsRef;
+					R->Names = S.Names;
+					R->InitializerKind = S.InitializerKind;
+					R->Initializer = Copy(S.Initializer);
+					R->InitializerSource = S.InitializerSource;
 					R->Location = Copy(V.Location);
 					R->ScopeId = V.ScopeId;
 					R->SourceRange = V.SourceRange;
@@ -633,6 +725,8 @@ namespace VeroScript
 					const auto& S = static_cast<const FIfStmt&>(V);
 					auto R = std::make_unique<FIfStmt>(nullptr, nullptr, nullptr);
 					R->bConstexpr = S.bConstexpr;
+					R->Init = Copy(S.Init);
+					R->InitSemicolonLocation = Copy(S.InitSemicolonLocation);
 					R->Condition = Copy(S.Condition);
 					R->ThenBranch = Copy(S.ThenBranch);
 					R->ElseBranch = Copy(S.ElseBranch);
@@ -721,6 +815,8 @@ namespace VeroScript
 				{
 					const auto& S = static_cast<const FSwitchStmt&>(V);
 					auto R = std::make_unique<FSwitchStmt>(nullptr, std::vector<FSwitchCase>{});
+					R->Init = Copy(S.Init);
+					R->InitSemicolonLocation = Copy(S.InitSemicolonLocation);
 					R->Discriminant = Copy(S.Discriminant);
 					R->Cases = Copy(S.Cases);
 					R->Location = Copy(V.Location);
@@ -841,6 +937,11 @@ namespace VeroScript
 			R.bIsConst = Copy(S.bIsConst);
 			R.bIsRef = Copy(S.bIsRef);
 			R.bIsVariadic = Copy(S.bIsVariadic);
+			R.bIsParameterPack = S.bIsParameterPack;
+			R.bIsShorthandAuto = S.bIsShorthandAuto;
+			R.ShorthandParamName = Copy(S.ShorthandParamName);
+			R.TypePlaceholder = S.TypePlaceholder;
+			R.InitializerKind = S.InitializerKind;
 			R.DefaultValue = Copy(S.DefaultValue);
 			R.DefaultValueSource = S.DefaultValueSource;
 			return R;
@@ -879,6 +980,7 @@ namespace VeroScript
 			R.Access = Copy(S.Access);
 			R.DefaultValue = Copy(S.DefaultValue);
 			R.DefaultValueSource = S.DefaultValueSource;
+			R.InitializerKind = S.InitializerKind;
 			R.DeclMeta = Copy(S.DeclMeta);
 			R.Location = Copy(S.Location);
 			return R;
@@ -893,6 +995,10 @@ namespace VeroScript
 			R.Bounds = Copy(S.Bounds);
 			R.RequiresClause = Copy(S.RequiresClause);
 			R.ReturnType = Copy(S.ReturnType);
+			R.ReturnPlaceholder = S.ReturnPlaceholder;
+			R.bHasTrailingReturn = S.bHasTrailingReturn;
+			R.TrailingReturnArrowLocation = Copy(S.TrailingReturnArrowLocation);
+			R.TrailingReturnRange = S.TrailingReturnRange;
 			R.Name = Copy(S.Name);
 			R.Parameters = Copy(S.Parameters);
 			R.Body = Copy(S.Body);
@@ -915,6 +1021,8 @@ namespace VeroScript
 			R.BaseName = Copy(S.BaseName);
 			R.Args = Copy(S.Args);
 			R.Location = Copy(S.Location);
+			R.Delimiter = S.Delimiter;
+			R.bHasTrailingComma = S.bHasTrailingComma;
 			return R;
 		}
 		FFieldCtorInit Copy(const FFieldCtorInit& S)
@@ -923,12 +1031,19 @@ namespace VeroScript
 			R.FieldName = Copy(S.FieldName);
 			R.Args = Copy(S.Args);
 			R.Location = Copy(S.Location);
+			R.Delimiter = S.Delimiter;
+			R.bHasTrailingComma = S.bHasTrailingComma;
 			return R;
 		}
 		FConstructorDecl Copy(const FConstructorDecl& S)
 		{
 			FConstructorDecl R;
 			R.Access = S.Access;
+			R.TemplateParameters = Copy(S.TemplateParameters);
+			R.TypeParams = S.TypeParams;
+			R.TypeParamDefaults = S.TypeParamDefaults;
+			R.Bounds = Copy(S.Bounds);
+			R.RequiresClause = Copy(S.RequiresClause);
 			R.Parameters = Copy(S.Parameters);
 			R.bExplicit = Copy(S.bExplicit);
 			R.BaseInits = Copy(S.BaseInits);
@@ -1186,6 +1301,10 @@ namespace VeroScript
 			R.bConstexpr = S.bConstexpr;
 			R.TemplateParameters = Copy(S.TemplateParameters);
 			R.ReturnType = Copy(S.ReturnType);
+			R.ReturnPlaceholder = S.ReturnPlaceholder;
+			R.bHasTrailingReturn = S.bHasTrailingReturn;
+			R.TrailingReturnArrowLocation = Copy(S.TrailingReturnArrowLocation);
+			R.TrailingReturnRange = S.TrailingReturnRange;
 			R.Name = Copy(S.Name);
 			R.ModulePath = Copy(S.ModulePath);
 			R.TypeParams = Copy(S.TypeParams);

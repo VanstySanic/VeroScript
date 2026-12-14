@@ -33,6 +33,11 @@
 		<p><a href="https://github.com/VanstySanic/VeroScript">VeroScript project repository</a></p>
 	]]></description>
 	<change-notes><![CDATA[
+		<h3>0.8.1</h3>
+		<ul>
+			<li>Align the plugin, lexer, Enter handler, language services and Runtime verification with VeroScript 0.8.1 (<code>#export define</code>, variadic parameter packs &amp; folds, uniform/designated initialization, <code>decltype</code>/<code>decltype(auto)</code>, generic lambdas, structured bindings and <code>std::traits</code>).</li>
+			<li>Integrate with Runtime 0.8.1 LSP/DAP tooling, W1–W4 diagnostics, <code>VSIC v3</code> incremental compilation and synchronized release workflows.</li>
+		</ul>
 		<h3>0.7.1</h3>
 		<ul>
 			<li>Align the plugin, language services and Runtime verification with VeroScript 0.7.1 (<code>&amp;</code> reference syntax, <code>concept</code>/<code>requires</code>, <code>::</code> scope resolution, value-struct keys and <code>TOOL-01</code> tracing/isolation).</li>

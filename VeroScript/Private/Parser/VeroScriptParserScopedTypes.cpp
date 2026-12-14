@@ -314,6 +314,7 @@ namespace VeroScript
 			std::vector<std::string> TypeParameters;
 			std::string Scope;
 			std::vector<std::string> Blocks;
+			std::unordered_set<std::string> SavedParamPacks;
 			bool bHasRuntimeScope = false;
 
 			~FCallableContext() noexcept
@@ -324,10 +325,18 @@ namespace VeroScript
 				Parser.CallableTemplateParameters = std::move(Templates);
 				Parser.FragmentScopeId = std::move(Scope);
 				Parser.BlockScopes = std::move(Blocks);
+				Parser.ActiveParamPackNames = std::move(SavedParamPacks);
 			}
 		} Parent{*this, CallableTemplateParameters, FunctionOwner, std::move(FunctionTypeParameters),
-		    std::move(FragmentScopeId), std::move(BlockScopes)};
+		    std::move(FragmentScopeId), std::move(BlockScopes), ActiveParamPackNames};
 		BlockScopes.clear();
+		for (const auto &Param : Parameters)
+		{
+			if (Param.bIsParameterPack && !Param.Name.empty())
+			{
+				ActiveParamPackNames.insert(Param.Name);
+			}
+		}
 
 		if (TemplateParameters)
 		{
@@ -417,6 +426,22 @@ namespace VeroScript
 		Frame.Local = Scope.bLocal;
 		Frame.Parameters = Scope.EnclosingTypeParameters;
 		Frame.Parameters.insert(Frame.Parameters.end(), Parameters.begin(), Parameters.end());
+		for (std::size_t Index = Frame.TemplateParameters.GetEnclosingCount();
+		    Index < Frame.TemplateParameters.GetParameters().size(); ++Index)
+		{
+			const auto &Param = Frame.TemplateParameters.GetParameters()[Index];
+			if (Param.bIsParameterPack)
+			{
+				if (Param.Kind == ETemplateParameterKind::Type)
+				{
+					ActiveTypePackParams.insert(Param.Name);
+				}
+				else
+				{
+					ActiveValuePackParams.insert(Param.Name);
+				}
+			}
+		}
 		TypeFrames.push_back(std::move(Frame));
 		ActiveNamespacePrefix = Name;
 		LocalDeclarationPrefix.clear();
@@ -516,7 +541,13 @@ namespace VeroScript
 		const auto &Parameters = TypeFrames.back().TemplateParameters;
 		for (std::size_t Index = Parameters.GetEnclosingCount(); Index < Parameters.GetParameters().size(); ++Index)
 		{
-			ActiveValueParams.erase(Parameters.GetParameters()[Index].Name);
+			const auto &Param = Parameters.GetParameters()[Index];
+			ActiveValueParams.erase(Param.Name);
+			if (Param.bIsParameterPack)
+			{
+				ActiveTypePackParams.erase(Param.Name);
+				ActiveValuePackParams.erase(Param.Name);
+			}
 		}
 		ActiveNamespacePrefix = std::move(TypeFrames.back().Namespace);
 		LocalDeclarationPrefix = std::move(TypeFrames.back().DeclarationPrefix);

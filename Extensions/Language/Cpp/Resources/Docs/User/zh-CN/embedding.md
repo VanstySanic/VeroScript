@@ -7,8 +7,8 @@ VeroScript 可以嵌入 C++ 宿主程序。宿主通常通过 `VeroScriptEngine`
 Core 不提供隐式解释器。以下示例使用独立分发的静态字节码 VM：查找两个 SDK 包、链接两个目标，并为每份引擎配置或 Session 显式装配。仅链接库不会自动选择后端。
 
 ```cmake
-find_package(VeroScriptCpp 0.7.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.8.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -281,7 +281,7 @@ Session 销毁时先执行脚本清理，再关闭访问域。不要手动关闭
 
 ## 模块公开宏
 
-`Defines` 和 `PredefinedMacros` 独立初始化每个模块。Engine 和 Session 使用核心模块加载器：显式导入引入 `#define_export` 宏，`export import` 继续转导出它们。普通 `#define` 保持私有；`ImplicitImportPaths` 仅引入声明。`SourceOverlays` 遵循相同规则。参见[预处理器参考](../../../../../../../VeroScript/Resources/Docs/User/zh-CN/language-basics/preprocessor.md)。
+`Defines` 和 `PredefinedMacros` 独立初始化每个模块。Engine 和 Session 使用核心模块加载器：显式导入引入 `#export define` 宏，`export import` 继续转导出它们（旧写法 `#define_export` 自 0.8.1 起在编译期拒绝）。普通 `#define` 保持私有；`ImplicitImportPaths` 仅引入声明。`SourceOverlays` 遵循相同规则。参见[预处理器参考](../../../../../../../VeroScript/Resources/Docs/User/zh-CN/language-basics/preprocessor.md)。
 
 修改宏依赖后，对文件 Session 调用 `Reload()` 并再次执行以完成初始化，或通过 `LoadSource()` 加载更新后的源码。启用热重载时，`Reload()` 迁移兼容的全局状态；`LoadSource()` 替换模块并重置状态。公开宏接口改变了字节码布局：部署的 `.vslib`／`.vsapp` 必须用当前核心重新构建，原生消费程序也须使用匹配的 Core 和 C++ SDK 重新编译。
 
@@ -444,8 +444,8 @@ Core、C++ 嵌入层和 Application 源码通过 `PathUtil::FromUtf8` / `ToUtf8`
 
 ## 字节码缓存键（`CPP-01`）与增量编译选项
 
-- **文件字节码缓存（`vs-env-vsbc-v2`）**：C++ SDK 文件缓存键（`vs-env-vsbc-v2`）纳入完整的有效编译策略（宏定义、预定义宏、导入与 stdlib 根、循环导入/项目访问策略及已激活编译扩展）；当编译产生警告时自动回退源码编译，确保告警不会在缓存复用中静默丢失（`CPP-01`）。
-- **增量复用与并行编译（`FCompileReuseSession` / `FCompileOptions`）**：`FCompileOptions` 仅在结构体末尾追加带默认值的 `MaxParallelCompileThreads`、`IncrementalCacheDirectory` 与 `IncrementalCacheMaxBytes`（默认 64 MiB），保持聚合初始化与 C Interop ABI `0x102` 不变。任何 `VSIC v1` 缓存不匹配、损坏、`Cacheable = false` 处理器、告警或不可写目录均静默降级为内存编译。
+- **文件字节码缓存（`vs-env-vsbc-v2`）**：C++ SDK 文件缓存键（`vs-env-vsbc-v2`）纳入完整的有效编译策略（宏定义、预定义宏、导入与 stdlib 根、循环导入/项目访问策略及已激活编译扩展），其 `vs-env-proof-v1` 证明边车写入 `ver=3`（对应 `CompileInputProofVersion = 3`，旧版 `ver=2` 条目自动失效并重新编译）；当编译产生警告时自动回退源码编译，确保告警不会在缓存复用中静默丢失（`CPP-01`）。
+- **增量复用与并行编译（`FCompileReuseSession` / `FCompileOptions`）**：`FCompileOptions` 仅在结构体末尾追加带默认值的 `MaxParallelCompileThreads`、`IncrementalCacheDirectory` 与 `IncrementalCacheMaxBytes`（默认 64 MiB），保持聚合初始化与 C Interop ABI `0x102` 不变。任何 `VSIC v3` 缓存不匹配、旧版 `VSIC v1`/`v2` 分片、损坏、`Cacheable = false` 处理器、告警或不可写目录均静默降级为内存编译。
 
 <!-- docs-navigation -->
 

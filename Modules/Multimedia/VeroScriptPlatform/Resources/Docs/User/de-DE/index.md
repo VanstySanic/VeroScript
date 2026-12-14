@@ -9,7 +9,7 @@ Erstellen Sie Dienste auf dem Hauptthread der Anwendung. Pumpen Sie die gemeinsa
 ## Installiertes natives SDK verwenden
 
 ```cmake
-find_package(VeroScriptPlatform 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPlatform 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Platform)
 ```
 

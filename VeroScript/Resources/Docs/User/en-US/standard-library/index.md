@@ -20,6 +20,7 @@ Use the full public namespace when calling module-owned functions, such as `std:
 - [Managed memory](memory.md): `std::memory` reference identity, binary buffers, byte order, and shared views.
 - [Attributes and method callables](attribute.md): `std::attribute<T>` observable values and `std::bind_method<F>` method callables.
 - [Application internationalization — std::i18n](i18n.md): `std::i18n` locale catalogs, message lookup, and formatting.
+- [Compile-time type traits — std::traits](traits.md): `std::traits` compile-time type queries and `*_t` transformations (`traits.vs` / `core.vs`).
 - [Standard library foundation](foundation.md): foundational runtime utilities, shared helpers, and core conventions.
 - [variant — Dynamic value box](variant.md): dynamically typed value containers and runtime type inspection.
 - [Compile extensions](compiler.md): compile-time extension APIs (requires an explicit `import "compiler.vs";`; not re-exported by `core.vs`).

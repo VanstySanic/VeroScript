@@ -35,8 +35,25 @@ int main()
 
 선행 `@` 접두사 규칙은 조회 메서드에 따라 다릅니다.
 
-- `has_annotation(name)`은 선행 `@`를 생략할 수 있습니다(예: `has_annotation("@GuiWidget")`과 `has_annotation("GuiWidget")` 모두 `@GuiWidget`에 일치).
-- `find_annotations(name)`과 `annotation_info.matches_name(name)`은 저장된 `@` 접두사 형태와 일치해야 합니다. `@`가 포함된 `@GuiWidget`에 대해 `case_sensitive = false`일 때 `find_annotations("@guiwidget")`과 `matches_name("@gUIwIDGET")`은 일치하지만 `find_annotations("guiwidget")`은 빈 배열을 반환합니다. `@` 없이 등록된 매크로 스타일 애너테이션(`guimeta(...)` 등)은 `@` 없이 비교합니다.
+- `has_annotation(name)`은 선행 `@`를 생략할 수 있습니다(예: `has_annotation("@Note")`와 `has_annotation("Note")` 모두 `@Note`에 일치).
+- `find_annotations(name)`과 `annotation_info.matches_name(name)`은 저장된 `@` 접두사 형태와 일치해야 합니다. `@`가 포함된 `@Note`에 대해 `find_annotations("@Note")`는 일치하지만 `find_annotations("Note")`는 빈 배열을 반환합니다. `case_sensitive = false`일 때 `find_annotations("@guiwidget")`과 `matches_name("@gUIwIDGET")`은 `@GuiWidget`에 일치하지만 `find_annotations("guiwidget")`은 빈 배열을 반환합니다. `@` 없이 등록된 매크로 스타일 애너테이션(`guimeta(...)` 등)은 `@` 없이 비교합니다.
+
+```VeroScript
+@Note(text="example")
+class Marked
+{
+};
+
+int main()
+{
+	type<Marked> info = type<Marked>();
+	assert(info.has_annotation("@Note"));
+	assert(info.has_annotation("Note"));
+	assert(len(info.find_annotations("@Note")) == 1);
+	assert(len(info.find_annotations("Note")) == 0);
+	return 0;
+}
+```
 
 ## 열거형 멤버 및 매개변수 애너테이션
 

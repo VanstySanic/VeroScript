@@ -112,12 +112,12 @@ Core 바인딩 카탈로그 JSON과 Tooling LSP/DAP JSON도 같은 변환을 사
 
 `Private/Compiler/VeroScriptCompilerTypeSystem.cpp`는 일반 클래스/인터페이스 핸들(`const C`, `C const`, `const C const`)과 래퍼 값 타입(`shared<T>`, `handle<T>`, `weak<T>`, `optional<T>`)을 분리하여 처리합니다. `readonly<T>`는 마이그레이션 진단을 출력하기 위해서만 `Private/VeroScriptParser.cpp`에 유지됩니다.
 
-## 증분 재사용, 병렬 컴파일 및 `VSIC v1` 디스크 캐시
+## 증분 재사용, 병렬 컴파일 및 `VSIC v3` 디스크 캐시
 
-- **3단계 증명 및 멤버 단위 의존성 그래프(`CORE-03..10`)**: `FCompileReuseSession`은 `Types`/`Members`/`Bodies`(`CompileInputProofVersion = 2`)와 `FSymbolProofIndex`를 추적하여 메모리 레이아웃에 영향을 주는 멤버와 미참조 비가상 메서드를 구분하며, `BytecodeRemap::RemapCode`로 재배치 가능 함수를 재생합니다.
+- **3단계 증명 및 멤버 단위 의존성 그래프(`CORE-03..10`)**: `FCompileReuseSession`은 `Types`/`Members`/`Bodies`(`CompileInputProofVersion = 3`)와 `FSymbolProofIndex`(메모리 키 `vs-prep-v2`, `vs-pqs-v3` 및 심볼 증명 도메인 `proof:v3`)를 추적하여 메모리 레이아웃에 영향을 주는 멤버와 미참조 비가상 메서드를 구분하며, `BytecodeRemap::RemapCode`로 재배치 가능 함수를 재생합니다.
 - **말단 추가 전용 `FCompileOptions` 필드**: `MaxParallelCompileThreads`, `IncrementalCacheDirectory`, `IncrementalCacheMaxBytes`(기본 64 MiB)는 기본값과 함께 구조체 끝에 추가되어 집계 초기화와 C Interop ABI `0x102`를 유지합니다.
-- **제어된 병렬 컴파일(`CORE-09`)**: `FCompileThreadArena`와 `ResolveEffectiveCompileThreads`(기본 `<= min(75% cores, 8)`, `<= 1` 또는 WASM은 오버헤드 없는 단일 스레드 경로)가 독립 소스의 어휘/구문 분석, 증명 사전 계산 및 함수별 최적화를 병렬화하면서도 100% 결정론적 바이트코드와 진단 순서를 보장합니다.
-- **영구 디스크 증분 캐시(`CORE-11`)**: 모듈별 샤드 `mod_<sha256_24>.vsic`(`Magic="VSIC"`, `FormatVersion=1`, `VEROSCRIPT_CORE_IMPLEMENTATION_ID`, SHA-256 페이로드 다이제스트, 원시 포인터 없는 `FRelocatableFunctionRecord`, 임시 파일 원자적 이름 변경 쓰기, 수정 시각 기반 용량 축출)는 계약/버전 불일치, 손상, `Cacheable=false` 프로세서, 경고 발생 또는 쓰기 불가 디렉터리 시 조용히 메모리 내 컴파일로 폴백합니다. 동결된 `VSBC`, `.vsapp`/`.vslib`, C Interop ABI `0x102`는 변경하지 않습니다.
+- **제어된 병렬 컴파일(`CORE-09`)**: `FCompileThreadArena`와 `ResolveEffectiveCompileThreads`(`0`은 자동 상한 `<= min(75% cores, 8)`을 선택하고, `1`은 명시적 단일 스레드 모드를 선택하며, WebAssembly는 항상 단일 스레드)가 독립 소스의 어휘/구문 분석, 증명 사전 계산 및 함수별 최적화를 병렬화하면서도 100% 결정론적 바이트코드와 진단 순서를 보장합니다.
+- **영구 디스크 증분 캐시(`CORE-11`)**: 모듈별 샤드 `mod_<sha256_24>.vsic`(`Magic="VSIC"`, `FormatVersion=3`, `VEROSCRIPT_CORE_IMPLEMENTATION_ID`, SHA-256 페이로드 다이제스트, `ProofFormatVersion`·`ProgramSurfaceDigest`·`ParameterScopeDigest`를 포함한 원시 포인터 없는 `FRelocatableFunctionRecord`, 임시 파일 원자적 이름 변경 쓰기, 수정 시각 기반 용량 축출)는 기존 `VSIC v1`/`v2` 샤드를 무효화하고 계약/버전 불일치, 손상, `Cacheable=false` 프로세서, 경고 발생 또는 쓰기 불가 디렉터리 시 조용히 메모리 내 컴파일로 폴백합니다. 동결된 `VSBC`, `.vsapp`/`.vslib`, C Interop ABI `0x102`는 변경하지 않습니다.
 - **`Declarations` 모드 지연 함수 본문(`CORE-12`)**: `EDeclarationInspectionMode::Declarations`에서만 비필수 함수 본문 생성을 생략하며 `FullCompile` 진단을 약화시키지 않습니다.
 
 ## AsmJit 핫패스 경계(`JIT-01`)

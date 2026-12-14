@@ -417,6 +417,7 @@
 				bStale |= Job.QuerySnapshot && !Detail::IsSemanticQuerySnapshotCurrent(Job.QuerySnapshot);
 				if (bStale)
 				{
+					CurrentWorkspace().RecordQueryStaleVersion(EWorkspaceQueryKind::SemanticTokens);
 					WriteResponseError(Job.Id, -32801, Locale::TranslateId("lsp.content_modified"));
 					return;
 				}

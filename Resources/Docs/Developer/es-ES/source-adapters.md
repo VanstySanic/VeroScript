@@ -14,7 +14,7 @@ Para compilaciones móviles de React Native 0.76+ (`veroscript-react-native`, co
 
 ## TypeScript
 
-El [manifiesto de paquete](../../../../Extensions/Language/TypeScript/package.json) define las exportaciones independientes de anfitrión, frontend, transpilación, generación de enlaces y AOT. Su dependencia declarada de TypeScript gestiona las herramientas de código fuente. La importación del anfitrión nativo comprueba tanto la versión como las capacidades del SDK de JavaScript. Compila el [generador AOT](../../../../Extensions/Language/TypeScript/VeroScriptTypeScriptAot/CMakeLists.txt) en el anfitrión con CMake 3.25 o posterior, C++17 y Core SDK 0.7.1 o posterior. El código fuente AOT está en el directorio `Private` del generador.
+El [manifiesto de paquete](../../../../Extensions/Language/TypeScript/package.json) define las exportaciones independientes de anfitrión, frontend, transpilación, generación de enlaces y AOT. Su dependencia declarada de TypeScript gestiona las herramientas de código fuente. La importación del anfitrión nativo comprueba tanto la versión como las capacidades del SDK de JavaScript. Compila el [generador AOT](../../../../Extensions/Language/TypeScript/VeroScriptTypeScriptAot/CMakeLists.txt) en el anfitrión con CMake 3.25 o posterior, C++17 y Core SDK 0.8.1 o posterior. El código fuente AOT está en el directorio `Private` del generador.
 
 <a id="lua"></a>
 

@@ -160,9 +160,34 @@ int current = get();
 
 전체 예제는 [예제 인덱스](../examples.md)의 Lambda 항목을 참조하세요.
 
+## 반환 추론, 제네릭 람다 및 명시적 템플릿 람다
+
+람다는 예상 `function` 대상 타입이 없더라도 식 본문과 블록 본문 모두에서 명시적 `-> ReturnType`을 생략할 수 있습니다.
+
+- **반환 추론**: 대상 함수 타입이 없으면 본문에서 값으로 반환 타입이 추론됩니다(예: `auto inc = [](int x) { return x + 1; };`, 반환 값이 없으면 `void`). 참조 반환이 필요할 때는 명시적 `-> T&` 또는 `-> decltype(auto)`를 사용하세요. `-> auto`는 거부됩니다.
+- **타입 지정 가변 람다**: 람다는 `auto count = [](int... xs) { return len(xs); };` 같은 후행 동종 가변 매개변수를 허용하며 `fn(array<int>) -> int`로도 변환할 수 있습니다.
+- **제네릭 람다**: `auto` 매개변수(`[](auto x, auto y) { return x + y; }`)를 사용해 호출마다 서로 다른 인수 타입을 받을 수 있습니다.
+- **명시적 템플릿 람다**: 대괄호 람다는 명시적 템플릿 헤더 `[]<typename T>(T a, T b) { return a + b; }`(및 `[]<class T>`, `[]<T>`, 값 매개변수, `requires`, 폴드 식을 포함한 매개변수 팩)를 지원합니다. `fn(...)` 및 `function(...)` 람다는 `<...>` 템플릿 헤더를 받지 않습니다.
+
+```VeroScript
+int main()
+{
+	auto inc = [](int x) { return x + 1; };
+	auto same_add = []<typename T>(T a, T b) { return a + b; };
+	auto sum_all = []<typename... Ts>(Ts... xs) { return (0 + ... + xs); };
+	auto count_ints = [](int... xs) { return len(xs); };
+
+	assert(inc(2) == 3);
+	assert(same_add(1, 2) == 3);
+	assert(sum_all(1, 2, 3) == 6);
+	assert(count_ints(4, 5) == 2);
+	return 0;
+}
+```
+
 ## 초기화 캡처, mutable 및 지역 static
 
-`auto`를 사용할 때는 `() mutable -> void { ... }`처럼 Lambda의 반환형을 명시해야 합니다. 대상에 `function() -> void`와 같은 함수형 문맥이 있으면 Lambda의 반환형 화살표를 생략할 수 있습니다. 기존 문맥 기반 형식 추론 규칙을 따르며, `mutable` 자체가 본문에서 반환형을 추론하지는 않습니다.
+`mutable`은 호출 간에 값으로 캡처된 상태를 수정할 수 있게 하며 추론된 반환 타입과 명시적 반환 타입 모두에서 동작합니다(예: `[count = 0]() mutable { return ++count; }` 또는 `[count = 0]() mutable -> int { return ++count; }`).
 
 지역 정적 상수에서 `static const int value = 42;`와 `const static int value = 42;`는 같은 의미입니다. 일관된 표기를 위해 `static const`를 권장합니다.
 

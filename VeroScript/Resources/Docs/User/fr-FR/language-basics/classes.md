@@ -45,7 +45,9 @@ public:
 Counter counter = Counter(10);
 ```
 
-Une liste d'initialisation de constructeur peut appeler les constructeurs des bases directes et initialiser les champs d'instance directs avant le corps du constructeur. Les entrées de champ de cette liste sont initialisées dans l'ordre de déclaration des champs. Un champ qui possède un initialiseur de déclaration ne peut pas aussi apparaître dans cette liste ; consultez [Constantes](constants.md) pour les règles des champs `const`.
+Une liste d'initialisation de constructeur peut appeler les constructeurs des bases directes et initialiser les champs d'instance directs avant le corps du constructeur. Les entrées de champ de cette liste sont initialisées dans l'ordre de déclaration des champs. Une liste d'initialisation de constructeur peut remplacer l'initialiseur par défaut de déclaration d'un champ (y compris pour les champs `const`), en évitant l'évaluation de la valeur par défaut remplacée ; les champs omis continuent d'utiliser leurs valeurs par défaut. Consultez [Constantes](constants.md) pour les règles des champs `const`.
+
+Les classes ne sont pas des agrégats (contrairement aux types `struct` admissibles) ; elles sont donc initialisées par l'intermédiaire de leurs constructeurs. Les classes génériques prennent en charge la déduction d'arguments de modèle de classe (CTAD) lorsque les arguments du constructeur déterminent les paramètres de type (par exemple `Box b(42);` ou `Box{42}` déduisant `Box<int>`), et les constructeurs de classe peuvent déclarer un paramètre variadique typé en fin de liste (par exemple `Counter(int... values)`).
 
 Pendant la construction ou la destruction, les appels virtuels sur l'objet utilisent l'implémentation du type dont le constructeur ou le destructeur est en cours d'exécution, y compris via une fonction auxiliaire ou une méthode liée. Un constructeur de base n'appelle pas une redéfinition de la partie dérivée encore non initialisée. Appeler à ce stade une méthode virtuelle pure sans implémentation provoque une erreur d'exécution. Après la construction, la répartition dynamique ordinaire utilise le type dérivé réel.
 

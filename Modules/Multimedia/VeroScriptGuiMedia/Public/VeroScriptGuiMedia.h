@@ -18,7 +18,7 @@
 namespace VeroScript::Gui::MediaExt
 {
 	inline constexpr const char* PackageName = "vs-gui-media";
-	inline constexpr const char* ModuleVersion = "0.7.1";
+	inline constexpr const char* ModuleVersion = "0.8.1";
 	inline constexpr const char* WidgetName = "MediaPlayer";
 
 	enum class EAspectRatioMode : std::uint8_t

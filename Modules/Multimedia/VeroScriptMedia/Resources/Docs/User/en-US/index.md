@@ -9,7 +9,7 @@ Sessions manage `Load`, `Play`, `Pause`, `Seek`, `SetVolume`, `SetMuted`, and `C
 ## SDK and integration
 
 ```cmake
-find_package(VeroScriptMedia 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptMedia 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Media)
 ```
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptCompiler.h"
+#include "VeroScriptCompilerPackSupport.h"
 #include "VeroScriptAnalysisControl.h"
 #include "VeroScriptAst.h"
 #include "VeroScriptBytecode.h"
@@ -771,6 +772,7 @@ namespace VeroScript
 							C->Module->FunctionIndices.erase(C->Module->Functions[I].Name);
 						}
 						C->Module->Functions.resize(SavedFuncCount);
+						C->InvalidateLayoutIndex();
 					}
 				}
 			}
@@ -986,36 +988,59 @@ namespace VeroScript
 			{
 				continue;
 			}
-			LastConstraintFailureDetail.clear();
-			FTemplateEvaluationResult Eval = EvaluateConceptReference(
-			    Param.ConceptConstraintName,
-			    {ArgIt->second},
-			    DeclarationModulePath,
-			    DeclarationNamespace,
-			    Bindings,
-			    UseLocation);
-			if (!Eval.Succeeded())
+			std::vector<std::string> ElementsToCheck;
+			if (Param.bIsParameterPack || CompilerDetail::IsPackBinding(ArgIt->second))
 			{
-				Out.Status = EConstraintCheckStatus::HardError;
-				Out.Reason = Eval.Reason;
-				Out.Location = Eval.Location.Line > 0 ? Eval.Location : UseLocation;
-				return Out;
+				if (!CompilerDetail::DecodePackBinding(ArgIt->second, ElementsToCheck))
+				{
+					Out.Status = EConstraintCheckStatus::HardError;
+					Out.Reason = "invalid template parameter pack '" + Param.Name + "' in concept constraint";
+					Out.Location = UseLocation;
+					return Out;
+				}
+				// Empty pack satisfies universal concept shorthand vacuously.
+				if (ElementsToCheck.empty())
+				{
+					continue;
+				}
 			}
-			if (Eval.Value.Bits == 0)
+			else
 			{
-				Out.Status = EConstraintCheckStatus::Unsatisfied;
-				Out.Reason = "constraint '" + Param.ConceptConstraintName + "<" + Param.Name + ">' (with " +
-				    Param.Name + " = " + ArgIt->second + ") not satisfied for '" + DeclarationDisplayName + "'";
-				if (!Eval.Reason.empty())
+				ElementsToCheck.push_back(ArgIt->second);
+			}
+			for (const std::string& ElementArg : ElementsToCheck)
+			{
+				LastConstraintFailureDetail.clear();
+				FTemplateEvaluationResult Eval = EvaluateConceptReference(
+				    Param.ConceptConstraintName,
+				    {ElementArg},
+				    DeclarationModulePath,
+				    DeclarationNamespace,
+				    Bindings,
+				    UseLocation);
+				if (!Eval.Succeeded())
 				{
-					Out.Reason += ": " + Eval.Reason;
+					Out.Status = EConstraintCheckStatus::HardError;
+					Out.Reason = Eval.Reason;
+					Out.Location = Eval.Location.Line > 0 ? Eval.Location : UseLocation;
+					return Out;
 				}
-				const std::string DeclLoc = FormatLocationShort(DeclarationLocation);
-				if (!DeclLoc.empty())
+				if (Eval.Value.Bits == 0)
 				{
-					Out.Reason += " [declared at " + DeclLoc + "]";
+					Out.Status = EConstraintCheckStatus::Unsatisfied;
+					Out.Reason = "constraint '" + Param.ConceptConstraintName + "<" + Param.Name + ">' (with " +
+					    Param.Name + " = " + ElementArg + ") not satisfied for '" + DeclarationDisplayName + "'";
+					if (!Eval.Reason.empty())
+					{
+						Out.Reason += ": " + Eval.Reason;
+					}
+					const std::string DeclLoc = FormatLocationShort(DeclarationLocation);
+					if (!DeclLoc.empty())
+					{
+						Out.Reason += " [declared at " + DeclLoc + "]";
+					}
+					return Out;
 				}
-				return Out;
 			}
 		}
 

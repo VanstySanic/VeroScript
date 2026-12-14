@@ -5,10 +5,13 @@
 `core.vs` 是標準函式庫的聚合入口，透過 `export import` 重新匯出下列模組：
 
 - `i18n.vs`
+- `traits.vs`
 - `memory.vs`
 - `math.vs`
 - `algorithm.vs`
 - `numeric.vs`
+- `bigint.vs`
+- `rational.vs`
 - `random.vs`
 - `io.vs`
 - `string.vs`
@@ -29,6 +32,7 @@ import "core.vs";
 字串格式化、檔案操作、並發任務和事件委託的具體簽章分別見對應模組檔案。
 
 - [應用程式國際化 — std::i18n](i18n.md): `std::i18n`
+- [編譯期型別萃取 — std::traits](traits.md): `std::traits`
 
 編譯擴充明確匯入 `compiler.vs`。`core.vs` 不重新匯出此模組，一般執行階段程式碼僅匯入它不會取得編譯權限。
 

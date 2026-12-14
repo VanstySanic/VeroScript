@@ -1,6 +1,6 @@
 # VeroScriptAudio — Audiodienste
 
-Audio stellt unabhängige native Verträge sowie optionale `VS::Audio`-Bindings bereit. Verwenden Sie `find_package(VeroScriptAudio 0.7.1 EXACT CONFIG REQUIRED)` und `VeroScript::Audio` oder das Sammelpaket `VeroScriptVisual` mit `COMPONENTS Audio`. Der Basisvertrag benötigt weder SDL noch Threads, Platform oder Core. Skript-Bindings erfordern den passenden Core und eine bereitgestellte Service-Factory. Installieren Sie den gewählten Provider für den Hardwarezugriff; SDL verwendet `audio/sdl3`, Vertrag `veroscript.audio`, Version 0.7.1.
+Audio stellt unabhängige native Verträge sowie optionale `VS::Audio`-Bindings bereit. Verwenden Sie `find_package(VeroScriptAudio 0.8.1 EXACT CONFIG REQUIRED)` und `VeroScript::Audio` oder das Sammelpaket `VeroScriptVisual` mit `COMPONENTS Audio`. Der Basisvertrag benötigt weder SDL noch Threads, Platform oder Core. Skript-Bindings erfordern den passenden Core und eine bereitgestellte Service-Factory. Installieren Sie den gewählten Provider für den Hardwarezugriff; SDL verwendet `audio/sdl3`, Vertrag `veroscript.audio`, Version 0.8.1.
 
 Skriptabfragen für Fähigkeiten, Geräte, Stream-Zustände und unveränderliche Puffer sind `const`-Methoden und funktionieren mit schreibgeschützten Wert-Captures. Das Einreihen von Samples, das Auslesen aufgenommener Daten, das Ändern des Stream-Zustands und das Schließen von Streams erfordern einen beschreibbaren Empfänger; verwenden Sie für solche Callbacks `mutable` oder eine beschreibbare Referenz-Capture.
 

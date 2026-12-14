@@ -16,8 +16,8 @@ veroscript --vm-backend=./custom-vm script.vs
 In un target host CMake esistente chiamato `app`, individua entrambi i pacchetti SDK corrispondenti e collega entrambi i target. Configura quindi esplicitamente ogni VM diretta prima dell'esecuzione. Il solo collegamento della libreria non la seleziona. Gli host Session/Engine C++ configurano `FEngineConfig` o usano l'apposita API di selezione esplicita.
 
 ```cmake
-find_package(VeroScript 0.7.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptBytecodeVm 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScript 0.8.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptBytecodeVm 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScript VeroScript::VeroScriptBytecodeVm)
 ```

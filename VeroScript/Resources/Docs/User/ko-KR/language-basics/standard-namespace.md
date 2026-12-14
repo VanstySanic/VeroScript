@@ -99,6 +99,7 @@ int main()
 | `algorithm.vs` | `std::algorithm::{sort, reverse, find_index, count, lower_bound, binary_search, fill, copy, contains, equal, is_sorted, min_index, max_index, rotate, shuffle}` |
 | `numeric.vs` | `std::numeric::{accumulate, sum, average}` |
 | `random.vs` | `std::random::{make_engine, seed, next_uint, next_bounded_uint, next_int, next_double, next_double_range, next_bool}` |
+| `traits.vs` | `std::traits::*` 아래의 컴파일 타임 타입 조회 및 변환([컴파일 타임 타입 특성](../standard-library/traits.md) 참조); `std::i18n`과 독립적 |
 
 예를 들어 `std::sqrt`은 `math.vs`을 가져오기 때문에 이전 샘플에서 사용할 수 있습니다. `std::sqrt`만 작성하면 표준 라이브러리 모듈이 로드되지 않습니다. `std::format` 및 `std::formatf`는 컴파일러에서 제공하는 서식 지정 진입점이며 해결하기 위해 `string.vs`가 필요하지 않습니다.
 

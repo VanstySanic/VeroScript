@@ -4,6 +4,7 @@
 """Shared release contracts for native Unix packaging and portable auditing."""
 from __future__ import annotations
 
+import concurrent.futures
 from contextlib import contextmanager
 import hashlib
 import json
@@ -19,6 +20,7 @@ import struct
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 import uuid
 import zipfile
@@ -86,6 +88,57 @@ def verify_windows_runtime(entries: dict, identity: tuple[str, str]) -> None:
 def digest(path: Path) -> str:
 	with path.open("rb") as stream:
 		return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def default_verification_jobs(jobs: int | None = None) -> int:
+	"""Return a bounded positive thread-pool size for release verification."""
+	if jobs is not None:
+		if isinstance(jobs, bool) or not isinstance(jobs, int) or jobs < 1:
+			raise ValueError('--jobs must be a positive integer')
+		return jobs
+	return min(max(1, os.cpu_count() or 1), 12)
+
+
+def _inode_key(path: Path, info: os.stat_result | None = None) -> tuple[int, int, int, int] | None:
+	stat_info = info if info is not None else path.stat()
+	if not stat_info.st_ino:
+		return None
+	return (stat_info.st_dev, stat_info.st_ino, stat_info.st_size, stat_info.st_mtime_ns)
+
+
+def run_once_in_context(context: dict | None, key: tuple, compute):
+	"""Execute `compute` at most once per shared verification context, propagating results or errors."""
+	if context is None:
+		return compute()
+	lock = context['lock']
+	once = context['once']
+	with lock:
+		state = once.get(key)
+		if state is None:
+			event = threading.Event()
+			once[key] = ('running', event)
+			owner = True
+		else:
+			owner = False
+	if not owner:
+		if state[0] == 'running':
+			state[1].wait()
+			with lock:
+				state = once[key]
+		if state[1]:
+			return state[2]
+		raise state[2]
+	try:
+		value = compute()
+	except BaseException as error:
+		with lock:
+			once[key] = ('done', False, error)
+		event.set()
+		raise
+	with lock:
+		once[key] = ('done', True, value)
+	event.set()
+	return value
 
 
 def core_public_abi(headers: Path) -> str:
@@ -574,7 +627,31 @@ def write_manifest(root: Path, release_version: str, target: str, build_id: str,
 def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str] | None = None,
 				   partial_businesses: set[str] | None = None,
 				   allow_historical_module_dependencies: bool = False, allow_historical_ide_dependencies: bool = False,
-				   runtime_only: bool = False, resolved_module_dependencies=None) -> dict:
+				   runtime_only: bool = False, resolved_module_dependencies=None,
+				   jobs: int | None = None, _audit_context: dict | None = None) -> dict:
+	worker_count = default_verification_jobs(jobs)
+	external_executor = _audit_context.get('executor') if _audit_context is not None else None
+	owned_executor = (concurrent.futures.ThreadPoolExecutor(max_workers=worker_count)
+		if external_executor is None and worker_count > 1 else None)
+	executor = external_executor or owned_executor
+	try:
+		return _verify_release_impl(
+			root, repo, businesses=businesses, partial_businesses=partial_businesses,
+			allow_historical_module_dependencies=allow_historical_module_dependencies,
+			allow_historical_ide_dependencies=allow_historical_ide_dependencies,
+			runtime_only=runtime_only, resolved_module_dependencies=resolved_module_dependencies,
+			worker_count=worker_count, executor=executor, audit_context=_audit_context,
+		)
+	finally:
+		if owned_executor is not None:
+			owned_executor.shutdown(wait=True)
+
+
+def _verify_release_impl(root: Path, repo: Path | None = None, *, businesses: set[str] | None = None,
+						 partial_businesses: set[str] | None = None,
+						 allow_historical_module_dependencies: bool = False, allow_historical_ide_dependencies: bool = False,
+						 runtime_only: bool = False, resolved_module_dependencies=None,
+						 worker_count: int = 1, executor=None, audit_context: dict | None = None) -> dict:
 	manifest = json.loads((root / "release-manifest.json").read_text(encoding="utf-8-sig"))
 	if 'pythonWheelVersions' in manifest:
 		from veroscript_python_wheels import validate_versions
@@ -598,6 +675,9 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 			except OSError:
 				return True
 		return True
+	inode_digests = audit_context['inode_digests'] if audit_context is not None else None
+	context_lock = audit_context['lock'] if audit_context is not None else None
+	to_hash = []
 	for item in manifest["artifacts"]:
 		name = safe_member(item["path"])
 		if name != item["path"] or name in listed or name in {"release-manifest.json", "checksums.txt"}:
@@ -607,9 +687,41 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 		if _untrusted_link(path) or any(_untrusted_link(parent) for parent in parents):
 			raise ValueError(f"Linked release path: {path}")
 		checked_directories.update(parents)
-		if not path.is_file() or path.stat().st_size != item["size"] or digest(path).lower() != item["sha256"].lower():
+		if not path.is_file():
 			raise ValueError(f"Missing/stale release artifact: {name}")
+		stat_info = path.stat()
+		if stat_info.st_size != item["size"]:
+			raise ValueError(f"Missing/stale release artifact: {name}")
+		ikey = _inode_key(path, stat_info) if inode_digests is not None else None
+		cached_sha = None
+		if ikey is not None:
+			with context_lock:
+				cached_sha = inode_digests.get(ikey)
+		if cached_sha is not None:
+			if cached_sha.lower() != item["sha256"].lower():
+				raise ValueError(f"Missing/stale release artifact: {name}")
+		else:
+			to_hash.append((name, path, item, ikey))
 		listed[name] = item
+	if to_hash:
+		if executor is not None and len(to_hash) > 1:
+			submit_order = sorted(range(len(to_hash)), key=lambda idx: (-to_hash[idx][2]["size"], idx))
+			futures = {idx: executor.submit(digest, to_hash[idx][1]) for idx in submit_order}
+			for idx, (name, _, item, ikey) in enumerate(to_hash):
+				actual_sha = futures[idx].result()
+				if ikey is not None:
+					with context_lock:
+						inode_digests[ikey] = actual_sha
+				if actual_sha.lower() != item["sha256"].lower():
+					raise ValueError(f"Missing/stale release artifact: {name}")
+		else:
+			for name, path, item, ikey in to_hash:
+				actual_sha = digest(path)
+				if ikey is not None:
+					with context_lock:
+						inode_digests[ikey] = actual_sha
+				if actual_sha.lower() != item["sha256"].lower():
+					raise ValueError(f"Missing/stale release artifact: {name}")
 	actual = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file() or p.is_symlink()}
 	if actual != set(listed) | {"release-manifest.json", "checksums.txt"}:
 		raise ValueError("Release contains missing or unlisted files")
@@ -621,7 +733,8 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 		if runtime_only:
 			raise ValueError('Runtime-only module reuse requires a desktop target')
 		from veroscript_mobile_release import verify_mobile_release
-		return verify_mobile_release(root, manifest, repo, businesses=businesses, partial_businesses=partial_businesses)
+		return verify_mobile_release(root, manifest, repo, businesses=businesses, partial_businesses=partial_businesses,
+			jobs=worker_count, _audit_context=audit_context)
 	extension = ".zip" if identity[0] == "windows" else ".tar.gz"
 	from veroscript_business_release import BUSINESSES, ALL_BUSINESSES, PREFIXES, artifact_business, distribution_identity
 	versions = manifest.get("businessVersions") or {business: v for business in ALL_BUSINESSES}
@@ -704,50 +817,99 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 		and f'ide/{prefix}-{versions[business]}{suffix}' in listed}
 	verify_ide_dependencies(manifest.get('ideDependencies', {}), selected, versions, ide_identities,
 		allow_historical=allow_historical_ide_dependencies)
+	repo_key = str(repo.resolve()) if repo is not None else None
 	core_catalogs = {}
 	if repo is not None and selected.intersection({'Runtime', 'CoreSDK'}):
-		catalog_root = module_root(repo) / 'VeroScript/Resources/Localization'
-		core_catalogs = {source.relative_to(catalog_root).as_posix(): source.read_bytes()
-			for source in sorted(catalog_root.rglob('*.json'))}
+		def _load_core_catalogs():
+			catalog_root = module_root(repo) / 'VeroScript/Resources/Localization'
+			return {source.relative_to(catalog_root).as_posix(): source.read_bytes()
+				for source in sorted(catalog_root.rglob('*.json'))}
+		core_catalogs = run_once_in_context(audit_context, ('core-catalogs', repo_key), _load_core_catalogs)
+	expected_license_notice = None
+	if repo is not None and (repo / "LICENSE").is_file():
+		expected_license_notice = run_once_in_context(
+			audit_context,
+			('repo-license', repo_key),
+			lambda: (repo / "LICENSE").read_text(encoding="utf-8-sig").strip(),
+		)
+	has_windows_runtime_notice = (
+		bool(repo and run_once_in_context(
+			audit_context,
+			('has-win-runtime-notice', repo_key),
+			lambda: (module_root(repo) / 'Resources/Tools/CMake/WindowsRuntimeNotice.txt').is_file(),
+		))
+		if identity[0] == 'windows' else False
+	)
 	feature_metadata = {}
 	installable_metadata = {}
 	installable_modules = {}
 	runtime_target = None
 	interop_sha256 = None
 	entry_limit = 1024 * 1024
-	for name in actual_products:
+	ordered_products = sorted(actual_products)
+
+	def _audit_product(name: str) -> dict:
 		path = root / name
+		out = {}
 		if name in language_downloads:
 			business = language_downloads[name]
-			verify_language_artifact(path, business, versions[business], repo=repo)
-			continue
+			lang_key = ('lang-artifact', listed[name]['sha256'].lower(), business, versions[business], repo_key)
+			run_once_in_context(
+				audit_context,
+				lang_key,
+				lambda: verify_language_artifact(path, business, versions[business], repo=repo),
+			)
+			return out
 		if name in module_symbols:
 			business = module_symbols[name]
 			verify_module_symbols(path, business, versions[business], target, peer_directory=root)
-			continue
+			return out
 		if name in installers:
 			from veroscript_installer import verify_installer_download
 			business = installers[name]
 			verify_installer_download(path, business, versions[business], target, listed[name]['sha256'], repo,
 				native_version=native_versions[business] if business == 'Cpp' else None)
-			continue
+			return out
 		if name.startswith('ide/'):
 			business = artifact_business(name)
-			verify_ide_artifact(path, business, versions[business], repo, functional_only=business in functional)
+			ide_sha = listed[name]['sha256'].lower()
+			ide_key = ('ide-artifact', ide_sha, business, versions[business], business in functional, repo_key)
+			run_once_in_context(
+				audit_context,
+				ide_key,
+				lambda: verify_ide_artifact(path, business, versions[business], repo, functional_only=business in functional),
+			)
 			recorded = manifest.get('businessBuildIds', {}).get(business)
-			if recorded and recorded != digest(path):
+			if recorded and recorded.lower() != ide_sha:
 				raise ValueError('IDE artifact build identity mismatch')
-			continue
+			return out
 		if name in distributions:
-			business, package_version = distribution_identity(path)
+			dist_sha = listed[name]['sha256'].lower()
+			is_wheel = path.suffix == '.whl'
+			dist_key = ('dist-identity', dist_sha)
+			business, package_version = run_once_in_context(audit_context, dist_key, lambda: distribution_identity(path))
 			if business in functional:
-				verify_functional_payload(archive_entries(path, max_entry_bytes=4096))
+				run_once_in_context(
+					audit_context,
+					('dist-functional', dist_sha),
+					lambda: verify_functional_payload(archive_entries(path, max_entry_bytes=4096)),
+				)
 			if business not in selected or package_version != versions[business]:
 				raise ValueError('Distribution/business release version mismatch')
-			if (identity[0] == 'windows' and path.suffix == '.whl' and repo
-					and (module_root(repo) / 'Resources/Tools/CMake/WindowsRuntimeNotice.txt').is_file()):
+			if identity[0] == 'windows' and is_wheel and has_windows_runtime_notice:
 				verify_windows_runtime(archive_entries(path, max_entry_bytes=1024 * 1024), identity)
-			continue
+			return out
+		if name.startswith('webassembly/') and audit_context is not None:
+			wasm_key = ('wasm-archive', listed[name]['sha256'].lower(), identity[0], versions['WebAssembly'],
+				'WebAssembly' in functional, repo_key)
+			def _audit_wasm():
+				_audit_archive_payload(name, path, out)
+			run_once_in_context(audit_context, wasm_key, _audit_wasm)
+			return out
+		_audit_archive_payload(name, path, out)
+		return out
+
+	def _audit_archive_payload(name: str, path: Path, out: dict) -> None:
 		# Native static libraries can exceed a GiB with DWARF. The outer archive
 		# hash covers all bytes; member audits need headers and public sources.
 		entries = archive_entries(path, max_entry_bytes=entry_limit)
@@ -775,12 +937,12 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 					raise ValueError('Installable foundation/business payload identity mismatch')
 			else:
 				from veroscript_module_packages import verify_installable_entries
-				installable_metadata[business] = verify_installable_entries(entries, business, versions[business], target)
+				out['installable_metadata'] = (business, verify_installable_entries(entries, business, versions[business], target))
 			package = json.loads(entries['veroscript-package.json'][0])
-			installable_modules[package['name']] = (package, listed[name]['sha256'].lower())
-			if repo and entries['LICENSE'][0].decode('utf-8-sig').replace('\r\n', '\n').strip() != (repo / 'LICENSE').read_text(encoding='utf-8-sig').strip():
+			out['installable_module'] = (package['name'], (package, listed[name]['sha256'].lower()))
+			if repo and entries['LICENSE'][0].decode('utf-8-sig').replace('\r\n', '\n').strip() != expected_license_notice:
 				raise ValueError('Stale installable module license')
-			continue
+			return
 		prefix = path.name.removesuffix(".tar.gz").removesuffix(".zip") + "/"
 		if not entries or (not name.startswith("installer/") and any(not key.startswith(prefix) for key in entries)):
 			raise ValueError(f"Archive root mismatch: {name}")
@@ -789,7 +951,7 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 			interop_library = ('bin/VeroScriptInterop.dll' if identity[0] == 'windows'
 				else 'lib/libVeroScriptInterop.' + ('so' if identity[0] == 'linux' else 'dylib'))
 			if prefix + interop_library in entries:
-				interop_sha256 = archive_member_digest(path, prefix + interop_library)
+				out['interop_sha256'] = archive_member_digest(path, prefix + interop_library)
 			for filename, variable in (('VeroScriptInteropConfig.cmake', 'VeroScriptInterop_VERSION'),
 					('VeroScriptInteropConfigVersion.cmake', 'PACKAGE_VERSION')):
 				entry = entries.get(prefix + 'lib/cmake/VeroScriptInterop/' + filename)
@@ -823,9 +985,8 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 			notices = [entries[key][0] for key in (prefix + "LICENSE", prefix + "Runtime/LICENSE") if key in entries]
 			if not notices or any(not notice.strip() for notice in notices):
 				raise ValueError(f"Missing/empty project license: {name}")
-			if repo and (repo / "LICENSE").is_file():
-				expected_notice = (repo / "LICENSE").read_text(encoding="utf-8-sig").strip()
-				if any(notice.decode("utf-8-sig").replace("\r\n", "\n").strip() != expected_notice for notice in notices):
+			if expected_license_notice is not None:
+				if any(notice.decode("utf-8-sig").replace("\r\n", "\n").strip() != expected_license_notice for notice in notices):
 					raise ValueError(f"Stale project license: {name}")
 		if identity[0] == 'windows':
 			for member, (data, _) in entries.items():
@@ -834,7 +995,7 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 					raise ValueError(f'Windows SDK native architecture mismatch: {name}/{member}')
 			# Recorded historical collections retain their original contract.
 			# Publication from current sources must include current dependencies.
-			if repo and (module_root(repo) / 'Resources/Tools/CMake/WindowsRuntimeNotice.txt').is_file():
+			if has_windows_runtime_notice:
 				verify_windows_runtime(entries, identity)
 		if name.startswith("sdk/"):
 			library = "lib/VeroScript.lib" if identity[0] == "windows" else "lib/libVeroScript.a"
@@ -852,10 +1013,11 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 										  core_version=versions['CoreSDK'] if name.startswith('sdk/') else None,
 										  build_id=manifest['buildId'])
 			if name.startswith('runtime/') and prefix + 'veroscript-component.json' in entries:
-				runtime_target = json.loads(entries[prefix + 'veroscript-component.json'][0])['target']
-				if (not isinstance(runtime_target, dict) or runtime_target.get('core') != native_versions['Runtime']
-						or (runtime_target.get('os'), runtime_target.get('arch')) != identity):
+				rt_target = json.loads(entries[prefix + 'veroscript-component.json'][0])['target']
+				if (not isinstance(rt_target, dict) or rt_target.get('core') != native_versions['Runtime']
+						or (rt_target.get('os'), rt_target.get('arch')) != identity):
 					raise ValueError('Package-client context differs from its Runtime identity')
+				out['runtime_target'] = rt_target
 			from veroscript_applications import verify_application_payload
 			verify_application_payload(path, entries, prefix, 'core-sdk' if name.startswith('sdk/') else 'runtime',
 				identity, versions.get('CoreSDK'), manifest['buildId'], native_versions[artifact_business(name)])
@@ -901,15 +1063,16 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 			if business in ALL_FOUNDATION_PACKAGE_NAMES:
 				from veroscript_foundation import archive_digests
 				file_digests = {key[len(prefix):]: value for key, value in archive_digests(path).items()}
-			feature_metadata[business] = verify_module_entries({key[len(prefix):]: value for key, value in entries.items()},
+			meta = verify_module_entries({key[len(prefix):]: value for key, value in entries.items()},
 								  business, versions[business], target, repo, file_digests=file_digests)
 			if repo and business in FEATURE_MODULE_BUSINESSES:
 				from veroscript_modules import verify_official_feature_core
-				verify_official_feature_core(feature_metadata[business], native_versions[business])
+				verify_official_feature_core(meta, native_versions[business])
 			if business in ALL_FOUNDATION_PACKAGE_NAMES:
 				recorded = manifest.get('businessBuildIds', {}).get(business)
-				if recorded and recorded != feature_metadata[business]['payloadId']:
+				if recorded and recorded != meta['payloadId']:
 					raise ValueError('Foundation/business payload identity mismatch: ' + business)
+			out['feature_metadata'] = (business, meta)
 		if name.startswith("webassembly/"):
 			for required in WEBASSEMBLY_FILES:
 				if prefix + required not in entries or not entries[prefix + required][0]:
@@ -990,30 +1153,64 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 					continue
 				for dest, source in pairs:
 					source_root = module_root(repo) / source
+					source_map = run_once_in_context(
+						audit_context,
+						('public-source-dir', repo_key, source),
+						lambda sr=source_root: tuple(
+							(file.name, file.relative_to(sr).as_posix(), file.read_bytes())
+							for file in sorted(sr.rglob("*"))
+							if file.is_file() and file.suffix not in GENERATED
+						),
+					)
 					source_files = set()
-					for file in source_root.rglob("*"):
-						if file.is_file() and file.suffix not in GENERATED:
-							if (file.name == 'VeroScriptApplicationPackages.h' and
-								prefix + 'lib/cmake/VeroScriptApplicationPackages/VeroScriptApplicationPackagesConfig.cmake' not in entries):
-								continue
-							if (file.name == 'VeroScriptApplicationPackageInstaller.h' and
-								prefix + 'lib/cmake/VeroScriptApplicationPackageInstaller/VeroScriptApplicationPackageInstallerConfig.cmake' not in entries):
-								continue
-							if dest == 'Runtime/include/Cpp' and file.name == CPP_HOST_HEADER and not has_cpp_host:
-								continue
-							key = prefix + (dest + "/" if dest else "") + file.relative_to(source_root).as_posix()
-							source_files.add(key)
-							if key not in entries or entries[key][0] != file.read_bytes():
-								raise ValueError(f"Stale public SDK source: {key}")
+					for file_name, rel_posix, file_bytes in source_map:
+						if (file_name == 'VeroScriptApplicationPackages.h' and
+							prefix + 'lib/cmake/VeroScriptApplicationPackages/VeroScriptApplicationPackagesConfig.cmake' not in entries):
+							continue
+						if (file_name == 'VeroScriptApplicationPackageInstaller.h' and
+							prefix + 'lib/cmake/VeroScriptApplicationPackageInstaller/VeroScriptApplicationPackageInstallerConfig.cmake' not in entries):
+							continue
+						if dest == 'Runtime/include/Cpp' and file_name == CPP_HOST_HEADER and not has_cpp_host:
+							continue
+						key = prefix + (dest + "/" if dest else "") + rel_posix
+						source_files.add(key)
+						if key not in entries or entries[key][0] != file_bytes:
+							raise ValueError(f"Stale public SDK source: {key}")
 					if source == "VeroScript/Public" and source_files:
 						key = prefix + dest + "/VeroScriptJitBuild.h"
 						source_files.add(key)
+						expected_abi = run_once_in_context(
+							audit_context,
+							('core-public-abi', repo_key, source),
+							lambda sr=source_root: core_public_abi(sr).encode("ascii"),
+						)
 						abi = re.findall(rb'^#define VEROSCRIPT_JIT_PUBLIC_ABI "([0-9a-f]{64})"\r?$',
 										 entries.get(key, (b"", 0))[0], re.MULTILINE)
-						if abi != [core_public_abi(source_root).encode("ascii")]:
+						if abi != [expected_abi]:
 							raise ValueError(f"Missing/stale Core JIT public ABI header: {key}")
 					if dest and {key for key in entries if key.startswith(prefix + dest + "/")} != source_files:
 						raise ValueError(f"Unexpected public headers in {name}/{dest}")
+
+	if executor is not None and len(ordered_products) > 1:
+		submit_products = sorted(ordered_products, key=lambda n: (-listed[n]['size'], n))
+		product_futures = {name: executor.submit(_audit_product, name) for name in submit_products}
+		product_results = [(name, product_futures[name].result()) for name in ordered_products]
+	else:
+		product_results = [(name, _audit_product(name)) for name in ordered_products]
+	for _, result in product_results:
+		if 'interop_sha256' in result:
+			interop_sha256 = result['interop_sha256']
+		if 'runtime_target' in result:
+			runtime_target = result['runtime_target']
+		if 'feature_metadata' in result:
+			b_name, meta = result['feature_metadata']
+			feature_metadata[b_name] = meta
+		if 'installable_metadata' in result:
+			b_name, meta = result['installable_metadata']
+			installable_metadata[b_name] = meta
+		if 'installable_module' in result:
+			pkg_name, mod_pair = result['installable_module']
+			installable_modules[pkg_name] = mod_pair
 	for business, metadata in installable_metadata.items():
 		if not runtime_only and metadata != feature_metadata.get(business):
 			raise ValueError('Installable module and SDK payload identities differ')
@@ -1097,23 +1294,28 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 				expected_build_id=manifest.get('businessBuildIds', {}).get('Interop') if has_interop_build_id else None,
 				require_interop_identity=has_interop_identity)
 	if repo and 'Resources' in selected and 'Resources' not in (partial_businesses or set()):
-		document_mappings = {}
-		expected_resources = {}
-		for relative, file in release_asset_files(repo):
-			data = portable_asset_bytes(file, document_mappings=document_mappings)
-			expected_resources[relative] = hashlib.sha256(data).hexdigest()
-		from veroscript_docs import check_links, verify_publication
-		docs = verify_publication(repo, root / 'Resources/Docs', 'User')
-		expected_resources.update({'Resources/Docs/' + relative: hashlib.sha256(data).hexdigest() for relative, data in docs.items()})
-		if set(expected_resources) != {key for key in listed if key.startswith("Resources/")}:
-			raise ValueError("Source/release resource inventory mismatch")
-		for name, hash_value in expected_resources.items():
-			if hash_value.lower() != listed[name]["sha256"].lower():
-				raise ValueError(f"Stale release resource: {name}")
-		loose_resources = (root / name for name in expected_resources if not name.startswith('Resources/Docs/'))
-		errors = check_links(loose_resources, boundary=root / 'Resources')
-		if errors:
-			raise ValueError('Invalid published Resources links:\n' + '\n'.join(errors))
+		resources_listed = {key: listed[key]["sha256"].lower() for key in listed if key.startswith("Resources/")}
+		resources_sig = hashlib.sha256(json.dumps(sorted(resources_listed.items())).encode("utf-8")).hexdigest()
+		def _verify_resources_source():
+			document_mappings = {}
+			expected_resources = {}
+			for relative, file in release_asset_files(repo):
+				data = portable_asset_bytes(file, document_mappings=document_mappings)
+				expected_resources[relative] = hashlib.sha256(data).hexdigest()
+			from veroscript_docs import check_links, verify_publication
+			docs = verify_publication(repo, root / 'Resources/Docs', 'User')
+			expected_resources.update({'Resources/Docs/' + relative: hashlib.sha256(data).hexdigest() for relative, data in docs.items()})
+			if set(expected_resources) != set(resources_listed):
+				raise ValueError("Source/release resource inventory mismatch")
+			for name, hash_value in expected_resources.items():
+				if hash_value.lower() != resources_listed[name]:
+					raise ValueError(f"Stale release resource: {name}")
+			loose_resources = (root / name for name in expected_resources if not name.startswith('Resources/Docs/'))
+			errors = check_links(loose_resources, boundary=root / 'Resources')
+			if errors:
+				raise ValueError('Invalid published Resources links:\n' + '\n'.join(errors))
+			return True
+		run_once_in_context(audit_context, ('resources-source', repo_key, resources_sig), _verify_resources_source)
 	return manifest
 
 

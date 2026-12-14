@@ -554,8 +554,13 @@
 					return;
 				}
 				auto Control = MakeDiagnosticAnalysisControl();
-				const FAnalyzeResult Result = CurrentWorkspace().AnalyzeDocument(Path);
-				ReplaceDiagnosticContributions(Path, &Result);
+				const FCancellableAnalyzeResult Analyzed = CurrentWorkspace().AnalyzeDocument(Path, {});
+				if (Analyzed.bCancelled)
+				{
+					CurrentWorkspace().RecordQueryStaleVersion(EWorkspaceQueryKind::Diagnostics);
+					return;
+				}
+				ReplaceDiagnosticContributions(Path, &Analyzed.Result);
 			}
 
 			void ReanalyzeAllOpenDocuments(FProjectState* OnlyProject = nullptr)
@@ -578,16 +583,25 @@
 				}
 				auto Control = MakeDiagnosticAnalysisControl();
 				std::map<std::string, FRootDiagnostics> Updated;
+				bool bAnyCancelled = false;
 				const auto Analyze = [&](FProjectState* Project)
 				{
+					if (bAnyCancelled) return;
 					FProjectScope Scope(*this, Project);
 					if (UsesBackgroundDiagnostics(Project) || !ProjectReadyForDiagnostics(Project)) return;
-					(void)CurrentWorkspace().AnalyzeAll([&](const std::string_view Path, const FAnalyzeResult& Result)
+					const FCancellableAnalyzeResult Batch = CurrentWorkspace().AnalyzeAll(
+						[&](const std::string_view Path, const FAnalyzeResult& Result)
+						{
+							const std::string EntryPath(Path);
+							if (!CanPublishDocumentDiagnostics(EntryPath)) return;
+							Updated.emplace(DocumentUri(EntryPath), MakeRootDiagnostics(Result, EntryPath));
+						},
+						{});
+					if (Batch.bCancelled)
 					{
-						const std::string EntryPath(Path);
-						if (!CanPublishDocumentDiagnostics(EntryPath)) return;
-						Updated.emplace(DocumentUri(EntryPath), MakeRootDiagnostics(Result, EntryPath));
-					});
+						CurrentWorkspace().RecordQueryStaleVersion(EWorkspaceQueryKind::Diagnostics);
+						bAnyCancelled = true;
+					}
 				};
 				if (OnlyProject) Analyze(OnlyProject);
 				else
@@ -595,6 +609,7 @@
 					Analyze(nullptr);
 					for (auto& [Key, Project] : Projects) Analyze(&Project);
 				}
+				if (bAnyCancelled) return;
 				CheckAnalysisCancellation();
 
 				std::set<std::string> Affected;

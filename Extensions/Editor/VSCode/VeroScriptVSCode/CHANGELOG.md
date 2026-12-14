@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1
+
+- Align the extension, TextMate grammar, snippets, and Runtime verification with VeroScript 0.8.1 (`MACRO-01`, `PACK-01..04`, `INIT-01..05`, `TRAIT-01`, `RET-02..05`, `TYPE-01`, `LAM-01..03`, `FLOW-01`, `BIND-01`, `TOOL-01`).
+- Highlight `#export define`, context-aware `requires`, `decltype`/`decltype(auto)`, and parameter-pack / fold-expression syntax while aligning completion, hover, navigation, rename, and formatting with Runtime 0.8.1.
+- Benefit from Runtime 0.8.1 LSP improvements: `vs-pqs-v3` streaming preparation keys, `W1`–`W4` diagnostics, designated-initializer tooling, structured-binding scopes, and `VSIC v3` incremental compilation.
+
 ## 0.7.1
 
 - Align the extension, TextMate grammar, snippets, and Runtime verification with VeroScript 0.7.1 (`CORE-01..09`, `LANG-01`, `TOOL-01..03`, `L10N-11`).

@@ -53,6 +53,10 @@ namespace VeroScript
 		Lambda,
 		CharacterLiteral,
 		Requires,
+		// 0.8.1 PACK-01 expressions (appended to keep existing enum values stable).
+		PackExpansion,
+		SizeofPack,
+		Fold,
 	};
 
 	enum class EUnaryOp : std::uint8_t
@@ -108,6 +112,79 @@ namespace VeroScript
 		// A comma-separated local declaration group. Kept at the end so existing
 		// public enum values remain stable for AST tooling.
 		VarDeclGroup,
+		// 0.8.1 BIND-01 local structured binding (`auto [a, b] = expr;`).
+		StructuredBinding,
+	};
+
+	// 0.8.1 INIT-01 initialization form preserved from source syntax.
+	enum class EInitializerKind : std::uint8_t
+	{
+		None = 0,
+		Equal,       // `= expr`
+		DirectParen, // `(args)`
+		DirectBrace, // `{args}`
+		CopyBrace,   // `= {args}`
+	};
+
+	// 0.8.1 INIT-01 constructor member/base initializer delimiter kind.
+	enum class EBraceInitDelimiter : std::uint8_t
+	{
+		None = 0,
+		Paren, // `Base(args)` / `field(args)`
+		Brace, // `Base{args}` / `field{args}`
+	};
+
+	// 0.8.1 RET-01 / RET-05 placeholder return or variable type form.
+	enum class EPlaceholderKind : std::uint8_t
+	{
+		None = 0,
+		Auto,         // `auto` (with optional leading/trailing const and `&`)
+		DecltypeAuto, // `decltype(auto)`
+	};
+
+	struct FPlaceholderSpec
+	{
+		EPlaceholderKind Kind = EPlaceholderKind::None;
+		bool bLeadingConst = false;  // `const auto`
+		bool bTrailingConst = false; // `auto const`
+		bool bIsRef = false;         // `auto&`
+		FSourceLocation Location = {};
+		FSourceRange SourceRange;
+
+		bool IsPlaceholder() const noexcept
+		{
+			return Kind != EPlaceholderKind::None;
+		}
+	};
+
+	// 0.8.1 PACK-01 fold expression form.
+	enum class EFoldKind : std::uint8_t
+	{
+		UnaryLeft,   // (... op E)
+		UnaryRight,  // (E op ...)
+		BinaryLeft,  // (init op ... op E)
+		BinaryRight, // (E op ... op init)
+	};
+
+	// 0.8.1 INIT-05 designated member initializer entry (`.field = expr` / `.field = {...}`).
+	struct FDesignatedInitEntry
+	{
+		std::string FieldName;
+		FSourceLocation FieldLocation = {};
+		FSourceRange FieldRange;
+		std::unique_ptr<FExpr> Value;
+		bool bIsBraceValue = false;
+	};
+
+	// 0.8.1 TYPE-01 parsed `decltype(expr)` record preserving inner parentheses & AST.
+	struct FDecltypeTypeSpec
+	{
+		std::string TypeText;         // e.g. `decltype(x)` or `decltype((x))`
+		std::string ExpressionSource; // e.g. `x` or `(x)`
+		std::unique_ptr<FExpr> Expression;
+		bool bInnerParenthesized = false;
+		FSourceLocation Location = {};
+		FSourceRange SourceRange;
 	};
 
 	/**
@@ -543,6 +620,11 @@ namespace VeroScript
 		// The implicit receiver may bind the first ref parameter without source `ref`.
 		bool bImplicitReceiverArgument = false;
 		bool bImplicitReceiverRefBinding = false;
+		// 0.8.1 INIT-01 / INIT-05: brace construction metadata for `T{args}` and `T{.x = e}`.
+		bool bIsBraceInit = false;
+		bool bHasTrailingComma = false;
+		bool bIsDesignated = false;
+		std::vector<FDesignatedInitEntry> DesignatedEntries;
 
 	private:
 		const FExpr* BorrowedLeadingArgument = nullptr;
@@ -644,6 +726,10 @@ namespace VeroScript
 		// Non-empty only for an expression-level `Type{...}` initializer. A bare
 		// declaration initializer `{...}` keeps using its surrounding target type.
 		std::string TypeName;
+		// 0.8.1 INIT-01 / INIT-05 metadata.
+		bool bHasTrailingComma = false;
+		bool bIsDesignated = false;
+		std::vector<FDesignatedInitEntry> DesignatedEntries;
 	};
 
 	struct FMapInitEntry
@@ -665,6 +751,58 @@ namespace VeroScript
 
 		std::vector<FMapInitEntry> Entries;
 		std::string TypeName;
+		bool bHasTrailingComma = false;
+	};
+
+	// 0.8.1 PACK-01 pack expansion expression (`pattern...`).
+	struct FPackExpansionExpr final : FExpr
+	{
+		explicit FPackExpansionExpr(std::unique_ptr<FExpr> InPattern)
+			: FExpr(EExprKind::PackExpansion)
+			, Pattern(std::move(InPattern))
+		{
+		}
+
+		std::unique_ptr<FExpr> Pattern;
+		FSourceLocation EllipsisLocation = {};
+	};
+
+	// 0.8.1 PACK-01 compile-time pack size expression (`sizeof...(pack)`).
+	struct FSizeofPackExpr final : FExpr
+	{
+		explicit FSizeofPackExpr(std::string InPackName)
+			: FExpr(EExprKind::SizeofPack)
+			, PackName(std::move(InPackName))
+		{
+		}
+
+		std::string PackName;
+		FSourceLocation PackNameLocation = {};
+		FSourceRange PackNameRange;
+	};
+
+	// 0.8.1 PACK-01 fold expression (`(... op E)`, `(E op ...)`, `(init op ... op E)`, `(E op ... op init)`).
+	struct FFoldExpr final : FExpr
+	{
+		FFoldExpr(
+			const EFoldKind InFoldKind,
+			const EBinaryOp InOp,
+			std::unique_ptr<FExpr> InPackPattern,
+			std::unique_ptr<FExpr> InInit = nullptr)
+			: FExpr(EExprKind::Fold)
+			, FoldKind(InFoldKind)
+			, Op(InOp)
+			, PackPattern(std::move(InPackPattern))
+			, Init(std::move(InInit))
+		{
+		}
+
+		EFoldKind FoldKind = EFoldKind::UnaryLeft;
+		EBinaryOp Op = EBinaryOp::Add;
+		std::unique_ptr<FExpr> PackPattern;
+		std::unique_ptr<FExpr> Init;
+		FSourceLocation OperatorLocation = {};
+		FSourceLocation EllipsisLocation = {};
 	};
 
 	struct FRequiresParam
@@ -773,6 +911,9 @@ namespace VeroScript
 		std::unique_ptr<FExpr> Initializer;
 		std::string InitializerSource;
 		bool bConstexpr = false;
+		// 0.8.1 INIT-01 / RET-05 metadata.
+		EInitializerKind InitializerKind = EInitializerKind::None;
+		FPlaceholderSpec TypePlaceholder;
 	};
 
 	/**
@@ -789,6 +930,31 @@ namespace VeroScript
 		}
 
 		std::vector<std::unique_ptr<FVarDeclStmt>> Declarations;
+		bool bIsAutoGroup = false;
+	};
+
+	// 0.8.1 BIND-01 structured binding name entry.
+	struct FStructuredBindingName
+	{
+		std::string Name;
+		FSourceLocation Location = {};
+		FSourceRange SourceRange;
+	};
+
+	// 0.8.1 BIND-01 local structured binding (`auto [a, b] = expr;`, `auto& [a, b] = expr;`).
+	struct FStructuredBindingStmt final : FStmt
+	{
+		FStructuredBindingStmt() : FStmt(EStmtKind::StructuredBinding)
+		{
+		}
+
+		FPlaceholderSpec Placeholder;
+		bool bIsConst = false;
+		bool bIsRef = false;
+		std::vector<FStructuredBindingName> Names;
+		EInitializerKind InitializerKind = EInitializerKind::Equal;
+		std::unique_ptr<FExpr> Initializer;
+		std::string InitializerSource;
 	};
 
 	/**
@@ -874,6 +1040,9 @@ namespace VeroScript
 		std::unique_ptr<FExpr> Condition;
 		std::unique_ptr<FBlockStmt> ThenBranch;
 		std::unique_ptr<FBlockStmt> ElseBranch;
+		// 0.8.1 FLOW-01 optional init-statement (`if (init; cond)` / `if constexpr (init; cond)`).
+		std::unique_ptr<FStmt> Init;
+		FSourceLocation InitSemicolonLocation = {};
 	};
 
 	struct FWhileStmt final : FStmt
@@ -980,6 +1149,9 @@ namespace VeroScript
 		std::string KeyTypeName;
 		std::string KeyName;
 		bool bKeyIsConst = false;
+		// 0.8.1 BIND-01 generalized range-for structured bindings (`for (auto [a, b, c] : xs)`).
+		std::vector<FStructuredBindingName> StructuredBindings;
+		FPlaceholderSpec ElementPlaceholder;
 		std::unique_ptr<FExpr> Collection;
 		std::unique_ptr<FBlockStmt> Body;
 	};
@@ -1004,6 +1176,9 @@ namespace VeroScript
 
 		std::unique_ptr<FExpr> Discriminant;
 		std::vector<FSwitchCase> Cases;
+		// 0.8.1 FLOW-01 optional init-statement (`switch (init; expr)`).
+		std::unique_ptr<FStmt> Init;
+		FSourceLocation InitSemicolonLocation = {};
 	};
 
 	struct FBreakStmt final : FStmt
@@ -1062,6 +1237,14 @@ namespace VeroScript
 		bool bIsRef = false;
 		// Trailing `T... name` -> body type `array<T>`; call site packs 0+ args.
 		bool bIsVariadic = false;
+		// 0.8.1 PACK-01 heterogeneous parameter pack (`Ts... args`, `const Ts&... xs`).
+		// Strictly isolated from homogeneous array variadic `bIsVariadic`.
+		bool bIsParameterPack = false;
+		// 0.8.1 GEN-01 / LAM-02 shorthand `auto` parameter metadata.
+		bool bIsShorthandAuto = false;
+		std::string ShorthandParamName;
+		FPlaceholderSpec TypePlaceholder;
+		EInitializerKind InitializerKind = EInitializerKind::None;
 		// Optional default (literal only at compile); trailing params only.
 		std::shared_ptr<FExpr> DefaultValue;
 		std::string DefaultValueSource;
@@ -1112,6 +1295,15 @@ namespace VeroScript
 		}
 		std::vector<FFunctionParam> Parameters;
 		std::string ReturnType;
+		// 0.8.1 LAM-03 / RET-05: explicit lambda template header, constraints, and return placeholder.
+		FTemplateParameterList TemplateParameters;
+		std::vector<std::string> TypeParams;
+		std::vector<std::string> TypeParamDefaults;
+		std::vector<FTypeParamBound> Bounds;
+		FRequiresClause RequiresClause;
+		FPlaceholderSpec ReturnPlaceholder;
+		FSourceLocation TrailingReturnArrowLocation = {};
+		bool bHasExplicitTemplateHeader = false;
 		std::unique_ptr<FBlockStmt> Body;
 		std::unique_ptr<FExpr> ExpressionBody;
 		// Filled by semantic capture collection. AST-based backends use this to
@@ -1174,6 +1366,8 @@ namespace VeroScript
 		FSourceLocation Location = {};
 		std::string DefaultValueSource;
 		bool bConstexpr = false;
+		// 0.8.1 INIT-01 field initializer form.
+		EInitializerKind InitializerKind = EInitializerKind::None;
 	};
 
 	struct FMethodDecl
@@ -1204,6 +1398,11 @@ namespace VeroScript
 		FDeclMeta DeclMeta;
 		FSourceLocation Location = {};
 		bool bConstexpr = false;
+		// 0.8.1 RET-01 / RET-04 / RET-05 return placeholder & trailing return metadata.
+		FPlaceholderSpec ReturnPlaceholder;
+		bool bHasTrailingReturn = false;
+		FSourceLocation TrailingReturnArrowLocation = {};
+		FSourceRange TrailingReturnRange;
 	};
 
 	/**
@@ -1216,6 +1415,8 @@ namespace VeroScript
 		std::string BaseName;
 		std::vector<std::unique_ptr<FExpr>> Args;
 		FSourceLocation Location = {};
+		EBraceInitDelimiter Delimiter = EBraceInitDelimiter::Paren;
+		bool bHasTrailingComma = false;
 	};
 
 	/**
@@ -1228,11 +1429,19 @@ namespace VeroScript
 		std::string FieldName;
 		std::vector<std::unique_ptr<FExpr>> Args;
 		FSourceLocation Location = {};
+		EBraceInitDelimiter Delimiter = EBraceInitDelimiter::Paren;
+		bool bHasTrailingComma = false;
 	};
 
 	struct FConstructorDecl
 	{
 		EMemberAccess Access = EMemberAccess::Public;
+		// 0.8.1 PACK-01 constructor own template parameters (`template<typename... Args> Holder(Args... args)`).
+		FTemplateParameterList TemplateParameters;
+		std::vector<std::string> TypeParams;
+		std::vector<std::string> TypeParamDefaults;
+		std::vector<FTypeParamBound> Bounds;
+		FRequiresClause RequiresClause;
 		std::vector<FFunctionParam> Parameters;
 		// `explicit` constructors remain available to direct construction and
 		// cast<T>, but never participate in ordinary assignment/call coercion.
@@ -1543,6 +1752,11 @@ namespace VeroScript
 		FDeclMeta DeclMeta;
 		FSourceLocation Location = {};
 		bool bConstexpr = false;
+		// 0.8.1 RET-01 / RET-04 / RET-05 return placeholder & trailing return metadata.
+		FPlaceholderSpec ReturnPlaceholder;
+		bool bHasTrailingReturn = false;
+		FSourceLocation TrailingReturnArrowLocation = {};
+		FSourceRange TrailingReturnRange;
 	};
 
 	struct FSourceDefinition
@@ -1616,6 +1830,8 @@ namespace VeroScript
 		std::string DeclarationPreparationFingerprint;
 		bool bDeclarationPreparationCacheable = true;
 		std::vector<FAnnotationGenerationOperation> DeclarationGeneratedOperations;
+		// 0.8.1 TYPE-01 parsed `decltype(expr)` records preserving inner parentheses & AST.
+		std::vector<FDecltypeTypeSpec> DecltypeSpecs;
 	};
 	// Generated diagnostic positions stay in the virtual document; lexical
 	// lookup uses the original declaration point, including stripped packages.

@@ -67,16 +67,62 @@ void increment()
 
 Der modulübergreifende Zugriff auf eine globale Variable unterliegt den Import- und Exportregeln. Der Gültigkeitsbereich beschreibt, wo ein Name gültig ist; die Sichtbarkeit wird zusätzlich durch Modulgrenzen und Zugriffsspezifizierer bestimmt.
 
-## `auto`-Variablen
+## `auto`, `decltype` und Structured Bindings
 
-`auto` leitet den Typ aus dem Initialisierer ab:
+`auto` leitet den Typ aus dem Initialisierer ab und unterstützt Kopier- (`=`), direkte geklammerte (`auto a(1)`) sowie einelementige direkte geschweifte (`auto b{1}`) Initialisierung ebenso wie gleichartige Deklarationsgruppen (`auto x(1), y{2}, z = x + y;`):
 
 ```VeroScript
-auto answer = 42;
-auto text = "hello";
+int main()
+{
+	auto a(1);
+	auto b{2};
+	auto c = a + b;
+	auto first = 1, second = first + 1;
+	assert(c == 3 && second == 2);
+	return 0;
+}
 ```
 
-Eine `auto`-Variable muss initialisiert werden. Nach der Ableitung bleibt sie eine statisch typisierte Variable und kann später keinen anderen Typ zugewiesen bekommen.
+Eine `auto`-Variable muss initialisiert werden. Leere oder mehrelementige geschweifte Listen (`auto x{}`, `auto x{1, 2}`), Kopierlistenformen (`auto x = {1}`), bloßes `null`/`nullptr` ohne Zieltyp und heterogene `auto`-Gruppen (`auto a = 1, b = 2.0;`) werden abgelehnt. Nach der Ableitung bleibt die Variable statisch typisiert.
+
+### `decltype(expr)` und `decltype(auto)`
+
+- **`decltype(expr)`** liefert den statischen Typ von `expr`, **ohne `expr` auszuwerten** (Nebeneffekte wie `++x` oder Funktionsaufrufe werden nicht ausgeführt). Für einen einfachen Bezeichner oder Feldnamen `x` liefert `decltype(x)` dessen deklarierten Typ; für einen geklammerten L-Wert-Ausdruck `(x)` liefert `decltype((x))` einen Referenztyp (`T&` oder `const T&`).
+- **`decltype(auto)`** leitet den exakten Typ seines Initialisierers nach `decltype`-Regeln ab (einschließlich Referenzen und Qualifizierern), anders als gewöhnliches `auto`, das Referenzen und Top-Level-`const` entfernt. Klammern der direkten Initialisierung (`decltype(auto) v(a);`) sind Deklarationsbegrenzer, keine Ausdrucksklammern, sodass `v` eine Wertkopie ableitet, während `decltype(auto) r = (a);` `int&` ableitet:
+
+```VeroScript
+int main()
+{
+	int a = 1;
+	auto copy = a;
+	decltype(auto) exact_val(a);
+	decltype(auto) exact_ref = (a);
+	exact_ref = 4;
+	assert(copy == 1 && exact_val == 1 && a == 4);
+	return 0;
+}
+```
+
+### Lokale Structured Bindings
+
+Einstufige Structured Bindings entpacken `pair<A, B>`, Arrays fester Größe und qualifizierende Aggregat-Structs in lokale Variablen (`auto [a, b] = ...;` für Wertkopien, `auto& [c, d] = ...;` oder `const auto& [c, d] = ...;` für Referenzen):
+
+```VeroScript
+int main()
+{
+	auto p = pair(1, 2);
+	auto [x, y] = p;
+	x = 10;
+	assert(p.first == 1 && x == 10 && y == 2);
+
+	auto& [rx, ry] = p;
+	rx = 7;
+	assert(p.first == 7 && ry == 2);
+	return 0;
+}
+```
+
+Der Quellausdruck wird einmal ausgewertet. Verschachtelte mehrstufige Destrukturierung (wie `auto [a, [b, c]] = ...;`) und dynamische Container (`array<T>`) werden nicht unterstützt.
 
 ## Definitive Zuweisung, zweistufiges `const` und `null`
 

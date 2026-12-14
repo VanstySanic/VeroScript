@@ -177,6 +177,8 @@ namespace VeroScript
 		TemplateMetadataBindings.clear();
 		MethodSpecializations.clear();
 		MethodSpecializationKeys.clear();
+		FunctionPackSpecializations.clear();
+		FunctionPackSpecializationKeys.clear();
 		TypesInProgress.clear();
 		GlobalVarTypes.clear();
 		GlobalVarConsts.clear();
@@ -206,6 +208,9 @@ namespace VeroScript
 		RegisteredTypeIndices.clear();
 		IndexedTypeModule = nullptr;
 		IndexedTypeCount = 0;
+		LayoutFingerprintIndex.reset();
+		LayoutMutationGeneration = 0;
+		ValidatedMethodMetadataCache.clear();
 		ScopedUsesByType.clear();
 		ScopedUsesByFunction.clear();
 		if (Program.bDeclarationsPrepared)

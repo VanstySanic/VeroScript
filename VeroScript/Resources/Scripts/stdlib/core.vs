@@ -21,3 +21,4 @@ export import "attribute.vs";
 export import "callable.vs";
 export import "memory.vs";
 export import "i18n.vs";
+export import "traits.vs";

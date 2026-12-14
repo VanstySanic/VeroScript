@@ -1069,7 +1069,7 @@ namespace VeroScript::CppTranspiler
 			}
 			AddError(Diagnostics, Attributes.front().Location,
 			    "cpp.transpile.parameter_annotation_unsupported",
-			    "VeroScript source declarations do not currently carry parameter-level annotations; use BindGen when parameter metadata must be preserved");
+			    "the C++ transpiler does not currently support mapping C++ parameter attributes to VeroScript parameter annotations; use BindGen when parameter metadata must be preserved");
 		}
 	}
 

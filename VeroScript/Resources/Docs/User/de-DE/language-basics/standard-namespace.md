@@ -97,6 +97,7 @@ Die folgenden Namen sind Standard-Namensraum-Schreibweisen exportierter Standard
 | `algorithm.vs` | `std::algorithm::{sort, reverse, find_index, count, lower_bound, binary_search, fill, copy, contains, equal, is_sorted, min_index, max_index, rotate, shuffle}` |
 | `numeric.vs` | `std::numeric::{accumulate, sum, average}` |
 | `random.vs` | `std::random::{make_engine, seed, next_uint, next_bounded_uint, next_int, next_double, next_double_range, next_bool}` |
+| `traits.vs` | Kompilierzeit-Typabfragen und -Transformationen unter `std::traits::*` (siehe [Kompilierzeit-Typ-Traits](../standard-library/traits.md)); unabhängig von `std::i18n` |
 
 Beispielsweise ist `std::sqrt` im vorherigen Beispiel verfügbar, weil `math.vs` importiert wird. Das bloße Schreiben von `std::sqrt` lädt kein Standardbibliotheksmodul; `std::format` und `std::formatf` sind vom Compiler bereitgestellte Formatierungs-Einstiegspunkte und benötigen `string.vs` nicht allein zur Auflösung.
 

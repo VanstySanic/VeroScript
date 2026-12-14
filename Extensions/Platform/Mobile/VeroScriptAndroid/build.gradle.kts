@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "com.vanstysanic.veroscript"
-version = "0.7.1"
+version = "0.8.1"
 val p2pOpenSslRoot = providers.gradleProperty("veroscriptMobileP2pOpenSslRoot").orNull?.let { file(it) }
 
 android {

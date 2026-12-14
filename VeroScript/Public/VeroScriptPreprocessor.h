@@ -190,7 +190,7 @@ namespace VeroScript
 	 *   #define NAME
 	 *   #define NAME replacement...
 	 *   #define NAME(params) replacement...   (function-like; `(` must follow NAME)
-	 *   #define_export NAME[(params)] replacement... (public module macro)
+	 *   #export define NAME[(params)] replacement... (public module macro)
 	 *   #undef NAME
 	 *   #include "module.vs"                  (re-exporting module import alias)
 	 *   #ifdef NAME / #ifndef NAME
@@ -240,7 +240,7 @@ namespace VeroScript
 	 * Inactive lines are blanked (newlines kept). Without `\` joins, that keeps
 	 * lexer lines aligned with the source; after true `\` join, one logical line
 	 * may span multiple physical lines (same as C).
-	 * Each TU starts from the same host seeds. #define stays private; #define_export
+	 * Each TU starts from the same host seeds. #define stays private; #export define
 	 * exposes the final active definition through import. export import and #include
 	 * also re-export imported public macros. Standalone mode performs no module I/O;
 	 * Module mode requires a resolver or explicit FPreprocessorSession resumption.

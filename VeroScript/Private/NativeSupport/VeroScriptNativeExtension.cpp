@@ -15,6 +15,7 @@
 namespace VeroScript
 {
 	std::shared_ptr<const INativeExtensionService> NativeScriptServices();
+	std::shared_ptr<const INativeExtensionService> NativePackagePreparationServices();
 	namespace
 	{
 		struct FActiveRegistration
@@ -99,6 +100,12 @@ namespace VeroScript
 				if (Id == NativeScriptServicesId)
 				{
 					if (Version == NativeScriptServicesVersion) return NativeScriptServices();
+					Error = "native host service version mismatch: " + Id;
+					return {};
+				}
+				if (Id == NativePackagePreparationServicesId)
+				{
+					if (Version == NativePackagePreparationServicesVersion) return NativePackagePreparationServices();
 					Error = "native host service version mismatch: " + Id;
 					return {};
 				}

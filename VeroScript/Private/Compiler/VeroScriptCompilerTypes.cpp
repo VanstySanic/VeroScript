@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptCompiler.h"
+#include "VeroScriptCompilerPackSupport.h"
 
 #include "VeroScriptAst.h"
 #include "TypeSupport/VeroScriptRuntimeTypeScope.h"
@@ -267,7 +268,7 @@ namespace VeroScript
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
@@ -281,6 +282,16 @@ namespace VeroScript
 		    !QueueOrCompileStaticFieldInitializersForTypeLinkage(
 		        MangledName, StructDecl.ModulePath, StructDecl.Fields))
 		{
+			if (Module->Types.size() == static_cast<std::size_t>(OutTypeIndex) + 1)
+			{
+				while (Module->Functions.size() > FunctionCountBeforeMethods)
+				{
+					Module->FunctionIndices.erase(Module->Functions.back().Name);
+					Module->Functions.pop_back();
+				}
+				Module->Types.pop_back();
+				InvalidateLayoutIndex();
+			}
 			CurrentModulePath = PreviousModulePath;
 			ActiveTypeSubst = PreviousSubst;
 			InstantiatingGenerics.erase(MangledName);
@@ -289,48 +300,133 @@ namespace VeroScript
 
 		for (const FConstructorDecl& Constructor : StructDecl.Constructors)
 		{
-			if (Constructor.bDeleted)
+			if (!TemplateParameterNames(Constructor).empty())
+			{
+				continue;
+			}
+			FConstructorDecl ExpandedCtor;
+			const FConstructorDecl* CompileCtor = &Constructor;
+			const auto SavedSubstForCtor = ActiveTypeSubst;
+			if (CompilerDetail::HasAnyPackInBindings(ActiveTypeSubst) ||
+			    CompilerDetail::HasParameterPackInParams(Constructor.Parameters))
+			{
+				ExpandedCtor.Access = Constructor.Access;
+				ExpandedCtor.bExplicit = Constructor.bExplicit;
+				ExpandedCtor.bDeleted = Constructor.bDeleted;
+				ExpandedCtor.bDefaulted = Constructor.bDefaulted;
+				ExpandedCtor.DeclMeta = Constructor.DeclMeta;
+				ExpandedCtor.Location = Constructor.Location;
+				std::string PackErr;
+				if (!CompilerDetail::ExpandFunctionParameterList(
+				        Constructor.Parameters, ActiveTypeSubst,
+				        [this](const std::string& T, const std::unordered_map<std::string, std::string>& S)
+				        {
+					        return SubstituteTypeNameWith(T, S);
+				        },
+				        ExpandedCtor.Parameters, ActiveTypeSubst, PackErr))
+				{
+					ReportError(PackErr, Constructor.Location);
+					ActiveTypeSubst = SavedSubstForCtor;
+					return false;
+				}
+				CompilerDetail::FPackExpansionCallbacks Callbacks;
+				Callbacks.SubstituteType = [this](const std::string& T, const std::unordered_map<std::string, std::string>& S)
+				{
+					return SubstituteTypeNameWith(T, S);
+				};
+				Callbacks.ReportError = [this](const std::string& Message, const FSourceLocation& ErrLoc)
+				{
+					ReportError(Message, ErrLoc);
+				};
+				bool bCtorOk = true;
+				for (const auto& BaseInit : Constructor.BaseInits)
+				{
+					FBaseCtorInit CopyInit;
+					CopyInit.BaseName = SubstituteTypeNameWith(BaseInit.BaseName, ActiveTypeSubst);
+					CopyInit.Location = BaseInit.Location;
+					CopyInit.Delimiter = BaseInit.Delimiter;
+					CopyInit.bHasTrailingComma = BaseInit.bHasTrailingComma;
+					if (!CompilerDetail::ExpandPackExprList(BaseInit.Args, ActiveTypeSubst, Callbacks, CopyInit.Args))
+					{
+						bCtorOk = false;
+						break;
+					}
+					ExpandedCtor.BaseInits.push_back(std::move(CopyInit));
+				}
+				if (bCtorOk)
+				{
+					for (const auto& FieldInit : Constructor.FieldInits)
+					{
+						FFieldCtorInit CopyInit;
+						CopyInit.FieldName = FieldInit.FieldName;
+						CopyInit.Location = FieldInit.Location;
+						CopyInit.Delimiter = FieldInit.Delimiter;
+						CopyInit.bHasTrailingComma = FieldInit.bHasTrailingComma;
+						if (!CompilerDetail::ExpandPackExprList(FieldInit.Args, ActiveTypeSubst, Callbacks, CopyInit.Args))
+						{
+							bCtorOk = false;
+							break;
+						}
+						ExpandedCtor.FieldInits.push_back(std::move(CopyInit));
+					}
+				}
+				if (bCtorOk && Constructor.Body)
+				{
+					ExpandedCtor.Body = CompilerDetail::ExpandPackSyntaxInBlock(*Constructor.Body, ActiveTypeSubst, Callbacks, bCtorOk);
+				}
+				if (!bCtorOk)
+				{
+					ActiveTypeSubst = SavedSubstForCtor;
+					return false;
+				}
+				CompileCtor = &ExpandedCtor;
+			}
+			if (CompileCtor->bDeleted)
 			{
 				const std::string CtorName = MakeConstructorKey(
 				    MangledName,
 				    StructDecl.Name,
-				    Constructor,
+				    *CompileCtor,
 				    StructDecl.ModulePath,
 				    ActiveTypeSubst);
 				if (EnsureDeletedFunctionDeclaration(
-				        CtorName, "void", Constructor.Parameters, true, OutTypeIndex,
-				        StructDecl.ModulePath, Constructor.Location, false,
-				        Constructor.DeclMeta))
+				        CtorName, "void", CompileCtor->Parameters, true, OutTypeIndex,
+				        StructDecl.ModulePath, CompileCtor->Location, false,
+				        CompileCtor->DeclMeta))
 				{
+					ActiveTypeSubst = SavedSubstForCtor;
 					continue;
 				}
+				ActiveTypeSubst = SavedSubstForCtor;
 				while (Module->Functions.size() > FunctionCountBeforeMethods)
 				{
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
 				return false;
 			}
-			if (!CompileConstructor(
-			        MangledName,
-			        StructDecl.Name,
-			        Constructor,
-			        StructDecl.Fields,
-			        SubstitutedBases,
-			        OutTypeIndex,
-			        StructDecl.ModulePath,
-			        Constructor.Location))
+			const bool bCompiledCtor = CompileConstructor(
+			    MangledName,
+			    StructDecl.Name,
+			    *CompileCtor,
+			    StructDecl.Fields,
+			    SubstitutedBases,
+			    OutTypeIndex,
+			    StructDecl.ModulePath,
+			    CompileCtor->Location);
+			ActiveTypeSubst = SavedSubstForCtor;
+			if (!bCompiledCtor)
 			{
 				while (Module->Functions.size() > FunctionCountBeforeMethods)
 				{
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
@@ -352,7 +448,7 @@ namespace VeroScript
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
@@ -384,7 +480,7 @@ namespace VeroScript
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
@@ -398,7 +494,7 @@ namespace VeroScript
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
@@ -408,26 +504,71 @@ namespace VeroScript
 			    MangledName,
 			    Method.Name,
 			    CanonicalMethodParamTypeNames(Method, StructDecl.ModulePath, ActiveTypeSubst), Method.bIsConst);
+			const auto SavedSubstForMethod = ActiveTypeSubst;
+			std::vector<FFunctionParam> ExpandedMethodParams;
+			const std::vector<FFunctionParam>* CompileMethodParams = &Method.Parameters;
+			std::unique_ptr<FBlockStmt> ExpandedMethodBody;
+			const FBlockStmt* CompileMethodBody = Method.Body.get();
+			if (CompilerDetail::HasAnyPackInBindings(ActiveTypeSubst) ||
+			    CompilerDetail::HasParameterPackInParams(Method.Parameters))
+			{
+				std::string PackErr;
+				if (!CompilerDetail::ExpandFunctionParameterList(
+				        Method.Parameters, ActiveTypeSubst,
+				        [this](const std::string& T, const std::unordered_map<std::string, std::string>& S)
+				        {
+					        return SubstituteTypeNameWith(T, S);
+				        },
+				        ExpandedMethodParams, ActiveTypeSubst, PackErr))
+				{
+					ReportError(PackErr, Method.Location);
+					ActiveTypeSubst = SavedSubstForMethod;
+					return false;
+				}
+				CompileMethodParams = &ExpandedMethodParams;
+				if (Method.Body)
+				{
+					CompilerDetail::FPackExpansionCallbacks Callbacks;
+					Callbacks.SubstituteType = [this](const std::string& T, const std::unordered_map<std::string, std::string>& S)
+					{
+						return SubstituteTypeNameWith(T, S);
+					};
+					Callbacks.ReportError = [this](const std::string& Message, const FSourceLocation& ErrLoc)
+					{
+						ReportError(Message, ErrLoc);
+					};
+					bool bMethodOk = true;
+					ExpandedMethodBody = CompilerDetail::ExpandPackSyntaxInBlock(*Method.Body, ActiveTypeSubst, Callbacks, bMethodOk);
+					if (!bMethodOk || !ExpandedMethodBody)
+					{
+						ActiveTypeSubst = SavedSubstForMethod;
+						return false;
+					}
+					CompileMethodBody = ExpandedMethodBody.get();
+				}
+			}
 			// Static member functions compile like free functions; no virtual checks.
 			if (Method.bIsStatic)
 			{
-				if (!CompileFunction(
-				        MethodName,
-				        Method.ReturnType,
-				        Method.Parameters,
-				        *Method.Body,
-				        false,
-				        0,
-				        StructDecl.ModulePath,
-				        Method.Location,
-				        false, nullptr, Method.bIsConst, &Method.DeclMeta, nullptr, false, Method.bConstexpr))
+				const bool bStaticOk = CompileFunction(
+				    MethodName,
+				    Method.ReturnType,
+				    *CompileMethodParams,
+				    *CompileMethodBody,
+				    false,
+				    0,
+				    StructDecl.ModulePath,
+				    Method.Location,
+				    false, nullptr, Method.bIsConst, &Method.DeclMeta, nullptr, false, Method.bConstexpr);
+				ActiveTypeSubst = SavedSubstForMethod;
+				if (!bStaticOk)
 				{
 					while (Module->Functions.size() > FunctionCountBeforeMethods)
 					{
 						Module->FunctionIndices.erase(Module->Functions.back().Name);
 						Module->Functions.pop_back();
 					}
-					Module->Types.pop_back();
+					Module->Types.pop_back(); InvalidateLayoutIndex();
 					CurrentModulePath = PreviousModulePath;
 					ActiveTypeSubst = PreviousSubst;
 					InstantiatingGenerics.erase(MangledName);
@@ -450,7 +591,7 @@ namespace VeroScript
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
@@ -467,7 +608,7 @@ namespace VeroScript
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
@@ -484,7 +625,7 @@ namespace VeroScript
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
@@ -511,29 +652,31 @@ namespace VeroScript
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
 				return false;
 			}
-			if (!CompileFunction(
-			        MethodName,
-			        Method.ReturnType,
-			        Method.Parameters,
-			        *Method.Body,
-			        true,
-			        OutTypeIndex,
-			        StructDecl.ModulePath,
-			        Method.Location,
-			        bIsVirtual, nullptr, Method.bIsConst, &Method.DeclMeta, nullptr, false, Method.bConstexpr))
+			const bool bInstMethodOk = CompileFunction(
+			    MethodName,
+			    Method.ReturnType,
+			    *CompileMethodParams,
+			    *CompileMethodBody,
+			    true,
+			    OutTypeIndex,
+			    StructDecl.ModulePath,
+			    Method.Location,
+			    bIsVirtual, nullptr, Method.bIsConst, &Method.DeclMeta, nullptr, false, Method.bConstexpr);
+			ActiveTypeSubst = SavedSubstForMethod;
+			if (!bInstMethodOk)
 			{
 				while (Module->Functions.size() > FunctionCountBeforeMethods)
 				{
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
@@ -547,7 +690,7 @@ namespace VeroScript
 				Module->FunctionIndices.erase(Module->Functions.back().Name);
 				Module->Functions.pop_back();
 			}
-			Module->Types.pop_back();
+			Module->Types.pop_back(); InvalidateLayoutIndex();
 			CurrentModulePath = PreviousModulePath;
 			ActiveTypeSubst = PreviousSubst;
 			InstantiatingGenerics.erase(MangledName);
@@ -773,7 +916,7 @@ namespace VeroScript
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
@@ -785,6 +928,16 @@ namespace VeroScript
 		    !QueueOrCompileStaticFieldInitializersForTypeLinkage(
 		        MangledName, ClassDecl.ModulePath, ClassDecl.Fields))
 		{
+			if (Module->Types.size() == static_cast<std::size_t>(OutTypeIndex) + 1)
+			{
+				while (Module->Functions.size() > FunctionCountBeforeMethods)
+				{
+					Module->FunctionIndices.erase(Module->Functions.back().Name);
+					Module->Functions.pop_back();
+				}
+				Module->Types.pop_back();
+				InvalidateLayoutIndex();
+			}
 			CurrentModulePath = PreviousModulePath;
 			ActiveTypeSubst = PreviousSubst;
 			InstantiatingGenerics.erase(MangledName);
@@ -793,48 +946,133 @@ namespace VeroScript
 
 		for (const FConstructorDecl& Constructor : ClassDecl.Constructors)
 		{
-			if (Constructor.bDeleted)
+			if (!TemplateParameterNames(Constructor).empty())
+			{
+				continue;
+			}
+			FConstructorDecl ExpandedCtor;
+			const FConstructorDecl* CompileCtor = &Constructor;
+			const auto SavedSubstForCtor = ActiveTypeSubst;
+			if (CompilerDetail::HasAnyPackInBindings(ActiveTypeSubst) ||
+			    CompilerDetail::HasParameterPackInParams(Constructor.Parameters))
+			{
+				ExpandedCtor.Access = Constructor.Access;
+				ExpandedCtor.bExplicit = Constructor.bExplicit;
+				ExpandedCtor.bDeleted = Constructor.bDeleted;
+				ExpandedCtor.bDefaulted = Constructor.bDefaulted;
+				ExpandedCtor.DeclMeta = Constructor.DeclMeta;
+				ExpandedCtor.Location = Constructor.Location;
+				std::string PackErr;
+				if (!CompilerDetail::ExpandFunctionParameterList(
+				        Constructor.Parameters, ActiveTypeSubst,
+				        [this](const std::string& T, const std::unordered_map<std::string, std::string>& S)
+				        {
+					        return SubstituteTypeNameWith(T, S);
+				        },
+				        ExpandedCtor.Parameters, ActiveTypeSubst, PackErr))
+				{
+					ReportError(PackErr, Constructor.Location);
+					ActiveTypeSubst = SavedSubstForCtor;
+					return false;
+				}
+				CompilerDetail::FPackExpansionCallbacks Callbacks;
+				Callbacks.SubstituteType = [this](const std::string& T, const std::unordered_map<std::string, std::string>& S)
+				{
+					return SubstituteTypeNameWith(T, S);
+				};
+				Callbacks.ReportError = [this](const std::string& Message, const FSourceLocation& ErrLoc)
+				{
+					ReportError(Message, ErrLoc);
+				};
+				bool bCtorOk = true;
+				for (const auto& BaseInit : Constructor.BaseInits)
+				{
+					FBaseCtorInit CopyInit;
+					CopyInit.BaseName = SubstituteTypeNameWith(BaseInit.BaseName, ActiveTypeSubst);
+					CopyInit.Location = BaseInit.Location;
+					CopyInit.Delimiter = BaseInit.Delimiter;
+					CopyInit.bHasTrailingComma = BaseInit.bHasTrailingComma;
+					if (!CompilerDetail::ExpandPackExprList(BaseInit.Args, ActiveTypeSubst, Callbacks, CopyInit.Args))
+					{
+						bCtorOk = false;
+						break;
+					}
+					ExpandedCtor.BaseInits.push_back(std::move(CopyInit));
+				}
+				if (bCtorOk)
+				{
+					for (const auto& FieldInit : Constructor.FieldInits)
+					{
+						FFieldCtorInit CopyInit;
+						CopyInit.FieldName = FieldInit.FieldName;
+						CopyInit.Location = FieldInit.Location;
+						CopyInit.Delimiter = FieldInit.Delimiter;
+						CopyInit.bHasTrailingComma = FieldInit.bHasTrailingComma;
+						if (!CompilerDetail::ExpandPackExprList(FieldInit.Args, ActiveTypeSubst, Callbacks, CopyInit.Args))
+						{
+							bCtorOk = false;
+							break;
+						}
+						ExpandedCtor.FieldInits.push_back(std::move(CopyInit));
+					}
+				}
+				if (bCtorOk && Constructor.Body)
+				{
+					ExpandedCtor.Body = CompilerDetail::ExpandPackSyntaxInBlock(*Constructor.Body, ActiveTypeSubst, Callbacks, bCtorOk);
+				}
+				if (!bCtorOk)
+				{
+					ActiveTypeSubst = SavedSubstForCtor;
+					return false;
+				}
+				CompileCtor = &ExpandedCtor;
+			}
+			if (CompileCtor->bDeleted)
 			{
 				const std::string CtorName = MakeConstructorKey(
 				    MangledName,
 				    ClassDecl.Name,
-				    Constructor,
+				    *CompileCtor,
 				    ClassDecl.ModulePath,
 				    ActiveTypeSubst);
 				if (EnsureDeletedFunctionDeclaration(
-				        CtorName, "void", Constructor.Parameters, true, OutTypeIndex,
-				        ClassDecl.ModulePath, Constructor.Location, false,
-				        Constructor.DeclMeta))
+				        CtorName, "void", CompileCtor->Parameters, true, OutTypeIndex,
+				        ClassDecl.ModulePath, CompileCtor->Location, false,
+				        CompileCtor->DeclMeta))
 				{
+					ActiveTypeSubst = SavedSubstForCtor;
 					continue;
 				}
+				ActiveTypeSubst = SavedSubstForCtor;
 				while (Module->Functions.size() > FunctionCountBeforeMethods)
 				{
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
 				return false;
 			}
-			if (!CompileConstructor(
-			        MangledName,
-			        ClassDecl.Name,
-			        Constructor,
-			        ClassDecl.Fields,
-			        SubstitutedBases,
-			        OutTypeIndex,
-			        ClassDecl.ModulePath,
-			        Constructor.Location))
+			const bool bCompiledCtor = CompileConstructor(
+			    MangledName,
+			    ClassDecl.Name,
+			    *CompileCtor,
+			    ClassDecl.Fields,
+			    SubstitutedBases,
+			    OutTypeIndex,
+			    ClassDecl.ModulePath,
+			    CompileCtor->Location);
+			ActiveTypeSubst = SavedSubstForCtor;
+			if (!bCompiledCtor)
 			{
 				while (Module->Functions.size() > FunctionCountBeforeMethods)
 				{
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
@@ -863,7 +1101,7 @@ namespace VeroScript
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
@@ -895,7 +1133,7 @@ namespace VeroScript
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
@@ -927,7 +1165,7 @@ namespace VeroScript
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
@@ -941,7 +1179,7 @@ namespace VeroScript
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
@@ -951,26 +1189,71 @@ namespace VeroScript
 			    MangledName,
 			    Method.Name,
 			    CanonicalMethodParamTypeNames(Method, ClassDecl.ModulePath, ActiveTypeSubst), Method.bIsConst);
+			const auto SavedSubstForMethod = ActiveTypeSubst;
+			std::vector<FFunctionParam> ExpandedMethodParams;
+			const std::vector<FFunctionParam>* CompileMethodParams = &Method.Parameters;
+			std::unique_ptr<FBlockStmt> ExpandedMethodBody;
+			const FBlockStmt* CompileMethodBody = Method.Body.get();
+			if (CompilerDetail::HasAnyPackInBindings(ActiveTypeSubst) ||
+			    CompilerDetail::HasParameterPackInParams(Method.Parameters))
+			{
+				std::string PackErr;
+				if (!CompilerDetail::ExpandFunctionParameterList(
+				        Method.Parameters, ActiveTypeSubst,
+				        [this](const std::string& T, const std::unordered_map<std::string, std::string>& S)
+				        {
+					        return SubstituteTypeNameWith(T, S);
+				        },
+				        ExpandedMethodParams, ActiveTypeSubst, PackErr))
+				{
+					ReportError(PackErr, Method.Location);
+					ActiveTypeSubst = SavedSubstForMethod;
+					return false;
+				}
+				CompileMethodParams = &ExpandedMethodParams;
+				if (Method.Body)
+				{
+					CompilerDetail::FPackExpansionCallbacks Callbacks;
+					Callbacks.SubstituteType = [this](const std::string& T, const std::unordered_map<std::string, std::string>& S)
+					{
+						return SubstituteTypeNameWith(T, S);
+					};
+					Callbacks.ReportError = [this](const std::string& Message, const FSourceLocation& ErrLoc)
+					{
+						ReportError(Message, ErrLoc);
+					};
+					bool bMethodOk = true;
+					ExpandedMethodBody = CompilerDetail::ExpandPackSyntaxInBlock(*Method.Body, ActiveTypeSubst, Callbacks, bMethodOk);
+					if (!bMethodOk || !ExpandedMethodBody)
+					{
+						ActiveTypeSubst = SavedSubstForMethod;
+						return false;
+					}
+					CompileMethodBody = ExpandedMethodBody.get();
+				}
+			}
 			// Static member functions compile like free functions; no virtual checks.
 			if (Method.bIsStatic)
 			{
-				if (!CompileFunction(
-				        MethodName,
-				        Method.ReturnType,
-				        Method.Parameters,
-				        *Method.Body,
-				        false,
-				        0,
-				        ClassDecl.ModulePath,
-				        Method.Location,
-				        false, nullptr, Method.bIsConst, &Method.DeclMeta, nullptr, false, Method.bConstexpr))
+				const bool bStaticOk = CompileFunction(
+				    MethodName,
+				    Method.ReturnType,
+				    *CompileMethodParams,
+				    *CompileMethodBody,
+				    false,
+				    0,
+				    ClassDecl.ModulePath,
+				    Method.Location,
+				    false, nullptr, Method.bIsConst, &Method.DeclMeta, nullptr, false, Method.bConstexpr);
+				ActiveTypeSubst = SavedSubstForMethod;
+				if (!bStaticOk)
 				{
 					while (Module->Functions.size() > FunctionCountBeforeMethods)
 					{
 						Module->FunctionIndices.erase(Module->Functions.back().Name);
 						Module->Functions.pop_back();
 					}
-					Module->Types.pop_back();
+					Module->Types.pop_back(); InvalidateLayoutIndex();
 					CurrentModulePath = PreviousModulePath;
 					ActiveTypeSubst = PreviousSubst;
 					InstantiatingGenerics.erase(MangledName);
@@ -993,7 +1276,7 @@ namespace VeroScript
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
@@ -1010,7 +1293,7 @@ namespace VeroScript
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
@@ -1027,7 +1310,7 @@ namespace VeroScript
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
@@ -1054,29 +1337,31 @@ namespace VeroScript
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
 				return false;
 			}
-			if (!CompileFunction(
-			        MethodName,
-			        Method.ReturnType,
-			        Method.Parameters,
-			        *Method.Body,
-			        true,
-			        OutTypeIndex,
-			        ClassDecl.ModulePath,
-			        Method.Location,
-			        bIsVirtual, nullptr, Method.bIsConst, &Method.DeclMeta, nullptr, false, Method.bConstexpr))
+			const bool bInstMethodOk = CompileFunction(
+			    MethodName,
+			    Method.ReturnType,
+			    *CompileMethodParams,
+			    *CompileMethodBody,
+			    true,
+			    OutTypeIndex,
+			    ClassDecl.ModulePath,
+			    Method.Location,
+			    bIsVirtual, nullptr, Method.bIsConst, &Method.DeclMeta, nullptr, false, Method.bConstexpr);
+			ActiveTypeSubst = SavedSubstForMethod;
+			if (!bInstMethodOk)
 			{
 				while (Module->Functions.size() > FunctionCountBeforeMethods)
 				{
 					Module->FunctionIndices.erase(Module->Functions.back().Name);
 					Module->Functions.pop_back();
 				}
-				Module->Types.pop_back();
+				Module->Types.pop_back(); InvalidateLayoutIndex();
 				CurrentModulePath = PreviousModulePath;
 				ActiveTypeSubst = PreviousSubst;
 				InstantiatingGenerics.erase(MangledName);
@@ -1090,7 +1375,7 @@ namespace VeroScript
 				Module->FunctionIndices.erase(Module->Functions.back().Name);
 				Module->Functions.pop_back();
 			}
-			Module->Types.pop_back();
+			Module->Types.pop_back(); InvalidateLayoutIndex();
 			CurrentModulePath = PreviousModulePath;
 			ActiveTypeSubst = PreviousSubst;
 			InstantiatingGenerics.erase(MangledName);
@@ -1494,35 +1779,67 @@ namespace VeroScript
 	bool VeroScriptCompiler::TryInferBuiltinHandleConstructorType(
 	    const FCallExpr& Call, const std::string& CalleeName, std::string& OutTypeName) const
 	{
-		if ((CalleeName != "handle" && CalleeName != "std.handle") || !Call.TypeArgs.empty() || Call.GetArguments().size() != 1 ||
-		    (CalleeName == "handle" && (FindGenericClassDecl(CalleeName, CurrentModulePath, 0) || FindGenericStructDecl(CalleeName, CurrentModulePath, 0))))
+		if (Call.TypeArgs.empty() && !Call.bExplicitTemplateArguments)
 		{
-			return false;
-		}
-		std::string BuiltinName;
-		for (const FClassDecl& Decl : BuiltinClassTemplates)
-		{
-			if (CalleeName == "std.handle"
-			        ? (Decl.Name == "handle" || Decl.Name == "std.handle")
-			        : (Decl.Name == "handle"))
+			// 0.8.1 INIT-02: scalar/primitive/enum type construction expressions (`int()`, `int{}`, `int(7)`, `int{7}`).
+			if (!Call.bIsDesignated && IsScalarInitializableTypeName(CalleeName) &&
+			    !FindFunctionDeclForReference(CalleeName, CurrentModulePath))
 			{
-				BuiltinName = Decl.Name;
-				break;
+				OutTypeName = std::string(Runtime::StripAllConstQualifiers(
+				    NormalizeTypeAlias(SubstituteTypeName(CalleeName))));
+				return !OutTypeName.empty();
 			}
 		}
-		if (BuiltinName.empty()) return false;
-		if (MatchesExpectedGenericCtor(BuiltinName, ExpressionExpectedType))
+		if ((CalleeName == "handle" || CalleeName == "std.handle") && Call.TypeArgs.empty() && !Call.bExplicitTemplateArguments && Call.GetArguments().size() == 1 &&
+		    !(CalleeName == "handle" && (FindGenericClassDecl(CalleeName, CurrentModulePath, 0) || FindGenericStructDecl(CalleeName, CurrentModulePath, 0))))
 		{
-			// Preserve contextual construction, including already instantiated linkage names.
-			return false;
+			std::string BuiltinName;
+			for (const FClassDecl& Decl : BuiltinClassTemplates)
+			{
+				if (CalleeName == "std.handle"
+				        ? (Decl.Name == "handle" || Decl.Name == "std.handle")
+				        : (Decl.Name == "handle"))
+				{
+					BuiltinName = Decl.Name;
+					break;
+				}
+			}
+			if (!BuiltinName.empty() && !MatchesExpectedGenericCtor(BuiltinName, ExpressionExpectedType))
+			{
+				std::string PayloadType;
+				if (TryResolveExprTypeName(*Call.GetArguments().front(), PayloadType) && !PayloadType.empty() && PayloadType != "nullptr" && PayloadType != "void")
+				{
+					OutTypeName = MangleGenericInstanceName(BuiltinName, {PayloadType});
+					return true;
+				}
+			}
 		}
-		std::string PayloadType;
-		if (!TryResolveExprTypeName(*Call.GetArguments().front(), PayloadType) || PayloadType.empty() || PayloadType == "nullptr" || PayloadType == "void")
+		// 0.8.1 INIT-04: CTAD for generic structs, classes, and builtin `pair` / `std::pair`.
+		if (Call.TypeArgs.empty() && !Call.bExplicitTemplateArguments &&
+		    !FindFunctionDeclForReference(CalleeName, CurrentModulePath))
 		{
-			return false;
+			std::vector<const FExpr*> ArgPtrs;
+			ArgPtrs.reserve(Call.GetArguments().size());
+			for (const FExpr* Arg : Call.GetArguments())
+			{
+				ArgPtrs.push_back(Arg);
+			}
+			std::string Deduced;
+			if (TryDeduceClassTemplateArgs(
+			        CalleeName,
+			        ArgPtrs,
+			        Call.bIsDesignated ? &Call.DesignatedEntries : nullptr,
+			        Call.bIsBraceInit,
+			        true,
+			        Deduced,
+			        Call.Location,
+			        false))
+			{
+				OutTypeName = std::move(Deduced);
+				return true;
+			}
 		}
-		OutTypeName = MangleGenericInstanceName(BuiltinName, {PayloadType});
-		return true;
+		return false;
 	}
 
 	std::string VeroScriptCompiler::ResolveGlobalLinkageName(

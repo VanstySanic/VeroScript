@@ -2832,9 +2832,9 @@ namespace
 		const std::string ConsumerPath = Utf8Path(Root / "consumer.vs");
 		const vs_interop_source_overlay Overlays[] = {
 		    {View(LibraryPath), View("#define PRIVATE_HELPER 99\n"
-		                             "#if BUILD_LEVEL == 21\n#define_export LEVEL 21\n"
-		                             "#else\n#define_export LEVEL 99\n#endif\n"
-		                             "#define_export ADD(x, ...) ((x) + LOCAL __VA_OPT__(+ __VA_ARGS__))\n"
+		                             "#if BUILD_LEVEL == 21\n#export define LEVEL 21\n"
+		                             "#else\n#export define LEVEL 99\n#endif\n"
+		                             "#export define ADD(x, ...) ((x) + LOCAL __VA_OPT__(+ __VA_ARGS__))\n"
 		                             "export int compiled_level(){return LEVEL;}\n")},
 		    {View(FacadePath), View("export import \"library.vs\";\n")}};
 		const vs_interop_string_view BuildDefines[] = {View("BUILD_LEVEL=21")};

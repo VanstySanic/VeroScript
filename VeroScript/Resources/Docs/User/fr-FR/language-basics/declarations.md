@@ -94,6 +94,10 @@ L’appel d’un constructeur, d’une méthode, d’un opérateur ou d’une fo
 
 Depuis 0.5.1, `typedef` utilise la forme `typedef Type Alias;` (l'ancienne forme `typedef Alias = Type;` émet un diagnostic de migration). `using` et `typedef` prennent en charge les alias de type génériques au niveau module ou espace de noms (`template<typename T> using Boxed = shared<T>;` ou `template<typename T> typedef array<T> List;`), y compris les arguments par défaut, la déduction, la détection de récursion et l'export `.vslib`.
 
+## Spécificateurs de type d'expression (`decltype`)
+
+`decltype(expr)` peut être utilisé partout où un nom de type est attendu, y compris dans les déclarations de variables, les types de retour en fin de signature et les alias de type non-références. Son opérande n'est pas évalué (aucun effet de bord ne s'exécute), et le fait de mettre une expression lvalue entre parenthèses (`decltype((x))`) produit un type référence (`T&` ou `const T&`). Les alias de type ordinaires continuent d'interdire les types références bruts ; utilisez `std::traits::remove_reference_t<decltype((x))>` lorsqu'il est nécessaire de retirer une référence.
+
 <!-- docs-navigation -->
 
 ---

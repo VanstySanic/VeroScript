@@ -77,7 +77,7 @@ With matching current Runtime tools, `std::memory` completion, hover and semanti
 
 ## Compilation extensions and generated sources
 
-Current tools support public macros (`#define_export`, `export import`) and source compilation extensions (`import compiler "extension.vs";`). Use matching CLI/LSP/DAP tools and the same import paths. Generated methods and virtual modules with a DAP `sourceReference` open as read-only debug snapshots. These snapshots are not project sources: Run, Check, breakpoints and LSP synchronization are disabled for them. A source retrieval failure is reported without ending the paused session. Native host processing registries and module environments remain host configuration; the plugin does not expose them as additional semantic JSON fields.
+Current tools support public macros (`#export define`, `export import`) and source compilation extensions (`import compiler "extension.vs";`). Use matching CLI/LSP/DAP tools and the same import paths. Generated methods and virtual modules with a DAP `sourceReference` open as read-only debug snapshots. These snapshots are not project sources: Run, Check, breakpoints and LSP synchronization are disabled for them. A source retrieval failure is reported without ending the paused session. Native host processing registries and module environments remain host configuration; the plugin does not expose them as additional semantic JSON fields.
 
 ## Prepared host debugging
 

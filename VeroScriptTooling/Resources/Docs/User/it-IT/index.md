@@ -36,7 +36,7 @@ dei documenti aperti hanno priorità sui file su disco, così una query del work
 importazioni non salvate. `FWorkspaceOptions` trasporta percorsi di importazione, radici di ricerca della libreria standard,
 definizioni, macro predefinite, importazioni implicite, accesso a livello di progetto e metadati opzionali
 di binding host. Sia `FAnalyzeOptions` sia `FWorkspaceOptions` espongono inoltre
-`IncrementalCacheDirectory` (per abilitare la cache incrementale locale su disco `VSIC v1`)
+`IncrementalCacheDirectory` (per abilitare la cache incrementale locale su disco `VSIC v3`)
 e `MaxParallelCompileThreads` (`0` usa la policy core limitata predefinita, `1`
 forza la compilazione single-thread).
 

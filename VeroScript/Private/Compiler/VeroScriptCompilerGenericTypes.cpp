@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptCompiler.h"
+#include "VeroScriptCompilerPackSupport.h"
 #include "VeroScriptCompilerTemplateSelection.h"
 
 #include "VeroScriptAst.h"
@@ -263,6 +264,23 @@ namespace VeroScript
 	std::string VeroScriptCompiler::DisplayTypeName(std::string TypeName)
 	{
 		if (TypeName.rfind("@value:", 0) == 0) return FormatTemplateArgumentName(TypeName);
+		if (CompilerDetail::IsPackBinding(TypeName))
+		{
+			std::vector<std::string> Elements;
+			if (CompilerDetail::DecodePackBinding(TypeName, Elements))
+			{
+				std::string Result;
+				for (std::size_t Index = 0; Index < Elements.size(); ++Index)
+				{
+					if (Index > 0)
+					{
+						Result += ",";
+					}
+					Result += DisplayTypeName(Elements[Index]);
+				}
+				return Result;
+			}
+		}
 		if (TypeName.rfind("const ref ", 0) == 0)
 		{
 			const std::string Inner = DisplayTypeName(TypeName.substr(10));
@@ -284,6 +302,21 @@ namespace VeroScript
 		{
 			return DisplayTypeName(std::string(Runtime::StripTrailingConstQualifier(TypeName))) + " const";
 		}
+		if (Runtime::IsFunctionTypeName(TypeName))
+		{
+			std::vector<std::string> ParamTypes;
+			std::string ReturnType;
+			if (Runtime::ParseFunctionType(TypeName, ParamTypes, ReturnType))
+			{
+				for (std::string& ParamType : ParamTypes)
+				{
+					ParamType = DisplayTypeName(std::move(ParamType));
+				}
+				return Runtime::MakeFunctionTypeName(
+				    ParamTypes,
+				    DisplayTypeName(std::move(ReturnType)));
+			}
+		}
 		const std::size_t GenericMarker = FindGenericTypeMarker(TypeName);
 		if (GenericMarker != std::string::npos)
 		{
@@ -292,13 +325,67 @@ namespace VeroScript
 			if (!ConcreteTypes.empty())
 			{
 				std::string Result = DisplayTypeName(TypeName.substr(0, GenericMarker)) + "<";
+				bool bWroteAny = false;
 				for (std::size_t Index = 0; Index < ConcreteTypes.size(); ++Index)
 				{
-					if (Index > 0)
+					const std::string Formatted = DisplayTypeName(ConcreteTypes[Index]);
+					if (Formatted.empty() && CompilerDetail::IsPackBinding(ConcreteTypes[Index]))
+					{
+						continue;
+					}
+					if (bWroteAny)
 					{
 						Result += ",";
 					}
-					Result += DisplayTypeName(ConcreteTypes[Index]);
+					bWroteAny = true;
+					Result += Formatted;
+				}
+				return Result + ">";
+			}
+		}
+		const std::size_t AngleOpen = TypeName.find('<');
+		if (AngleOpen != std::string::npos && TypeName.back() == '>')
+		{
+			int Depth = 0;
+			bool bTopLevelClosedAtEnd = true;
+			std::vector<std::string> Args;
+			std::size_t ArgStart = AngleOpen + 1;
+			for (std::size_t I = AngleOpen; I < TypeName.size(); ++I)
+			{
+				const char Ch = TypeName[I];
+				if (Ch == '<' || Ch == '(')
+				{
+					++Depth;
+				}
+				else if (Ch == '>' || Ch == ')')
+				{
+					--Depth;
+					if (Depth == 0 && I + 1 < TypeName.size())
+					{
+						bTopLevelClosedAtEnd = false;
+						break;
+					}
+				}
+				else if (Ch == ',' && Depth == 1)
+				{
+					Args.push_back(TypeName.substr(ArgStart, I - ArgStart));
+					ArgStart = I + 1;
+				}
+			}
+			if (bTopLevelClosedAtEnd && Depth == 0)
+			{
+				Args.push_back(TypeName.substr(ArgStart, TypeName.size() - 1 - ArgStart));
+				std::string Result = DisplayTypeName(TypeName.substr(0, AngleOpen)) + "<";
+				for (std::size_t I = 0; I < Args.size(); ++I)
+				{
+					if (I > 0)
+					{
+						Result += ",";
+					}
+					std::string Arg = Args[I];
+					while (!Arg.empty() && Arg.front() == ' ') Arg.erase(Arg.begin());
+					while (!Arg.empty() && Arg.back() == ' ') Arg.pop_back();
+					Result += DisplayTypeName(std::move(Arg));
 				}
 				return Result + ">";
 			}
@@ -309,6 +396,370 @@ namespace VeroScript
 			TypeName = TypeName.substr(ModuleSep + 1);
 		}
 		return StripTypeScopeMarkers(std::move(TypeName));
+	}
+
+	namespace CompilerDetail
+	{
+		namespace
+		{
+			std::string ExtractReadableModuleLabel(std::string_view TypeName)
+			{
+				while (TypeName.rfind("const ref ", 0) == 0) TypeName.remove_prefix(10);
+				while (TypeName.rfind("ref ", 0) == 0) TypeName.remove_prefix(4);
+				TypeName = Runtime::StripAllConstQualifiers(TypeName);
+				const std::size_t Sep = TypeName.rfind('\x1F');
+				if (Sep == std::string_view::npos || Sep == 0)
+				{
+					return {};
+				}
+				std::string_view Mod = TypeName.substr(0, Sep);
+				const std::size_t Slash = Mod.find_last_of("/\\");
+				if (Slash != std::string_view::npos && Slash + 1 < Mod.size())
+				{
+					Mod = Mod.substr(Slash + 1);
+				}
+				return std::string(Mod);
+			}
+		}
+
+		std::pair<std::string, std::string> FormatDisambiguatedTypeNamePair(
+		    const std::string& LeftType,
+		    const std::string& RightType,
+		    std::string LeftDisplay,
+		    std::string RightDisplay)
+		{
+			if (LeftDisplay == RightDisplay && LeftType != RightType)
+			{
+				// Recursively disambiguate function types (Y7) so cross-module same-named
+				// parameter/return types remain readable without leaking U+001F.
+				if (Runtime::IsFunctionTypeName(LeftType) && Runtime::IsFunctionTypeName(RightType))
+				{
+					std::vector<std::string> LeftParams, RightParams;
+					std::string LeftRet, RightRet;
+					std::vector<std::string> LeftDispParams, RightDispParams;
+					std::string LeftDispRet, RightDispRet;
+					if (Runtime::ParseFunctionType(LeftType, LeftParams, LeftRet) &&
+					    Runtime::ParseFunctionType(RightType, RightParams, RightRet) &&
+					    Runtime::ParseFunctionType(LeftDisplay, LeftDispParams, LeftDispRet) &&
+					    Runtime::ParseFunctionType(RightDisplay, RightDispParams, RightDispRet) &&
+					    LeftParams.size() == RightParams.size() &&
+					    LeftParams.size() == LeftDispParams.size() &&
+					    RightParams.size() == RightDispParams.size())
+					{
+						for (std::size_t I = 0; I < LeftParams.size(); ++I)
+						{
+							auto [LD, RD] = FormatDisambiguatedTypeNamePair(
+							    LeftParams[I], RightParams[I],
+							    std::move(LeftDispParams[I]), std::move(RightDispParams[I]));
+							LeftDispParams[I] = std::move(LD);
+							RightDispParams[I] = std::move(RD);
+						}
+						auto [LR, RR] = FormatDisambiguatedTypeNamePair(
+						    LeftRet, RightRet, std::move(LeftDispRet), std::move(RightDispRet));
+						return {
+						    Runtime::MakeFunctionTypeName(LeftDispParams, LR),
+						    Runtime::MakeFunctionTypeName(RightDispParams, RR)};
+					}
+				}
+				const std::string LeftMod = ExtractReadableModuleLabel(LeftType);
+				const std::string RightMod = ExtractReadableModuleLabel(RightType);
+				if (!LeftMod.empty() && !RightMod.empty() && LeftMod != RightMod)
+				{
+					LeftDisplay += " (" + LeftMod + ")";
+					RightDisplay += " (" + RightMod + ")";
+				}
+			}
+			return {std::move(LeftDisplay), std::move(RightDisplay)};
+		}
+
+		namespace
+		{
+			std::string BuiltinOpDisplaySymbol(const EBinaryOp Op, const bool bIsCompound)
+			{
+				switch (Op)
+				{
+				case EBinaryOp::Add: return bIsCompound ? "+=" : "+";
+				case EBinaryOp::Subtract: return bIsCompound ? "-=" : "-";
+				case EBinaryOp::Multiply: return bIsCompound ? "*=" : "*";
+				case EBinaryOp::Divide: return bIsCompound ? "/=" : "/";
+				case EBinaryOp::Modulo: return bIsCompound ? "%=" : "%";
+				case EBinaryOp::BitAnd: return bIsCompound ? "&=" : "&";
+				case EBinaryOp::BitOr: return bIsCompound ? "|=" : "|";
+				case EBinaryOp::BitXor: return bIsCompound ? "^=" : "^";
+				case EBinaryOp::ShiftLeft: return bIsCompound ? "<<=" : "<<";
+				case EBinaryOp::ShiftRight: return bIsCompound ? ">>=" : ">>";
+				case EBinaryOp::Equal: return "==";
+				case EBinaryOp::NotEqual: return "!=";
+				case EBinaryOp::Less: return "<";
+				case EBinaryOp::LessEqual: return "<=";
+				case EBinaryOp::Greater: return ">";
+				case EBinaryOp::GreaterEqual: return ">=";
+				default: return "?";
+				}
+			}
+		}
+
+		bool ValidateBuiltinBinaryOpImpl(
+		    const EBinaryOp Op,
+		    const std::string& LeftType,
+		    const std::string& RightType,
+		    const std::string& LeftDisplayName,
+		    const std::string& RightDisplayName,
+		    const bool bLeftSignedInt,
+		    const bool bRightSignedInt,
+		    const bool bLeftScopedEnum,
+		    const bool bRightScopedEnum,
+		    const bool bSameScopedEnum,
+		    const bool bIsCompound,
+		    std::string& OutDiagId,
+		    std::string& OutRawMessage,
+		    std::vector<std::string>& OutArgs)
+		{
+			OutDiagId.clear();
+			OutRawMessage.clear();
+			OutArgs.clear();
+			const std::string Left(Runtime::StripAllConstQualifiers(LeftType));
+			const std::string Right(Runtime::StripAllConstQualifiers(RightType));
+
+			const bool bLeftUnsigned = Runtime::IsUnsignedTypeName(Left);
+			const bool bRightUnsigned = Runtime::IsUnsignedTypeName(Right);
+			const bool bLeftInt = bLeftSignedInt || bLeftUnsigned;
+			const bool bRightInt = bRightSignedInt || bRightUnsigned;
+			const bool bLeftFloat = Left == "float" || Left == "double";
+			const bool bRightFloat = Right == "float" || Right == "double";
+			const bool bLeftNumeric = bLeftInt || bLeftFloat;
+			const bool bRightNumeric = bRightInt || bRightFloat;
+			const bool bLeftString = Left == "string";
+			const bool bRightString = Right == "string";
+			const bool bLeftWString = Left == "wstring";
+			const bool bRightWString = Right == "wstring";
+			const bool bLeftText = bLeftString || bLeftWString;
+			const bool bRightText = bRightString || bRightWString;
+			const bool bLeftBool = Left == "bool";
+			const bool bRightBool = Right == "bool";
+			const bool bLeftNull = Left == "nullptr";
+			const bool bRightNull = Right == "nullptr";
+
+			auto FailRaw = [&](std::string Msg) -> bool
+			{
+				OutRawMessage = std::move(Msg);
+				return false;
+			};
+			auto FailCompare = [&]() -> bool
+			{
+				auto [L, R] = FormatDisambiguatedTypeNamePair(LeftType, RightType, LeftDisplayName, RightDisplayName);
+				OutDiagId = "diag.cannot_compare_and";
+				OutArgs = {std::move(L), std::move(R)};
+				return false;
+			};
+			auto FailApply = [&]() -> bool
+			{
+				auto [L, R] = FormatDisambiguatedTypeNamePair(LeftType, RightType, LeftDisplayName, RightDisplayName);
+				OutDiagId = "diag.cannot_apply_operator_to_types";
+				OutArgs = {BuiltinOpDisplaySymbol(Op, bIsCompound), std::move(L), std::move(R)};
+				return false;
+			};
+
+			switch (Op)
+			{
+			case EBinaryOp::Add:
+				{
+					if (bLeftText || bRightText)
+					{
+						if ((bLeftWString && bRightWString) || (bLeftString && bRightString))
+						{
+							return true;
+						}
+						if ((bLeftWString || bRightWString) && (bLeftString || bRightString))
+						{
+							return FailRaw("cannot mix string and wstring concatenation");
+						}
+						if (bLeftWString || bRightWString)
+						{
+							return FailRaw("wstring concatenation requires wstring operands");
+						}
+						if (!bIsCompound)
+						{
+							const auto IsConcatScalar = [](const std::string& TypeName) -> bool
+							{
+								return TypeName == "bool"
+								    || TypeName == "float"
+								    || TypeName == "double"
+								    || TypeName == "int"
+								    || TypeName == "char"
+								    || TypeName == "short"
+								    || TypeName == "long"
+								    || TypeName == "int64"
+								    || Runtime::IsUnsignedTypeName(TypeName);
+							};
+							if ((bLeftString && IsConcatScalar(Right)) || (bRightString && IsConcatScalar(Left)))
+							{
+								return true;
+							}
+						}
+						return FailRaw("string concatenation requires string operands");
+					}
+					if ((bLeftUnsigned && bRightSignedInt) || (bRightUnsigned && bLeftSignedInt))
+					{
+						return FailRaw("cannot mix signed and unsigned");
+					}
+					if (bLeftNumeric && bRightNumeric)
+					{
+						return true;
+					}
+					return FailApply();
+				}
+			case EBinaryOp::Subtract:
+			case EBinaryOp::Multiply:
+			case EBinaryOp::Divide:
+				{
+					if (bLeftText || bRightText)
+					{
+						return FailRaw("arithmetic operands must be numeric");
+					}
+					if ((bLeftUnsigned && bRightSignedInt) || (bRightUnsigned && bLeftSignedInt))
+					{
+						return FailRaw("cannot mix signed and unsigned");
+					}
+					if (bLeftNumeric && bRightNumeric)
+					{
+						return true;
+					}
+					return FailApply();
+				}
+			case EBinaryOp::Modulo:
+				{
+					if (bLeftText || bRightText)
+					{
+						return FailRaw("arithmetic operands must be numeric");
+					}
+					if ((bLeftUnsigned && bRightSignedInt) || (bRightUnsigned && bLeftSignedInt))
+					{
+						return FailRaw("cannot mix signed and unsigned");
+					}
+					if (bLeftInt && bRightInt)
+					{
+						return true;
+					}
+					return FailApply();
+				}
+			case EBinaryOp::BitAnd:
+			case EBinaryOp::BitOr:
+			case EBinaryOp::BitXor:
+			case EBinaryOp::ShiftLeft:
+			case EBinaryOp::ShiftRight:
+				{
+					const bool bIsShift = Op == EBinaryOp::ShiftLeft || Op == EBinaryOp::ShiftRight;
+					if (!bIsShift && ((bLeftUnsigned && bRightSignedInt) || (bRightUnsigned && bLeftSignedInt)))
+					{
+						return FailRaw("cannot mix signed and unsigned");
+					}
+					if (!bLeftInt || !bRightInt)
+					{
+						return FailRaw("bitwise operands must be integers");
+					}
+					return true;
+				}
+			case EBinaryOp::Less:
+			case EBinaryOp::LessEqual:
+			case EBinaryOp::Greater:
+			case EBinaryOp::GreaterEqual:
+				{
+					if (bLeftScopedEnum || bRightScopedEnum)
+					{
+						return FailCompare();
+					}
+					if ((bLeftUnsigned && bRightSignedInt) || (bRightUnsigned && bLeftSignedInt))
+					{
+						return FailRaw("cannot mix signed and unsigned");
+					}
+					if (bLeftText || bRightText)
+					{
+						if (bLeftWString && bRightWString)
+						{
+							return true;
+						}
+						if (bLeftText && bRightText && bLeftWString != bRightWString)
+						{
+							return FailRaw("cannot mix string and wstring comparison");
+						}
+						return FailRaw("comparison operands must be numeric");
+					}
+					if (bLeftNumeric && bRightNumeric)
+					{
+						return true;
+					}
+					return FailApply();
+				}
+			case EBinaryOp::Equal:
+			case EBinaryOp::NotEqual:
+				{
+					if (bLeftScopedEnum || bRightScopedEnum)
+					{
+						if (bLeftScopedEnum && bRightScopedEnum && bSameScopedEnum)
+						{
+							return true;
+						}
+						return FailCompare();
+					}
+					if ((bLeftUnsigned && bRightSignedInt) || (bRightUnsigned && bLeftSignedInt))
+					{
+						return FailRaw("cannot mix signed and unsigned");
+					}
+					if (bLeftText || bRightText)
+					{
+						if (bLeftText && bRightText)
+						{
+							if (bLeftWString != bRightWString)
+							{
+								return FailRaw("cannot mix string and wstring comparison");
+							}
+							return true;
+						}
+						return FailCompare();
+					}
+					if ((bLeftNull && (bRightBool || bRightNumeric))
+					    || (bRightNull && (bLeftBool || bLeftNumeric)))
+					{
+						return FailCompare();
+					}
+					if ((bLeftBool && !bRightBool) || (bRightBool && !bLeftBool))
+					{
+						return FailCompare();
+					}
+					return true;
+				}
+			default:
+				return true;
+			}
+		}
+	}
+}
+
+namespace VeroScript
+{
+
+	bool VeroScriptValidateBuiltinBinaryOp(
+	    const VeroScript::EBinaryOp Op,
+	    const std::string& LeftType,
+	    const std::string& RightType,
+	    const std::string& LeftDisplayName,
+	    const std::string& RightDisplayName,
+	    const bool bLeftSignedInt,
+	    const bool bRightSignedInt,
+	    const bool bLeftScopedEnum,
+	    const bool bRightScopedEnum,
+	    const bool bSameScopedEnum,
+	    const bool bIsCompound,
+	    std::string& OutDiagId,
+	    std::string& OutRawMessage,
+	    std::vector<std::string>& OutArgs)
+	{
+		return VeroScript::CompilerDetail::ValidateBuiltinBinaryOpImpl(
+		    Op, LeftType, RightType, LeftDisplayName, RightDisplayName,
+		    bLeftSignedInt, bRightSignedInt,
+		    bLeftScopedEnum, bRightScopedEnum, bSameScopedEnum,
+		    bIsCompound, OutDiagId, OutRawMessage, OutArgs);
 	}
 
 	std::string VeroScriptCompiler::DisplayFunctionName(std::string FunctionName)
@@ -549,12 +1000,28 @@ namespace VeroScript
 			std::string ReturnType;
 			if (Runtime::ParseFunctionType(TypeName, ParamTypes, ReturnType))
 			{
-				for (std::string& ParamType : ParamTypes)
+				std::vector<std::string> ExpandedParamTypes;
+				ExpandedParamTypes.reserve(ParamTypes.size());
+				for (const std::string& ParamType : ParamTypes)
 				{
-					ParamType = SubstituteTypeNameWith(ParamType, Subst);
+					if (CompilerDetail::TypeTextEndsWithEllipsis(ParamType))
+					{
+						std::string PackErr;
+						if (CompilerDetail::ExpandTypePackPattern(
+						        ParamType, Subst,
+						        [this](const std::string& T, const std::unordered_map<std::string, std::string>& S)
+						        {
+							        return SubstituteTypeNameWith(T, S);
+						        },
+						        ExpandedParamTypes, PackErr))
+						{
+							continue;
+						}
+					}
+					ExpandedParamTypes.push_back(SubstituteTypeNameWith(ParamType, Subst));
 				}
 				return Runtime::MakeFunctionTypeName(
-				    ParamTypes,
+				    ExpandedParamTypes,
 				    SubstituteTypeNameWith(ReturnType, Subst));
 			}
 		}
@@ -562,14 +1029,34 @@ namespace VeroScript
 		std::vector<std::string> GenericArgs;
 		if (SplitUserGenericTypeApp(TypeName, GenericBase, GenericArgs))
 		{
+			std::vector<std::string> ExpandedArgs;
+			ExpandedArgs.reserve(GenericArgs.size());
+			for (const std::string& Arg : GenericArgs)
+			{
+				if (CompilerDetail::TypeTextEndsWithEllipsis(Arg))
+				{
+					std::string PackErr;
+					if (CompilerDetail::ExpandTypePackPattern(
+					        Arg, Subst,
+					        [this](const std::string& T, const std::unordered_map<std::string, std::string>& S)
+					        {
+						        return SubstituteTypeNameWith(T, S);
+					        },
+					        ExpandedArgs, PackErr))
+					{
+						continue;
+					}
+				}
+				ExpandedArgs.push_back(SubstituteTypeNameWith(Arg, Subst));
+			}
 			std::string Result = GenericBase + "<";
-			for (std::size_t Index = 0; Index < GenericArgs.size(); ++Index)
+			for (std::size_t Index = 0; Index < ExpandedArgs.size(); ++Index)
 			{
 				if (Index > 0)
 				{
 					Result += ",";
 				}
-				Result += SubstituteTypeNameWith(GenericArgs[Index], Subst);
+				Result += ExpandedArgs[Index];
 			}
 			return Result + ">";
 		}
@@ -725,11 +1212,18 @@ namespace VeroScript
 	}
 
 	bool VeroScriptCompiler::EnsureGenericInstantiation(
-	    const FFunctionDecl& Function,
+	    const FFunctionDecl& InFunction,
 	    const std::vector<std::string>& ConcreteTypes,
 	    std::uint16_t& OutFunctionIndex,
 	    const FSourceLocation& Location)
 	{
+		const FFunctionDecl* ResolvedFunction = &InFunction;
+		if (const auto PackKeyIt = FunctionPackSpecializationKeys.find(&InFunction);
+		    PackKeyIt != FunctionPackSpecializationKeys.end())
+		{
+			ResolvedFunction = FunctionPackSpecializations.at(PackKeyIt->second).Declaration;
+		}
+		const FFunctionDecl& Function = *ResolvedFunction;
 		if (Function.bDeleted)
 		{
 			ReportErrorId(
@@ -811,11 +1305,67 @@ namespace VeroScript
 			ActiveTypeSubst[TemplateParameterNames(Function)[Index]] = ConcreteTypes[Index];
 		}
 
+		std::vector<FFunctionParam> ExpandedParams;
+		const std::vector<FFunctionParam>* CompileParams = &Function.Parameters;
+		std::unique_ptr<FBlockStmt> ExpandedBody;
+		const FBlockStmt* CompileBody = Function.Body.get();
+		if (CompilerDetail::HasAnyPackInBindings(ActiveTypeSubst) ||
+		    CompilerDetail::HasParameterPackInParams(Function.Parameters) ||
+		    Function.TemplateParameters.HasParameterPack())
+		{
+			std::string PackErr;
+			if (!CompilerDetail::ExpandFunctionParameterList(
+			        Function.Parameters, ActiveTypeSubst,
+			        [this](const std::string& T, const std::unordered_map<std::string, std::string>& S)
+			        {
+				        return SubstituteTypeNameWith(T, S);
+			        },
+			        ExpandedParams, ActiveTypeSubst, PackErr))
+			{
+				ActiveTypeSubst = PreviousSubst;
+				InstantiatingGenerics.erase(MangledName);
+				ReportError(PackErr, Location);
+				return false;
+			}
+			CompileParams = &ExpandedParams;
+
+			CompilerDetail::FPackExpansionCallbacks Callbacks;
+			Callbacks.SubstituteType = [this](const std::string& T, const std::unordered_map<std::string, std::string>& S)
+			{
+				return SubstituteTypeNameWith(T, S);
+			};
+			Callbacks.TryEvalConstexprBool = [this, &Function](const FExpr& Cond, const std::unordered_map<std::string, std::string>& S) -> std::optional<bool>
+			{
+				const auto Res = EvaluateTemplateExpression(
+				    Cond, Function.ModulePath, S,
+				    Function.Name.rfind('.') == std::string::npos ? std::string{} : Function.Name.substr(0, Function.Name.rfind('.')),
+				    false, nullptr, true);
+				if (Res.Succeeded() && Res.Value.Type.bBoolean)
+				{
+					return Res.Value.Bits != 0;
+				}
+				return std::nullopt;
+			};
+			Callbacks.ReportError = [this](const std::string& Message, const FSourceLocation& ErrLoc)
+			{
+				ReportError(Message, ErrLoc);
+			};
+			bool bBodyOk = true;
+			ExpandedBody = CompilerDetail::ExpandPackSyntaxInBlock(*Function.Body, ActiveTypeSubst, Callbacks, bBodyOk);
+			if (!bBodyOk || !ExpandedBody)
+			{
+				ActiveTypeSubst = PreviousSubst;
+				InstantiatingGenerics.erase(MangledName);
+				return false;
+			}
+			CompileBody = ExpandedBody.get();
+		}
+
 		const bool bCompiled = CompileFunction(
 		    MangledName,
 		    Function.ReturnType,
-		    Function.Parameters,
-		    *Function.Body,
+		    *CompileParams,
+		    *CompileBody,
 		    false,
 		    0,
 		    Function.ModulePath,
@@ -1023,59 +1573,83 @@ namespace VeroScript
 				return false;
 			}
 			const std::string& Concrete = ConcreteTypes[ParamIndex];
-			const std::string BoundAsWritten = SubstituteTypeNameWith(
-			    Bound.InterfaceTypeName,
-			    LocalSubst);
-			std::string ResolvedIface;
-			if (!EnsureInterfaceTypeResolved(
-			        QualifyTypeName(
-			            NormalizeTypeAlias(BoundAsWritten, ModulePath),
-			            ModulePath),
-			        ResolvedIface,
-			        nullptr,
-			        Location))
+			std::vector<std::string> ElementsToCheck;
+			if (CompilerDetail::IsPackBinding(Concrete))
 			{
-				CurrentModulePath = PreviousModulePath;
-				if (!bHasError)
+				if (!CompilerDetail::DecodePackBinding(Concrete, ElementsToCheck))
 				{
-					ReportError(
-					    "type bound must be an interface: " + DisplayTypeName(Bound.InterfaceTypeName),
-					    Location);
+					CurrentModulePath = PreviousModulePath;
+					ReportError("invalid template parameter pack in 'where' clause: " + Bound.TypeParam, Location);
+					return false;
 				}
-				return false;
+				// Empty pack satisfies universal `where Ts : IReader` vacuously.
+				if (ElementsToCheck.empty())
+				{
+					continue;
+				}
 			}
-			const std::string ConcreteCanonical = CanonicalTypeNameForCoercion(
-			    QualifyTypeName(
-			        NormalizeTypeAlias(Concrete, PreviousModulePath),
-			        PreviousModulePath));
-			const std::string InterfaceCanonical = CanonicalTypeNameForCoercion(ResolvedIface);
-			if (!IsSubtypeOf(ConcreteCanonical, InterfaceCanonical))
+			else
 			{
-				std::string WhereClause = "where " + Bound.TypeParam + " : ";
-				bool bFirstBoundForParam = true;
-				for (const FTypeParamBound& Sibling : Bounds)
+				ElementsToCheck.push_back(Concrete);
+			}
+			for (const std::string& ElementConcrete : ElementsToCheck)
+			{
+				auto ElemSubst = LocalSubst;
+				ElemSubst[Bound.TypeParam] = ElementConcrete;
+				const std::string BoundAsWritten = SubstituteTypeNameWith(
+				    Bound.InterfaceTypeName,
+				    ElemSubst);
+				std::string ResolvedIface;
+				if (!EnsureInterfaceTypeResolved(
+				        QualifyTypeName(
+				            NormalizeTypeAlias(BoundAsWritten, ModulePath),
+				            ModulePath),
+				        ResolvedIface,
+				        nullptr,
+				        Location))
 				{
-					if (Sibling.TypeParam != Bound.TypeParam)
+					CurrentModulePath = PreviousModulePath;
+					if (!bHasError)
 					{
-						continue;
+						ReportError(
+						    "type bound must be an interface: " + DisplayTypeName(Bound.InterfaceTypeName),
+						    Location);
 					}
-					if (!bFirstBoundForParam)
-					{
-						WhereClause += ", ";
-					}
-					bFirstBoundForParam = false;
-					WhereClause += DisplayTypeName(Sibling.InterfaceTypeName);
+					return false;
 				}
-				CurrentModulePath = PreviousModulePath;
-				ReportErrorId(
-				    "diag.type_argument_does_not_satisfy_failed_bound",
-				    Location,
-				    {
-				        DisplayTypeName(Concrete),
-				        WhereClause,
-				        DisplayTypeName(Bound.InterfaceTypeName),
-				    });
-				return false;
+				const std::string ConcreteCanonical = CanonicalTypeNameForCoercion(
+				    QualifyTypeName(
+				        NormalizeTypeAlias(ElementConcrete, PreviousModulePath),
+				        PreviousModulePath));
+				const std::string InterfaceCanonical = CanonicalTypeNameForCoercion(ResolvedIface);
+				if (!IsSubtypeOf(ConcreteCanonical, InterfaceCanonical))
+				{
+					std::string WhereClause = "where " + Bound.TypeParam + " : ";
+					bool bFirstBoundForParam = true;
+					for (const FTypeParamBound& Sibling : Bounds)
+					{
+						if (Sibling.TypeParam != Bound.TypeParam)
+						{
+							continue;
+						}
+						if (!bFirstBoundForParam)
+						{
+							WhereClause += ", ";
+						}
+						bFirstBoundForParam = false;
+						WhereClause += DisplayTypeName(Sibling.InterfaceTypeName);
+					}
+					CurrentModulePath = PreviousModulePath;
+					ReportErrorId(
+					    "diag.type_argument_does_not_satisfy_failed_bound",
+					    Location,
+					    {
+					        DisplayTypeName(ElementConcrete),
+					        WhereClause,
+					        DisplayTypeName(Bound.InterfaceTypeName),
+					    });
+					return false;
+				}
 			}
 		}
 		CurrentModulePath = PreviousModulePath;
@@ -1206,8 +1780,13 @@ namespace VeroScript
 		OutArgTypes.clear();
 		if (Open + 2 < TypeName.size())
 		{
-			OutArgTypes = SplitTopLevelDelimited(
-			    TypeName.substr(Open + 1, TypeName.size() - Open - 2), ',');
+			const std::string Inner = TypeName.substr(Open + 1, TypeName.size() - Open - 2);
+			const auto InnerFirst = Inner.find_first_not_of(" \t\r\n");
+			if (InnerFirst == std::string::npos)
+			{
+				return !OutBaseName.empty();
+			}
+			OutArgTypes = SplitTopLevelDelimited(Inner, ',');
 			for (auto& Argument : OutArgTypes)
 			{
 				const auto First = Argument.find_first_not_of(" \t\r\n");

@@ -231,8 +231,8 @@ veroscript --cli-module ./my-cli-module.dll my-command --help
 
 These flags apply to `--check` on non-package source files:
 
-- `--compile-threads <n>`: Controls multi-core compilation parallelism (defaults to `<= min(75% cores, 8)`; values `<= 1` or WebAssembly take the zero-overhead single-thread path). Single-threaded and multi-threaded runs produce deterministic, byte-identical bytecode and diagnostic ordering.
-- `--incremental-cache <dir>`: Enables the local `VSIC v1` disk incremental cache (`mod_<sha256_24>.vsic`, default 64 MiB mtime-evicted quota, atomic temp-rename writes) for cross-process reuse such as `veroscript --check --incremental-cache <dir> main.vs`. Contract/version mismatch, shard corruption, `Cacheable = false` processors, compilation warnings, or unwritable directories automatically invalidate or silently fall back to in-memory compilation without altering `VSBC`, `.vsapp`/`.vslib`, or C Interop ABI `0x102`.
+- `--compile-threads <n>`: Controls multi-core compilation parallelism (`0` selects the automatic cap `<= min(75% cores, 8)`, `1` forces explicit single-threaded compilation, and WebAssembly is always single-threaded). Single-threaded and multi-threaded runs produce deterministic, byte-identical bytecode and diagnostic ordering.
+- `--incremental-cache <dir>`: Enables the local `VSIC v3` disk incremental cache (`mod_<sha256_24>.vsic`, default 64 MiB mtime-evicted quota, atomic temp-rename writes) for cross-process reuse such as `veroscript --check --incremental-cache <dir> main.vs`. Legacy `VSIC v1`/`v2` shards and any contract/version mismatch, shard corruption, `Cacheable = false` processors, compilation warnings, or unwritable directories automatically invalidate or silently fall back to in-memory compilation without altering `VSBC`, `.vsapp`/`.vslib`, or C Interop ABI `0x102`.
 
 ```sh
 veroscript --check --compile-threads 4 --incremental-cache /absolute/vsic-cache main.vs

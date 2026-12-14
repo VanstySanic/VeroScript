@@ -67,6 +67,8 @@ bool enabled = !disabled;
 bool has_key = "timeout" in settings;
 ```
 
+Comme les opérateurs d'égalité (`==`, `!=`) et relationnels (`<`, `>`, `<=`, `>=`) partagent le même niveau de priorité associatif à gauche, parenthésez explicitement les comparaisons mixtes : `1 < 2 == true` s'évalue comme `(1 < 2) == true` (`true`, et les éditeurs émettent un indice de regroupement), tandis que `true == 1 < 2` est analysé comme `(true == 1) < 2` et constitue une erreur de type à la compilation ; écrivez plutôt `true == (1 < 2)`.
+
 ## Opérateurs d'affectation
 
 `=` effectue une affectation ordinaire. L'affectation composée combine une opération avec une affectation :
@@ -171,9 +173,9 @@ Certains formulaires de comparaison peuvent obtenir un comportement en miroir à
 
 ## Références dans les surcharges
 
-Les opérandes d'opérateurs et les appels ordinaires lient tous deux les paramètres de référence automatiquement : `a + b`, `a[i]` et `f(x)` ne nécessitent pas `&`. Les appels ordinaires peuvent toujours utiliser `&x` explicitement pour exiger un paramètre par référence ou lever l'ambiguïté entre surcharges. `T&` exige un stockage modifiable du même type canonique, après résolution des alias ; les constantes, temporaires et conversions numériques sont refusés. `const T&` accepte un stockage en lecture seule et les temporaires issus de conversions.
+Les opérandes d'opérateurs et les appels ordinaires lient tous deux les paramètres de référence automatiquement : `a + b` et `a[i]` n'utilisent pas le marqueur d'argument d'appel `&x` (qui s'applique uniquement aux appels de fonctions, méthodes et constructeurs, jamais aux expressions d'opérateurs). `T&` exige un stockage modifiable du même type canonique, après résolution des alias ; les constantes, temporaires et conversions numériques sont refusés. `const T&` accepte un stockage en lecture seule et les temporaires issus de conversions.
 
-À conversions égales, une lvalue modifiable préfère `T&` à `const T&`. Les surcharges par valeur et par référence aux conversions indiscernables sont ambiguës et refusées.
+Lorsque des surcharges candidates ont exactement le même type d'opérande sur une seule position de paramètre ou d'opérande, un candidat par valeur est préféré à un candidat par référence (et entre `T&` et `const T&` seuls, une lvalue modifiable préfère `T&` tandis qu'une lvalue en lecture seule préfère `const T&`). Lorsque plusieurs opérandes favorisent chacun un candidat différent (par exemple, un candidat est meilleur sur l'opérande gauche et un autre est meilleur sur l'opérande droit), aucun candidat ne domine et le compilateur rejette l'expression comme réellement ambiguë.
 
 Un résultat `T&` peut être une cible d'affectation ou la source d'un alias local ; un résultat `const T&` est en lecture seule. La qualification const du récepteur et les droits d'accès s'appliquent. Les contrôles de durée de vie restent actifs ; `return this` référence le handle de l'objet courant.
 

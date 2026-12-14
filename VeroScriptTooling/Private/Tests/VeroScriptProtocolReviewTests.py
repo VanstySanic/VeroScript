@@ -132,7 +132,7 @@ def run(lsp, dap, destination):
 		catalog.write_text(catalog_text("int"), encoding="utf-8")
 		(root / "shared.vs").write_text("", encoding="utf-8")
 		(root / "a😀.vs").write_text("", encoding="utf-8")
-		(root / "macros.vs").write_text("#define_export import print(1);\n", encoding="utf-8")
+		(root / "macros.vs").write_text("#export define import print(1);\n", encoding="utf-8")
 		client = Wire(lsp, root)
 		sessions.append(client)
 
@@ -419,7 +419,7 @@ def run(lsp, dap, destination):
 			client.send("workspace/didChangeConfiguration", {"settings": {"veroscript": {"defines": [], "predefinedMacros": []}}})
 			uri = open_doc("organize-overlay-macros", 'import "overlay-macros.vs";\n' * 3)
 			(root / "overlay-macros.vs").write_text("", encoding="utf-8")
-			open_doc("overlay-macros", "#define_export import print(1);\n")
+			open_doc("overlay-macros", "#export define import print(1);\n")
 			params["textDocument"]["uri"] = uri
 			assert ask("organize-overlay-macros", "textDocument/codeAction", params) == []
 			for newline, tag in (("\n", "lf"), ("\r\n", "crlf")):

@@ -5,5 +5,8 @@
   "tooling.builtin_type.documentation": "VeroScript 內建型別。",
   "tooling.hover.builtin": "內建符號。",
   "tooling.source_documentation.parameter": "參數 `{0}`：",
-  "tooling.source_documentation.returns": "傳回："
+  "tooling.source_documentation.returns": "傳回：",
+  "tooling.hint.temporary_field_write": "對暫時 '{1}' 值的欄位 '{0}' 指派只會修改被丟棄的副本；請先儲存至變數，修改後再依需要寫回",
+  "tooling.hint.mixed_equality_relational_grouping": "未加括號混寫 '{0}' 與 '{1}' 時 '{2}' 比 '{3}' 結合更緊；請加上括號以明確分組意圖",
+  "tooling.hint.wrapper_field_access": "'{0}' 是載荷類型 '{1}' 的欄位，而非 '{2}' 的成員；請使用 '.value.{0}' 或 '.get().{0}' 存取"
 }

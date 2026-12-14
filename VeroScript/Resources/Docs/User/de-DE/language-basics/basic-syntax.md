@@ -94,7 +94,7 @@ for (int index = 0, end = 3; index < end; index++)
 }
 ```
 
-Jeder Eintrag behält seinen eigenen Initialisierer und die üblichen Deklarationsprüfungen. Insbesondere wird `auto first = 1, second = 2;` bewusst abgelehnt, und ein nachgestelltes Array-Suffix pro Name ist kein Weg, gemischte Formen zu deklarieren; setzen Sie stattdessen eine gemeinsame Array-Größe in das Typ-Präfix.
+Jeder Eintrag behält seinen eigenen Initialisierer und die üblichen Deklarationsprüfungen. Gleichartige `auto`-Deklarationsgruppen (beispielsweise `auto a = 1, b = a + 1;` oder `auto x(1), y{2}, z = x + y;`) werden unterstützt, wenn jeder Eintrag denselben kanonischen Typ ableitet; heterogene `auto`-Gruppen (wie `auto a = 1, b = 2.0;`), fehlende Initialisierer, gemischte Referenzqualifizierer und das Mischen von Structured Bindings in einer Gruppe werden abgelehnt. Ein nachgestelltes Array-Suffix pro Name ist kein Weg, gemischte Formen zu deklarieren; setzen Sie stattdessen eine gemeinsame Array-Größe in das Typ-Präfix.
 
 UTF-8-Raw-Strings verwenden die feste Form `r"..."`. Sie bewahren Backslashes und Zeilenumbrüche ohne Escape-Verarbeitung:
 
@@ -122,7 +122,7 @@ VeroScript behält bewusst eine kleine Menge gleichwertiger Quellcode-Schreibwei
 
 ## Bewusste Syntaxgrenzen
 
-VeroScript lehnt eine alleinstehende leere Anweisung `;` ab; verwenden Sie `{}` für einen absichtlich leeren Rumpf. Es unterstützt keine allgemeinen Komma-Ausdrücke, keine benannten Argumente wie `f(value: 1)`, keine abgeleiteten `auto`-Rückgabetypen, keine Structured Bindings und keine C++-Layout-Operatoren wie `sizeof` und `alignof`. Verwenden Sie Deklarationsgruppen nur für gleichartige Deklarationen, explizite Rückgabetypen sowie Sprach- und Container-APIs.
+VeroScript lehnt eine alleinstehende leere Anweisung `;` ab; verwenden Sie `{}` für einen absichtlich leeren Rumpf. Es unterstützt keine allgemeinen Komma-Ausdrücke, keine benannten Argumente wie `f(value: 1)`, keine C++-Layout-Operatoren wie `sizeof` und `alignof`, keine verschachtelten mehrstufigen Structured Bindings, kein `-> auto`, keine `auto...`-Parameterpakete, kein `array<auto>` und keine verkürzten `auto`-Parameter an virtuellen Methoden, `main` oder Konstruktoren. Verwenden Sie an diesen Stellen explizite Typen, einstufige Structured Bindings sowie Sprach- und Container-APIs.
 
 ## Sicherheitsgrenzen des Parsers
 

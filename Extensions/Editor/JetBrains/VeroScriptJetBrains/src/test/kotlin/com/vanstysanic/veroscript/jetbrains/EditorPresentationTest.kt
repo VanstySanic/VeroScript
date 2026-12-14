@@ -180,7 +180,9 @@ class EditorPresentationTest {
 
 	@Test fun emptyBlockEnterDoesNotTouchCommentsLiteralsDirectivesOrNonemptyBlocks() {
 		for (source in listOf("// void main(){|}", "/* comment\nvoid main(){|}", "auto text=r\"first\nvoid main(){|}",
-			"#define BLOCK void main(){|}", "#define BLOCK \\\nvoid main(){|}", "array<int> values {|}",
+			"#define BLOCK void main(){|}", "#define BLOCK \\\nvoid main(){|}",
+			"#export define BLOCK void main(){|}", "#export define BLOCK \\\nvoid main(){|}",
+			"#export \\\ndefine BLOCK \\\nvoid main(){|}", "array<int> values {|}",
 			"print(\"void main(){|}\");", "void main()\n{|}", "void main(){|print(1);}",
 			"void main(){print(1);if(ready){|}", "void t(\n    int value){|}",
 			"class C\n    : Base(){|}", "if (ready{|}")) {

@@ -7,8 +7,8 @@ VeroScript lässt sich in einen C++-Host einbetten. Hosts verwenden üblicherwei
 Der Kern stellt keinen impliziten Interpreter bereit. Die folgenden Beispiele verwenden die separat verteilte statische Bytecode-VM: Finden Sie beide SDK-Pakete, linken Sie beide Targets und konfigurieren Sie explizit jede Engine-Konfiguration oder Session. Das alleinige Linken wählt kein Backend aus.
 
 ```cmake
-find_package(VeroScriptCpp 0.7.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.8.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -289,7 +289,7 @@ Die Übergabe von `false` an `RetainCallable` überträgt nicht die Speicherdoma
 
 ## Öffentliche Modul-Makros
 
-`Defines` und `PredefinedMacros` initialisieren jedes Modul unabhängig voneinander. Engine und Session verwenden den Core-Modul-Loader: Explizite Importe machen `#define_export`-Makros sichtbar, und `export import` leitet sie weiter. Gewöhnliches `#define` bleibt privat; `ImplicitImportPaths` macht nur Deklarationen sichtbar. `SourceOverlays` folgt denselben Regeln. Siehe die [Präprozessor-Referenz](../../../../../../../VeroScript/Resources/Docs/User/de-DE/language-basics/preprocessor.md).
+`Defines` und `PredefinedMacros` initialisieren jedes Modul unabhängig voneinander. Engine und Session verwenden den Core-Modul-Loader: Explizite Importe machen `#export define`-Makros sichtbar, und `export import` leitet sie weiter (die ältere Schreibweise `#define_export` wird in 0.8.1 zur Kompilierzeit abgelehnt). Gewöhnliches `#define` bleibt privat; `ImplicitImportPaths` macht nur Deklarationen sichtbar. `SourceOverlays` folgt denselben Regeln. Siehe die [Präprozessor-Referenz](../../../../../../../VeroScript/Resources/Docs/User/de-DE/language-basics/preprocessor.md).
 
 Nach dem Bearbeiten einer Makro-Abhängigkeit laden Sie eine Datei-Session mit `Reload()` neu und führen sie erneut aus, um die Initialisierung abzuschließen, oder laden den aktualisierten Quellcode mit `LoadSource()`. Bei aktiviertem Hot Reload migriert `Reload()` kompatiblen globalen Zustand; `LoadSource()` ersetzt das Modul und setzt dessen Zustand zurück. Die öffentliche Makroschnittstelle ändert das Bytecode-Layout: Bauen Sie bereitgestellte `.vslib`/`.vsapp`-Dateien mit diesem Core neu und kompilieren Sie native Konsumenten gegen die passenden Core- und C++-SDKs neu.
 
@@ -452,8 +452,8 @@ Der Start erfasst die Ausführungslimits und das Abbruch-Token. Instruktionen ak
 
 ## Bytecode-Cache-Schlüssel (`CPP-01`) und Optionen für inkrementelle Kompilierung
 
-- **Datei-Bytecode-Cache (`vs-env-vsbc-v2`)**: Der Datei-Cache-Schlüssel des C++ SDK (`vs-env-vsbc-v2`) umfasst die vollständige effektive Compile-Richtlinie (Defines, vordefinierte Makros, Import-/Stdlib-Wurzeln, Richtlinien für zirkuläre Importe und Projektzugriff sowie aktive Compile-Erweiterungen). Erzeugt die Kompilierung Warnungen, fällt die Engine auf die Kompilierung aus dem Quellcode zurück, sodass Warnungen über zwischengespeicherte Läufe hinweg niemals stillschweigend verloren gehen (`CPP-01`).
-- **Inkrementelle Wiederverwendung und parallele Kompilierung (`FCompileReuseSession` / `FCompileOptions`)**: `FCompileOptions` hängt `MaxParallelCompileThreads`, `IncrementalCacheDirectory` und `IncrementalCacheMaxBytes` (Standard 64 MiB) strikt am Ende mit Standardwerten an und bewahrt so Aggregate-Initialisierung sowie die C-Interop-ABI `0x102`. Jede `VSIC v1`-Cache-Abweichung, Beschädigung, jeder Prozessor mit `Cacheable = false`, jede Warnung oder jedes nicht beschreibbare Verzeichnis fällt stillschweigend auf In-Memory-Kompilierung zurück.
+- **Datei-Bytecode-Cache (`vs-env-vsbc-v2`)**: Der Datei-Cache-Schlüssel des C++ SDK (`vs-env-vsbc-v2`) umfasst die vollständige effektive Compile-Richtlinie (Defines, vordefinierte Makros, Import-/Stdlib-Wurzeln, Richtlinien für zirkuläre Importe und Projektzugriff sowie aktive Compile-Erweiterungen), und sein `vs-env-proof-v1`-Sidecar zeichnet `ver=3` (`CompileInputProofVersion = 3`; ältere `ver=2`-Einträge werden automatisch ungültig und neu kompiliert) auf. Erzeugt die Kompilierung Warnungen, fällt die Engine auf die Kompilierung aus dem Quellcode zurück, sodass Warnungen über zwischengespeicherte Läufe hinweg niemals stillschweigend verloren gehen (`CPP-01`).
+- **Inkrementelle Wiederverwendung und parallele Kompilierung (`FCompileReuseSession` / `FCompileOptions`)**: `FCompileOptions` hängt `MaxParallelCompileThreads`, `IncrementalCacheDirectory` und `IncrementalCacheMaxBytes` (Standard 64 MiB) strikt am Ende mit Standardwerten an und bewahrt so Aggregate-Initialisierung sowie die C-Interop-ABI `0x102`. Jede `VSIC v3`-Cache-Abweichung, jeder ältere `VSIC v1`/`v2`-Shard, jede Beschädigung, jeder Prozessor mit `Cacheable = false`, jede Warnung oder jedes nicht beschreibbare Verzeichnis fällt stillschweigend auf In-Memory-Kompilierung zurück.
 
 <!-- docs-navigation -->
 

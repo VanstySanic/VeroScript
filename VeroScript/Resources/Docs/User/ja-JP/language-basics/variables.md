@@ -67,16 +67,62 @@ void increment()
 
 モジュール間のグローバルへのアクセスは、インポートおよびエクスポートのルールの対象となります。スコープは、名前が有効な場所を示します。可視性はモジュール境界とアクセス指定子にも影響されます。
 
-## `auto` 変数
+## `auto`、`decltype`、および構造化束縛
 
-`auto` はイニシャライザから型を推測します。
+`auto` は初期化子から型を推論し、コピー初期化（`=`）、括弧付き直接初期化（`auto a(1)`）、単一要素の中括弧付き直接初期化（`auto b{1}`）、さらに同型の宣言グループ（`auto x(1), y{2}, z = x + y;`）をサポートします。
 
 ```VeroScript
-auto answer = 42;
-auto text = "hello";
+int main()
+{
+	auto a(1);
+	auto b{2};
+	auto c = a + b;
+	auto first = 1, second = first + 1;
+	assert(c == 3 && second == 2);
+	return 0;
+}
 ```
 
-`auto` 変数を初期化する必要があります。推論されると、静的に型指定された変数のままになり、後で別の型を割り当てることはできません。
+`auto` 変数は必ず初期化する必要があります。空または複数要素の中括弧リスト（`auto x{}`、`auto x{1, 2}`）、コピーリスト形式（`auto x = {1}`）、ターゲット型のない裸の `null`/`nullptr`、および異型の `auto` グループ（`auto a = 1, b = 2.0;`）は拒否されます。一度推論されると、変数は静的型付けのまま維持されます。
+
+### `decltype(expr)` と `decltype(auto)`
+
+- **`decltype(expr)`** は **`expr` を評価せずに** `expr` の静的型を取得します（`++x` や関数呼び出しなどの副作用は実行されません）。単純な識別子またはフィールド名 `x` に対して `decltype(x)` はその宣言型を返し、括弧で囲んだ左辺値式 `(x)` に対して `decltype((x))` は参照型（`T&` または `const T&`）を返します。
+- **`decltype(auto)`** は、参照とトップレベル `const` を除去する通常の `auto` とは異なり、`decltype` の規則に従って初期化子の正確な型（参照や修飾子を保持）を推論します。直接初期化の括弧（`decltype(auto) v(a);`）は式の括弧ではなく宣言の区切りであるため、`v` は値コピーとして推論される一方、`decltype(auto) r = (a);` は `int&` として推論されます。
+
+```VeroScript
+int main()
+{
+	int a = 1;
+	auto copy = a;
+	decltype(auto) exact_val(a);
+	decltype(auto) exact_ref = (a);
+	exact_ref = 4;
+	assert(copy == 1 && exact_val == 1 && a == 4);
+	return 0;
+}
+```
+
+### ローカル構造化束縛
+
+単一階層の構造化束縛は、`pair<A, B>`、固定長配列、および条件を満たす集約構造体をローカル変数へ展開します（値コピーには `auto [a, b] = ...;`、参照には `auto& [c, d] = ...;` または `const auto& [c, d] = ...;` を使用します）。
+
+```VeroScript
+int main()
+{
+	auto p = pair(1, 2);
+	auto [x, y] = p;
+	x = 10;
+	assert(p.first == 1 && x == 10 && y == 2);
+
+	auto& [rx, ry] = p;
+	rx = 7;
+	assert(p.first == 7 && ry == 2);
+	return 0;
+}
+```
+
+展開元の式は 1 回だけ評価されます。入れ子の多段構造化束縛（`auto [a, [b, c]] = ...;` など）や可変長コンテナー（`array<T>`）はサポートされません。
 
 ## 確定代入・2 層 `const`・`null`
 

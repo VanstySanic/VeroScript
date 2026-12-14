@@ -278,6 +278,28 @@ if(BUILD_TESTING)
 	vs_set_solution_folder(VeroScriptWorkspaceTests "Tests")
 	add_test(NAME VeroScriptWorkspaceTests COMMAND VeroScriptWorkspaceTests)
 
+	add_executable(VeroScriptPreparedQueryUp06Tests Private/Tests/VeroScriptPreparedQueryUp06Tests.cpp)
+	target_include_directories(VeroScriptPreparedQueryUp06Tests PRIVATE
+		"${VEROSCRIPT_MODULE_ROOT}/VeroScript/Private"
+		"${CMAKE_CURRENT_SOURCE_DIR}/Private"
+		"${CMAKE_CURRENT_SOURCE_DIR}/Private/Internal")
+	target_link_libraries(VeroScriptPreparedQueryUp06Tests PRIVATE VeroScriptTooling)
+	vs_apply_cxx_defaults(VeroScriptPreparedQueryUp06Tests)
+	vs_set_solution_folder(VeroScriptPreparedQueryUp06Tests "Tests")
+	add_test(NAME VeroScriptPreparedQueryUp06Tests COMMAND VeroScriptPreparedQueryUp06Tests)
+	set_tests_properties(VeroScriptPreparedQueryUp06Tests PROPERTIES TIMEOUT 120)
+
+	add_executable(VeroScript081Up05ToolingTests Private/Tests/VeroScript081Up05ToolingTests.cpp)
+	target_include_directories(VeroScript081Up05ToolingTests PRIVATE
+		"${VEROSCRIPT_MODULE_ROOT}/VeroScript/Private"
+		"${CMAKE_CURRENT_SOURCE_DIR}/Private"
+		"${CMAKE_CURRENT_SOURCE_DIR}/Private/Internal")
+	target_link_libraries(VeroScript081Up05ToolingTests PRIVATE VeroScriptTooling)
+	vs_apply_cxx_defaults(VeroScript081Up05ToolingTests)
+	vs_set_solution_folder(VeroScript081Up05ToolingTests "Tests")
+	add_test(NAME VeroScript081Up05ToolingTests COMMAND VeroScript081Up05ToolingTests)
+	set_tests_properties(VeroScript081Up05ToolingTests PROPERTIES TIMEOUT 120)
+
 	add_executable(VeroScriptRenameTests Private/Tests/VeroScriptRenameTests.cpp)
 	target_link_libraries(VeroScriptRenameTests PRIVATE VeroScriptTooling)
 	vs_apply_cxx_defaults(VeroScriptRenameTests)
@@ -289,4 +311,11 @@ if(BUILD_TESTING)
 	vs_apply_cxx_defaults(VeroScriptFormatTests)
 	vs_set_solution_folder(VeroScriptFormatTests "Tests")
 	add_test(NAME VeroScriptFormatTests COMMAND VeroScriptFormatTests)
+
+	add_executable(VeroScript081ToolingLspTests Private/Tests/VeroScript081ToolingLspTests.cpp)
+	target_link_libraries(VeroScript081ToolingLspTests PRIVATE VeroScriptTooling)
+	vs_apply_cxx_defaults(VeroScript081ToolingLspTests)
+	vs_set_solution_folder(VeroScript081ToolingLspTests "Tests")
+	add_test(NAME VeroScript081ToolingLspTests COMMAND VeroScript081ToolingLspTests)
+	set_tests_properties(VeroScript081ToolingLspTests PROPERTIES TIMEOUT 120)
 endif()

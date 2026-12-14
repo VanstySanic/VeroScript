@@ -67,16 +67,62 @@ void increment()
 
 L'accesso a una variabile globale tra moduli è soggetto alle regole di importazione ed esportazione. Lo scope descrive dove un nome è valido; la visibilità è influenzata anche dai confini dei moduli e dagli specificatori di accesso.
 
-## Variabili `auto`
+## `auto`, `decltype` e structured binding
 
-`auto` deduce il tipo dall'inizializzatore:
+`auto` deduce il tipo dall'inizializzatore e supporta l'inizializzazione per copia (`=`), diretta con parentesi tonde (`auto a(1)`) e diretta con parentesi graffe a singolo elemento (`auto b{1}`), oltre ai gruppi di dichiarazioni dello stesso tipo (`auto x(1), y{2}, z = x + y;`):
 
 ```VeroScript
-auto answer = 42;
-auto text = "hello";
+int main()
+{
+	auto a(1);
+	auto b{2};
+	auto c = a + b;
+	auto first = 1, second = first + 1;
+	assert(c == 3 && second == 2);
+	return 0;
+}
 ```
 
-Una variabile `auto` deve essere inizializzata. Una volta dedotto, il tipo resta statico e alla variabile non può essere assegnato un tipo diverso in seguito.
+Una variabile `auto` deve essere inizializzata. Le liste con parentesi graffe vuote o multi-elemento (`auto x{}`, `auto x{1, 2}`), le forme copy-list (`auto x = {1}`), `null`/`nullptr` nudi senza tipo di destinazione e i gruppi `auto` eterogenei (`auto a = 1, b = 2.0;`) vengono rifiutati. Una volta dedotto, la variabile rimane tipizzata staticamente.
+
+### `decltype(expr)` e `decltype(auto)`
+
+- **`decltype(expr)`** produce il tipo statico di `expr` **senza valutare `expr`** (gli effetti collaterali come `++x` o le chiamate di funzione non vengono eseguiti). Per un semplice identificatore o nome di campo `x`, `decltype(x)` produce il tipo dichiarato; per un'espressione lvalue tra parentesi `(x)`, `decltype((x))` produce un tipo riferimento (`T&` o `const T&`).
+- **`decltype(auto)`** deduce il tipo esatto del proprio inizializzatore usando le regole di `decltype` (preservando riferimenti e qualificatori), a differenza di `auto` ordinario che rimuove riferimenti e `const` di livello superiore. Le parentesi di inizializzazione diretta (`decltype(auto) v(a);`) sono delimitatori di dichiarazione, non parentesi di espressione, quindi `v` deduce una copia per valore mentre `decltype(auto) r = (a);` deduce `int&`:
+
+```VeroScript
+int main()
+{
+	int a = 1;
+	auto copy = a;
+	decltype(auto) exact_val(a);
+	decltype(auto) exact_ref = (a);
+	exact_ref = 4;
+	assert(copy == 1 && exact_val == 1 && a == 4);
+	return 0;
+}
+```
+
+### Structured binding locali
+
+Gli structured binding a singolo livello scompongono `pair<A, B>`, array a dimensione fissa e struct aggregate idonee in variabili locali (`auto [a, b] = ...;` per copie per valore, `auto& [c, d] = ...;` o `const auto& [c, d] = ...;` per riferimenti):
+
+```VeroScript
+int main()
+{
+	auto p = pair(1, 2);
+	auto [x, y] = p;
+	x = 10;
+	assert(p.first == 1 && x == 10 && y == 2);
+
+	auto& [rx, ry] = p;
+	rx = 7;
+	assert(p.first == 7 && ry == 2);
+	return 0;
+}
+```
+
+L'espressione sorgente viene valutata una sola volta. La destrutturazione annidata multilivello (come `auto [a, [b, c]] = ...;`) e i contenitori a lunghezza dinamica (`array<T>`) non sono supportati.
 
 ## Assegnazione definita, `const` a due livelli e `null`
 

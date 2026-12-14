@@ -77,7 +77,7 @@ Con gli strumenti Runtime correnti corrispondenti, completamento, hover e colora
 
 ## Estensioni di compilazione e sorgenti generati
 
-Gli strumenti correnti supportano macro pubbliche (`#define_export`, `export import`) ed estensioni di compilazione sorgente (`import compiler "extension.vs";`). Usa strumenti CLI/LSP/DAP corrispondenti e gli stessi percorsi di importazione. I metodi generati e i moduli virtuali con un `sourceReference` DAP si aprono come snapshot di debug in sola lettura. Questi snapshot non sono sorgenti del progetto: Run, Check, breakpoint e sincronizzazione LSP sono disabilitati per essi. Un errore di recupero del sorgente viene segnalato senza terminare la sessione in pausa. I registri di elaborazione nativi dell'host e gli ambienti dei moduli restano configurazione dell'host; il plugin non li espone come campi JSON semantici aggiuntivi.
+Gli strumenti correnti supportano macro pubbliche (`#export define`, `export import`) ed estensioni di compilazione sorgente (`import compiler "extension.vs";`). Usa strumenti CLI/LSP/DAP corrispondenti e gli stessi percorsi di importazione. I metodi generati e i moduli virtuali con un `sourceReference` DAP si aprono come snapshot di debug in sola lettura. Questi snapshot non sono sorgenti del progetto: Run, Check, breakpoint e sincronizzazione LSP sono disabilitati per essi. Un errore di recupero del sorgente viene segnalato senza terminare la sessione in pausa. I registri di elaborazione nativi dell'host e gli ambienti dei moduli restano configurazione dell'host; il plugin non li espone come campi JSON semantici aggiuntivi.
 
 ## Debug su host preparato
 

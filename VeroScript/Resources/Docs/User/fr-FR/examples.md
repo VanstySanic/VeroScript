@@ -81,6 +81,7 @@ Choisissez un sujet, lisez le commentaire du fichier et la référence associée
 | `constexpr.vs` | Valeurs scalaires à la compilation, fonctions pures et appels à l’exécution. |
 | `template_methods_main.vs` (avec `template_methods_decl.vs`, `template_methods_impl.vs`) | Déclarations et définitions de méthodes modèles entre fichiers ; les fichiers compagnons servent uniquement à l'importation. |
 | `generic_constraints.vs` | Contraintes génériques et `where`. |
+| `type_traits.vs` | [Traits de type à la compilation](standard-library/traits.md) (`std::traits`), paquets variadiques et expressions de repli, initialiseurs désignés, `decltype`, lambdas génériques, initialiseurs `if` et liaisons structurées. |
 | `lambda.vs` | Lambdas, captures initialisées par valeur/référence, compteurs mutable partagés et statiques locales initialisées au premier passage. |
 | `delegates.vs` | `std::delegate` / `std::multicast_delegate`, membres en minuscules, captures, réassociation et instantanés de diffusion. |
 | `delegate_functions.vs` | Délégués de fonctions nommées, zéro à trois arguments ; VM et AOT C++/C#/Python. |

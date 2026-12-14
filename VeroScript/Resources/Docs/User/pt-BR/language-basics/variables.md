@@ -67,16 +67,62 @@ void increment()
 
 O acesso a uma variável global entre módulos está sujeito às regras de importação e exportação. O escopo descreve onde um nome é válido; a visibilidade também é afetada pelos limites de módulo e pelos especificadores de acesso.
 
-## Variáveis `auto`
+## `auto`, `decltype` e structured bindings
 
-`auto` infere o tipo a partir do inicializador:
+`auto` infere o tipo a partir do inicializador e oferece suporte à inicialização por cópia (`=`), direta entre parênteses (`auto a(1)`) e direta com chaves de elemento único (`auto b{1}`), bem como a grupos de declaração do mesmo tipo (`auto x(1), y{2}, z = x + y;`):
 
 ```VeroScript
-auto answer = 42;
-auto text = "hello";
+int main()
+{
+	auto a(1);
+	auto b{2};
+	auto c = a + b;
+	auto first = 1, second = first + 1;
+	assert(c == 3 && second == 2);
+	return 0;
+}
 ```
 
-Uma variável `auto` deve ser inicializada. Uma vez inferida, ela permanece uma variável estaticamente tipada e não pode receber um tipo diferente posteriormente.
+Uma variável `auto` deve ser inicializada. Listas entre chaves vazias ou com múltiplos elementos (`auto x{}`, `auto x{1, 2}`), formas copy-list (`auto x = {1}`), `null`/`nullptr` isolados sem tipo de destino e grupos `auto` heterogêneos (`auto a = 1, b = 2.0;`) são rejeitados. Uma vez inferida, a variável permanece estaticamente tipada.
+
+### `decltype(expr)` e `decltype(auto)`
+
+- **`decltype(expr)`** produz o tipo estático de `expr` **sem avaliar `expr`** (efeitos colaterais como `++x` ou chamadas de função não são executados). Para um identificador simples ou nome de campo `x`, `decltype(x)` produz seu tipo declarado; para uma expressão lvalue entre parênteses `(x)`, `decltype((x))` produz um tipo de referência (`T&` ou `const T&`).
+- **`decltype(auto)`** deduz o tipo exato de seu inicializador usando as regras de `decltype` (preservando referências e qualificadores), ao contrário do `auto` comum, que remove referências e `const` de nível superior. Parênteses de inicialização direta (`decltype(auto) v(a);`) são delimitadores de declaração, não parênteses de expressão, portanto `v` deduz uma cópia por valor, enquanto `decltype(auto) r = (a);` deduz `int&`:
+
+```VeroScript
+int main()
+{
+	int a = 1;
+	auto copy = a;
+	decltype(auto) exact_val(a);
+	decltype(auto) exact_ref = (a);
+	exact_ref = 4;
+	assert(copy == 1 && exact_val == 1 && a == 4);
+	return 0;
+}
+```
+
+### Structured bindings locais
+
+Structured bindings de nível único desempacotam `pair<A, B>`, arrays de tamanho fixo e structs agregadas qualificadas em variáveis locais (`auto [a, b] = ...;` para cópias por valor, `auto& [c, d] = ...;` ou `const auto& [c, d] = ...;` para referências):
+
+```VeroScript
+int main()
+{
+	auto p = pair(1, 2);
+	auto [x, y] = p;
+	x = 10;
+	assert(p.first == 1 && x == 10 && y == 2);
+
+	auto& [rx, ry] = p;
+	rx = 7;
+	assert(p.first == 7 && ry == 2);
+	return 0;
+}
+```
+
+A expressão de origem é avaliada uma única vez. Desestruturação aninhada multinível (como `auto [a, [b, c]] = ...;`) e contêineres de comprimento dinâmico (`array<T>`) não são suportados.
 
 ## Atribuição definitiva, `const` em dois níveis e `null`
 

@@ -25,8 +25,8 @@ int main()
 
 Sie können an einer Aufrufstelle `&expression` schreiben, um explizit anzugeben, dass das Argument an einen Referenzparameter gebunden werden muss:
 
-- `&x` lehnt Wertparameter sowie temporäre Werte ohne zugrunde liegenden Speicherplatz ab.
-- Wenn sowohl eine Wertüberladung `f(T)` als auch eine Referenzüberladung `f(T&)` existieren, wählt `f(&x)` eindeutig die Referenzüberladung aus.
+- `&x` lehnt Wertparameter sowie temporäre Werte ohne zugrunde liegenden Speicherplatz ab (und gilt nur für Aufrufargumente, nicht für Operatorausdrücke).
+- Wenn sowohl eine Wertüberladung `f(T)` als auch eine Referenzüberladung `f(T&)` für denselben exakten Typ existieren, bevorzugt `f(x)` die Wertüberladung `f(T)` (ohne `x` zu ändern), während `f(&x)` eindeutig die Referenzüberladung `f(T&)` auswählt.
 - `f(x)` und `f(&x)` binden an denselben zugrunde liegenden Speicherplatz und wählen dieselbe Template-Instanziierung, wenn sie auf dieselbe Deklaration auflösen.
 
 Da gewöhnliche Aufrufe wie `increment(value)` ein `int&` automatisch binden, sollten sich Aufrufer bewusst sein, dass eine Funktion mit `T&` in die Variable des Aufrufers zurückschreiben kann. Enthält eine Überladungsmenge sowohl `f(int&)` als auch `f(double)`, bevorzugt das Übergeben einer `int`-Variable `f(a)` die exakte `int&`-Übereinstimmung gegenüber einer numerischen Konvertierung nach `double`; schreiben Sie `f(cast<double>(a))`, um die Wertüberladung zu erzwingen, ohne `a` zu ändern.
@@ -200,7 +200,24 @@ int main()
 
 ## Überladungsrangfolge mit Referenzen
 
-Sind mehrere Überladungen geeignet, vergleicht der Compiler die Argumente paarweise mittels Pareto-Dominanz: Ein Kandidat gewinnt, wenn er bei keinem Parameter schlechter und bei mindestens einem Parameter strikt besser ist. Bei einer exakten Typübereinstimmung auf einem veränderbaren L-Wert schlägt `T&` ein `const T&`, und beide schlagen implizite numerische Konvertierungen. Wertüberladung `f(T)` und Referenzüberladung `f(T&)` mit demselben exakten Typ sind bei `f(x)` mehrdeutig und können mit `f(&x)` (wählt `T&`) oder einer expliziten Wertkonvertierung bzw. einem temporären Wert eindeutig aufgelöst werden.
+Sind mehrere Überladungen geeignet, vergleicht der Compiler die Argumente paarweise mittels Pareto-Dominanz: Ein Kandidat gewinnt, wenn er bei keinem Parameter schlechter und bei mindestens einem Parameter strikt besser ist.
+
+- **Einzelparameter desselben Typs**: Wenn `f(T)` und `f(T&)` (oder `f(const T&)`) bei einem einzelnen Argument `x` gleichermaßen exakt passen, bevorzugt `f(x)` die Wertüberladung `f(T)` (und ein temporärer Wert bevorzugt entsprechend `f(T)` gegenüber `f(const T&)`); übergeben Sie `f(&x)`, um `f(T&)` zu wählen und nach `x` zurückzuschreiben. Existieren nur `f(T&)` und `f(const T&)`, bevorzugt ein veränderbarer L-Wert `f(T&)` und ein schreibgeschützter L-Wert `f(const T&)`. Eine exakte `T&`-Übereinstimmung schlägt weiterhin eine implizite numerische Konvertierung (beispielsweise schlägt `f(int&)` ein `f(double)` für eine `int`-Variable).
+- **Echte Mehrparameter-Mehrdeutigkeit**: Begünstigen verschiedene Parameter unterschiedliche Kandidaten (beispielsweise `f(int, int&)` gegen `f(int&, int)` beim Aufruf `f(a, b)`), dominiert keiner der Kandidaten und der Aufruf ist echt mehrdeutig. Verwenden Sie `f(a, &b)` oder `f(&a, b)`, um die gewünschte Überladung auszuwählen.
+- **Operatorausdrücke**: Explizites `&x` ist ausschließlich eine Aufrufargument-Markierung und wird niemals in Operatorausdrücken (`a + b`, `a[i]`) verwendet.
+
+```VeroScript
+int pick(int value) { return 1; }
+int pick(int& value) { value = 8; return 2; }
+
+int main()
+{
+	int x = 3;
+	assert(pick(x) == 1 && x == 3);
+	assert(pick(&x) == 2 && x == 8);
+	return 0;
+}
+```
 
 ## Einschränkungen und Lebensdauer
 

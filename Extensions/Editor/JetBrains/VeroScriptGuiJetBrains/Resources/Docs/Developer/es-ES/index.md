@@ -83,7 +83,7 @@ python -B Resources/Tools/check-static.py
 Windows: `gradlew.bat`; POSIX: `bash ./gradlew` si es necesario. Un SDK instalado puede
 seleccionarse con `-PlocalIdePath=/absolute/path/to/Rider`. Las rutas de tareas raíz evitan
 la selección involuntaria de todas las tareas de prueba hermanas. Las salidas son archivos separados
-`VeroScriptGuiJetBrains-0.7.1.zip` y el ZIP del complemento base. El empaquetador agregado de IDE
+`VeroScriptGuiJetBrains-0.8.1.zip` y el ZIP del complemento base. El empaquetador agregado de IDE
 registra GuiJetBrains de forma independiente, compila su complemento base y verifica ambos
 ZIP locales juntos frente a sus propias versiones. Los comandos anteriores siguen
 disponibles para compilaciones de desarrollo independientes.

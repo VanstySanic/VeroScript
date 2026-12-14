@@ -9,7 +9,7 @@ Créez le composant avec `FMediaPlayerWidget::Create(Host, Options, Error)`, lie
 ## SDK et intégration
 
 ```cmake
-find_package(VeroScriptGuiMedia 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptGuiMedia 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::GuiMedia)
 ```
 

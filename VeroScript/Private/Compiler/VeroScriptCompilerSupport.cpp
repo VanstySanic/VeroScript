@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptCompiler.h"
+#include "VeroScriptCompilerPackSupport.h"
 #include "VeroScriptCompilerStackGuard.h"
 #include "VeroScriptVariant.h"
 #include "VeroScriptBytecodeLinker.h"
@@ -176,6 +177,10 @@ namespace VeroScript
 			if (!Diagnostics.empty())
 			{
 				Error = Diagnostics.front();
+			}
+			else if (Error.Message.empty())
+			{
+				ReportError("compilation unit failed", CurrentEmitLocation);
 			}
 			bHasError = true;
 			return false;
@@ -566,6 +571,27 @@ namespace VeroScript
 
 	bool VeroScriptCompiler::ValidateFieldTypeName(const std::string& TypeName, const FSourceLocation& Location)
 	{
+		if (CompilerDetail::IsPackBinding(TypeName))
+		{
+			std::vector<std::string> Elements;
+			if (!CompilerDetail::DecodePackBinding(TypeName, Elements))
+			{
+				ReportError("invalid template parameter pack: " + TypeName, Location);
+				return false;
+			}
+			for (const std::string& Elem : Elements)
+			{
+				if (Elem.rfind("@value:", 0) == 0 || Runtime::StripAllConstQualifiers(Elem) == "void")
+				{
+					continue;
+				}
+				if (!ValidateFieldTypeName(Elem, Location))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
 		// Include aliases and container/callable wrappers in the native recursion
 		// budget, even when they do not introduce another layout in TypesInProgress.
 		static thread_local unsigned ValidationDepth = 0;

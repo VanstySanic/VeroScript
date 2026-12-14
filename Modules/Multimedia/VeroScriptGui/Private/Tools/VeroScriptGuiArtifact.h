@@ -22,6 +22,15 @@ namespace VeroScript::Gui
 	bool BuildGuiArtifact(const FCompileResult& Compilation, FPackageBuildOptions Options,
 						  std::vector<std::uint8_t>& Bytes, std::string& Error, const FGuiAssetOptions& Assets = {},
 						  const std::string& InstalledFramework = {});
+	bool BuildGuiArtifact(FCompileResult&& Compilation, FPackageBuildOptions Options,
+						  std::vector<std::uint8_t>& Bytes, std::string& Error, const FGuiAssetOptions& Assets = {},
+						  const std::string& InstalledFramework = {});
+	bool BuildGuiArtifactWithLegacyPackageService(const FCompileResult& Compilation, FPackageBuildOptions Options,
+						  std::vector<std::uint8_t>& Bytes, std::string& Error, const FGuiAssetOptions& Assets = {},
+						  const std::string& InstalledFramework = {});
+	bool ValidateGuiArtifactPathProjectionForTest(const FBytecodeModule& PortableModule,
+						  const FPackagePathProjection& Projection, const std::string& EntryRootPath,
+						  const std::string& InstalledFramework, std::string& Error);
 
 #if defined(VEROSCRIPT_WITH_APPLICATION)
 	bool RegisterGuiApplicationPreparation(INativeExtensionHost&, std::string& Error);

@@ -106,10 +106,14 @@ REQUIRED_LANGUAGES = set(load_locale_registry())
 LEGACY_SOURCE_LANGUAGES = ("en-US", "fr-FR", "ja-JP", "ko-KR", "zh-CN", "zh-TW")
 REQUIRED_STDLIB = {
 	"algorithm.vs",
+	"attribute.vs",
 	"bigint.vs",
+	"callable.vs",
+	"compiler.vs",
 	"concurrent.vs",
 	"core.vs",
 	"delegate.vs",
+	"i18n.vs",
 	"io.vs",
 	"math.vs",
 	"memory.vs",
@@ -118,6 +122,7 @@ REQUIRED_STDLIB = {
 	"random.vs",
 	"rational.vs",
 	"string.vs",
+	"traits.vs",
 }
 REQUIRED_DEPENDENCIES = {
 	'typing_extensions>=4.16; python_version < "3.15"',

@@ -44,8 +44,8 @@ if (-not [string]::IsNullOrWhiteSpace($OutRoot)) { Assert-VeroScriptComponentOut
 $BuildDir = Join-Path (Join-Path $RepoRoot "build") $ConfigurePreset
 $BinDir = Join-Path (Join-Path $BuildDir "bin") $Config
 $RequiredStdlibModules = @(
-	"algorithm.vs", "attribute.vs", "callable.vs", "concurrent.vs", "core.vs", "delegate.vs", "i18n.vs", "io.vs",
-	"math.vs", "memory.vs", "numeric.vs", "path.vs", "random.vs", "string.vs")
+	"algorithm.vs", "attribute.vs", "bigint.vs", "callable.vs", "compiler.vs", "concurrent.vs", "core.vs", "delegate.vs", "i18n.vs", "io.vs",
+	"math.vs", "memory.vs", "numeric.vs", "path.vs", "random.vs", "rational.vs", "string.vs", "traits.vs")
 
 function Get-PeArchitectureTag([string]$Path)
 {

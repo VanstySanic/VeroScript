@@ -121,9 +121,71 @@ int main()
 
 VeroScript에는 범용 스크립트 포인터 타입이 없으며 참조는 포인터 연산을 지원하지 않습니다. 2단계 `const`, 명시적 `&x` 중의성 해소 및 오버로드 순위는 [참조](references.md)를 참조하세요.
 
-## 가변 매개변수
+## 반환 타입 추론 및 후행 반환 타입
 
-함수는 `T... name`을 사용하여 하나의 요소 유형으로 가변 인수 시퀀스를 선언할 수 있습니다.
+자유 함수, 정적 메서드, 비가상 메서드 및 제네릭 함수는 `auto`, `auto&`, `const auto&` 또는 `decltype(auto)`로 반환 타입을 추론하거나 `auto name(...) -> ReturnType` 형식으로 명시적 후행 반환 타입을 선언할 수 있습니다.
+
+```VeroScript
+auto scale(int x) -> double
+{
+	return x * 1.5;
+}
+
+auto double_it(int x)
+{
+	return x * 2;
+}
+
+int GlobalCounter = 1;
+decltype(auto) counter_ref()
+{
+	return (GlobalCounter);
+}
+
+int main()
+{
+	assert(double_it(3) == 6);
+	assert(scale(2) == 3.0);
+	counter_ref() = 9;
+	assert(GlobalCounter == 9);
+	return 0;
+}
+```
+
+- 일반 `auto`는 참조와 최상위 `const`를 제거합니다. `decltype(auto)`는 참조 반환 수명 검사를 유지하면서 반환 식의 정확한 타입(참조 여부 포함)을 보존합니다.
+- 도달 가능한 모든 `return` 문은 정확히 같은 타입으로 일치해야 하며, 본문이 비어 있거나 값 없는 `return`만 있는 경우 `void`로 추론됩니다.
+- 단독 중괄호 목록(`return {3, 4};`), 단독 `null`/`nullptr`, `-> auto`, `auto main(...)`, 가상/인터페이스 메서드 및 네이티브 선언에서는 반환 타입 추론을 사용할 수 없습니다.
+
+## 축약 제네릭 매개변수
+
+일반 자유 함수와 비가상 메서드는 템플릿 매개변수의 축약 표기로 `auto`, `auto&` 또는 `const auto&` 매개변수를 사용할 수 있습니다.
+
+```VeroScript
+auto add_any(auto a, auto b)
+{
+	return a + b;
+}
+
+void bump_any(auto& value)
+{
+	value += 1;
+}
+
+int main()
+{
+	int n = 2;
+	bump_any(n);
+	assert(add_any(n, 4) == 7);
+	assert(add_any(1, 2.5) == 3.5);
+	return 0;
+}
+```
+
+각 `auto` 매개변수는 독립적인 템플릿 매개변수를 도입합니다. `auto...`, `array<auto>` 같은 중첩 자리 표시자, 그리고 가상 메서드·`main`·생성자의 축약 `auto` 매개변수는 지원되지 않습니다.
+
+## 타입 지정 가변 매개변수 대 매개변수 팩
+
+함수는 `T... name`을 사용하여 하나의 요소 타입으로 구성된 동종 가변 인수 시퀀스를 선언할 수 있습니다.
 
 ```VeroScript
 void print_all(string... values)
@@ -135,7 +197,7 @@ void print_all(string... values)
 }
 ```
 
-함수 내에서 가변 매개변수는 해당 요소 유형의 배열로 작동합니다. 가변 매개변수는 마지막에 와야 합니다.
+함수 내에서 동종 타입 지정 가변 매개변수(`T... name`)는 `array<T>`로 작동합니다(따라서 이에 대한 `values...` 및 `sizeof...(values)`는 거부됩니다). 마지막 매개변수여야 하며 기본값을 가질 수 없고 참조가 될 수 없습니다(`T&...`는 템플릿 매개변수 팩 전용). 이기종 요소별 매개변수 팩(`template<typename... Ts> void f(Ts... args)`)과 폴드 식은 [제네릭](generics.md)을 참조하세요.
 
 ## 함수 값과 람다
 

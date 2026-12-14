@@ -10,14 +10,17 @@
 #include "Internal/VeroScriptSymbolQuery.h"
 #include "VeroScriptDiagnosticUtil.h"
 #include "VeroScriptHostBinding.h"
+#include "VeroScriptLexer.h"
 #include "VeroScriptModuleLoader.h"
 #include "VeroScriptLocale.h"
 #include "VeroScriptPath.h"
+#include "VeroScriptRuntime.h"
 #include "VeroScriptTypeScope.h"
 #include "VeroScriptSymbolKindMap.h"
 #include "VeroScriptOverlayUtil.h"
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <sstream>
 #include <string_view>
@@ -90,7 +93,7 @@ namespace VeroScript::Tooling
 				// Macro definitions, including type-expanding macros, already
 				// carry physical source coordinates from the preprocessor.
 				if (Hit.bPhysicalLocation || Hit.Kind == Detail::EDocumentSymbolKind::Macro ||
-				    Hit.Detail.rfind("#define", 0) == 0)
+				    Hit.Detail.rfind("#define", 0) == 0 || Hit.Detail.rfind("#export define ", 0) == 0)
 				{
 					return Detail::ExtractLeadingDocumentation(Source, Hit.DefLine);
 				}
@@ -207,6 +210,209 @@ namespace VeroScript::Tooling
 				LongestRun = std::max(LongestRun, Run);
 			}
 			return std::string(std::max(Minimum, LongestRun + 1), '`');
+		}
+
+		// W2: Build a concise, accurate permission breakdown for shared/handle wrappers
+		// and double-layer const class handles.
+		std::string BuildW2PermissionSummary(
+		    const FHoverHit& Hit,
+		    const std::string_view CurrentSource,
+		    const FHoverOptions& Options)
+		{
+			if (Hit.Kind != EOutlineSymbolKind::Variable &&
+			    Hit.Kind != EOutlineSymbolKind::Field &&
+			    Hit.Kind != EOutlineSymbolKind::Constant)
+			{
+				return {};
+			}
+			const auto Trim = [](std::string_view S) -> std::string
+			{
+				while (!S.empty() && std::isspace(static_cast<unsigned char>(S.front()))) S.remove_prefix(1);
+				while (!S.empty() && std::isspace(static_cast<unsigned char>(S.back()))) S.remove_suffix(1);
+				return std::string(S);
+			};
+
+			// Extract type portion from Hit.Detail (which may be `const shared<C> p` or `const shared<C>`).
+			std::string TypeText = Trim(Hit.Detail);
+			if (TypeText.empty()) return {};
+			// Strip leading storage/access keywords (`static `, `mutable `, `constexpr `, `public `, `private `, `protected `, `export `).
+			for (const std::string_view Prefix : {"export ", "public ", "private ", "protected ", "static ", "mutable ", "constexpr "})
+			{
+				while (TypeText.rfind(Prefix, 0) == 0)
+				{
+					TypeText = Trim(std::string_view(TypeText).substr(Prefix.size()));
+				}
+			}
+			// Strip trailing ` (parameter)` suffix emitted for callable parameters.
+			constexpr std::string_view ParamSuffix = " (parameter)";
+			if (TypeText.size() > ParamSuffix.size() &&
+			    TypeText.compare(TypeText.size() - ParamSuffix.size(), ParamSuffix.size(), ParamSuffix) == 0)
+			{
+				TypeText = Trim(std::string_view(TypeText).substr(0, TypeText.size() - ParamSuffix.size()));
+			}
+			// Strip trailing `= ...` initializer if present.
+			if (const std::size_t Eq = TypeText.find('='); Eq != std::string::npos)
+			{
+				TypeText = Trim(std::string_view(TypeText).substr(0, Eq));
+			}
+			// Strip trailing symbol name if Detail ends with ` <Hit.Name>`.
+			if (!Hit.Name.empty() && TypeText.size() > Hit.Name.size() + 1 &&
+			    TypeText.compare(TypeText.size() - Hit.Name.size(), Hit.Name.size(), Hit.Name) == 0 &&
+			    (std::isspace(static_cast<unsigned char>(TypeText[TypeText.size() - Hit.Name.size() - 1])) ||
+			     TypeText[TypeText.size() - Hit.Name.size() - 1] == '&'))
+			{
+				TypeText = Trim(std::string_view(TypeText).substr(0, TypeText.size() - Hit.Name.size()));
+			}
+			// Strip trailing `&` for reference-to-wrapper inspection.
+			const bool bIsRef = !TypeText.empty() && TypeText.back() == '&';
+			if (bIsRef)
+			{
+				TypeText = Trim(std::string_view(TypeText).substr(0, TypeText.size() - 1));
+			}
+			if (TypeText.empty()) return {};
+
+			auto IsDeclaredClassInSource = [](const std::string_view Src, const std::string_view Name) -> bool
+			{
+				if (Src.empty() || Name.empty() || Src.find(Name) == std::string_view::npos) return false;
+				VeroScriptLexer Lexer(Src);
+				const auto& Tokens = Lexer.Tokenize();
+				for (std::size_t I = 0; I + 1 < Tokens.size(); ++I)
+				{
+					if (Tokens[I].Kind == ETokenKind::Keyword && Tokens[I].Lexeme == "class" &&
+					    Tokens[I + 1].Kind == ETokenKind::Identifier && Tokens[I + 1].Lexeme == Name)
+					{
+						return true;
+					}
+				}
+				return false;
+			};
+
+			auto IsClassType = [&](const std::string_view BaseName) -> bool
+			{
+				std::string Leaf(BaseName);
+				if (const std::size_t Angle = Leaf.find('<'); Angle != std::string::npos) Leaf.erase(Angle);
+				if (const std::size_t Sep = Leaf.find_last_of(".:"); Sep != std::string::npos) Leaf.erase(0, Sep + 1);
+				Leaf = Trim(Leaf);
+				if (Leaf.empty() || Runtime::IsPrimitiveValueTypeName(Leaf) ||
+				    Leaf == "string" || Leaf == "wstring" || Leaf == "void" || Leaf == "auto")
+				{
+					return false;
+				}
+				if (IsDeclaredClassInSource(CurrentSource, Leaf)) return true;
+				for (const auto& Overlay : Options.SourceOverlays)
+				{
+					if (IsDeclaredClassInSource(Overlay.Source, Leaf)) return true;
+				}
+				return false;
+			};
+
+			bool bLeadingConst = false;
+			bool bTrailingConst = false;
+			std::string Core = TypeText;
+			while (Core.rfind("const ", 0) == 0)
+			{
+				bLeadingConst = true;
+				Core = Trim(std::string_view(Core).substr(6));
+			}
+			while (Core.size() > 6 && Core.compare(Core.size() - 6, 6, " const") == 0)
+			{
+				bTrailingConst = true;
+				Core = Trim(std::string_view(Core).substr(0, Core.size() - 6));
+			}
+
+			// Case 1: shared<T> / handle<T> / std::shared<T> / std::handle<T>
+			std::string WrapperCore = Core;
+			if (WrapperCore.rfind("std::", 0) == 0) WrapperCore.erase(0, 5);
+			else if (WrapperCore.rfind("std.", 0) == 0) WrapperCore.erase(0, 4);
+			std::string WrapperKind;
+			if (WrapperCore.rfind("shared<", 0) == 0 && WrapperCore.back() == '>') WrapperKind = "shared";
+			else if (WrapperCore.rfind("handle<", 0) == 0 && WrapperCore.back() == '>') WrapperKind = "handle";
+
+			if (!WrapperKind.empty())
+			{
+				const bool bWrapperConst = bLeadingConst || bTrailingConst;
+				const std::string PayloadRaw = Trim(std::string_view(WrapperCore).substr(
+				    WrapperKind.size() + 1, WrapperCore.size() - WrapperKind.size() - 2));
+				bool bPayloadLeadingConst = false;
+				bool bPayloadTrailingConst = false;
+				std::string PayloadBase = PayloadRaw;
+				if (PayloadBase.rfind("const ", 0) == 0)
+				{
+					bPayloadLeadingConst = true;
+					PayloadBase = Trim(std::string_view(PayloadBase).substr(6));
+				}
+				if (PayloadBase.size() > 6 && PayloadBase.compare(PayloadBase.size() - 6, 6, " const") == 0)
+				{
+					bPayloadTrailingConst = true;
+					PayloadBase = Trim(std::string_view(PayloadBase).substr(0, PayloadBase.size() - 6));
+				}
+				const bool bPayloadIsClass = IsClassType(PayloadBase);
+
+				std::string Out = "Permissions (" + WrapperKind + "<" + PayloadRaw + ">): ";
+				Out += bWrapperConst
+				    ? "wrapper slot: read-only (cannot rebind or replace payload slot); "
+				    : "wrapper slot: mutable (can rebind or replace payload slot); ";
+				if (bPayloadIsClass)
+				{
+					Out += bPayloadLeadingConst
+					    ? ("pointed object (" + PayloadBase + "): read-only (cannot mutate object).")
+					    : ("pointed object (" + PayloadBase + "): mutable (can mutate object via forwarded methods, .value, or .get()).");
+				}
+				else
+				{
+					Out += (bWrapperConst || bPayloadLeadingConst || bPayloadTrailingConst)
+					    ? ("payload (" + PayloadBase + "): read-only through this path (cannot mutate value; make an explicit copy for a mutable value).")
+					    : ("payload (" + PayloadBase + "): mutable (access via .value or .get()).");
+				}
+				return Out;
+			}
+
+			// Case 2: Double-layer const on class handle (`const C`, `C const`, `const C const`).
+			// Parameters/locals may normalize `C const` into `const C` in Hit.Detail; inspect
+			// the physical declaration line when available to preserve exact slot vs object const.
+			if (!Hit.Name.empty() && Hit.DefinitionRange.StartLine > 0 && !CurrentSource.empty())
+			{
+				std::uint32_t LineNo = 1;
+				std::size_t LineStart = 0;
+				for (std::size_t I = 0; I < CurrentSource.size() && LineNo < Hit.DefinitionRange.StartLine; ++I)
+				{
+					if (CurrentSource[I] == '\n') { ++LineNo; LineStart = I + 1; }
+				}
+				if (LineNo == Hit.DefinitionRange.StartLine && LineStart < CurrentSource.size())
+				{
+					const std::size_t LineEnd = CurrentSource.find('\n', LineStart);
+					const std::string_view DeclLine = CurrentSource.substr(
+					    LineStart, LineEnd == std::string_view::npos ? CurrentSource.size() - LineStart : LineEnd - LineStart);
+					VeroScriptLexer Lexer(DeclLine);
+					const auto& Toks = Lexer.Tokenize();
+					for (std::size_t I = 0; I < Toks.size(); ++I)
+					{
+						if (Toks[I].Kind == ETokenKind::Identifier && Toks[I].Lexeme == Hit.Name && I >= 2)
+						{
+							if (Toks[I - 1].Kind == ETokenKind::Keyword && Toks[I - 1].Lexeme == "const" &&
+							    Toks[I - 2].Kind == ETokenKind::Identifier && Toks[I - 2].Lexeme == Core)
+							{
+								bTrailingConst = true;
+								bLeadingConst = (I >= 3 && Toks[I - 3].Kind == ETokenKind::Keyword && Toks[I - 3].Lexeme == "const");
+								break;
+							}
+						}
+					}
+				}
+			}
+			if ((bLeadingConst || bTrailingConst) && IsClassType(Core))
+			{
+				std::string Out = "Permissions (class handle " + TypeText + "): ";
+				Out += bTrailingConst
+				    ? "handle slot: read-only (cannot rebind); "
+				    : "handle slot: mutable (can rebind); ";
+				Out += bLeadingConst
+				    ? ("pointed object (" + Core + "): read-only (cannot mutate object).")
+				    : ("pointed object (" + Core + "): mutable (can mutate object).");
+				return Out;
+			}
+
+			return {};
 		}
 
 		std::string FormatContents(
@@ -451,6 +657,15 @@ namespace VeroScript::Tooling
 				Mapped.DefinitionRange.EndLine = Hit.DefLine;
 				Mapped.DefinitionRange.EndColumn = Hit.DefColumn;
 				Mapped.bExported = Hit.bExported;
+				if (const std::string Permissions = BuildW2PermissionSummary(Mapped, CurrentSource, Options);
+				    !Permissions.empty())
+				{
+					if (!Mapped.Documentation.empty())
+					{
+						Mapped.Documentation += "\n\n";
+					}
+					Mapped.Documentation += Permissions;
+				}
 				Result.Definitions.push_back(std::move(Mapped));
 			}
 

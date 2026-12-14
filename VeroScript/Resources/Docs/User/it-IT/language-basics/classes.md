@@ -45,7 +45,9 @@ public:
 Counter counter = Counter(10);
 ```
 
-Una lista di inizializzazione del costruttore può chiamare i costruttori delle basi dirette e inizializzare campi di istanza diretti prima del corpo del costruttore. Le voci dei campi nella lista vengono inizializzate nell'ordine di dichiarazione dei campi. Un campo con un inizializzatore nella dichiarazione non può comparire anche in questa lista; vedi [Costanti](constants.md) per le regole sui campi `const`.
+Una lista di inizializzazione del costruttore può chiamare i costruttori delle basi dirette e inizializzare campi di istanza diretti prima del corpo del costruttore. Le voci dei campi nella lista vengono inizializzate nell'ordine di dichiarazione dei campi. Una lista di inizializzazione del costruttore può sovrascrivere l'inizializzatore predefinito nella dichiarazione di un campo (inclusi i campi `const`), saltando la valutazione del valore predefinito sovrascritto; i campi omessi continuano a usare i propri valori predefiniti. Vedi [Costanti](constants.md) per le regole sui campi `const`.
+
+Le classi non sono aggregati (a differenza dei tipi `struct` idonei), quindi vengono inizializzate tramite i propri costruttori. Le classi generiche supportano la deduzione degli argomenti template di classe (CTAD) quando gli argomenti del costruttore determinano i parametri di tipo (ad esempio `Box b(42);` o `Box{42}` che deduce `Box<int>`), e i costruttori di classe possono dichiarare un parametro variadico tipizzato finale (ad esempio `Counter(int... values)`).
 
 Durante la costruzione o la distruzione, le chiamate virtuali sull'oggetto utilizzano l'implementazione appartenente al tipo il cui costruttore o distruttore è attualmente in esecuzione, incluse le chiamate tramite helper o metodi associati. Un costruttore base non chiama un override sulla parte derivata ancora non inizializzata. Chiamare un metodo virtuale puro privo di implementazione in questa fase produce un errore di runtime. Una volta completata la costruzione, il normale dispatch dinamico utilizza il tipo derivato effettivo.
 

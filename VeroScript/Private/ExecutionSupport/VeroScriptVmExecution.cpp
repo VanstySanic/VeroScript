@@ -1680,16 +1680,18 @@ namespace VeroScript
 	    FObjectHandle& OutObject,
 	    FHotReloadState* const PersistentState,
 	    const std::vector<FNativeFunction>* const Natives,
-	    FHotReloadRollback* const InitializationRollback)
+	    FHotReloadRollback* const InitializationRollback,
+	    std::vector<FValue>* const OutArguments)
 	{
 		return ConstructObjectInternal(Module, TypeName, Arguments, OutObject, PersistentState,
-		    Natives, InitializationRollback, false);
+		    Natives, InitializationRollback, false, false, OutArguments);
 	}
 
 	bool VeroScriptVm::ConstructObjectInternal(const FBytecodeModule& Module,
 	    const std::string_view TypeName, const std::vector<FValue>& Arguments, FObjectHandle& OutObject,
 	    FHotReloadState* const PersistentState, const std::vector<FNativeFunction>* const Natives,
-	    FHotReloadRollback* const InitializationRollback, const bool bHostStorage, const bool bDetachedPrototype)
+	    FHotReloadRollback* const InitializationRollback, const bool bHostStorage, const bool bDetachedPrototype,
+	    std::vector<FValue>* const OutArguments)
 	{
 		if (PersistentState && PersistentState->bExecutionResetRequired)
 		{
@@ -1710,12 +1712,21 @@ namespace VeroScript
 			OutObject = {};
 			return false;
 		}
+		if (OutArguments != nullptr && OutArguments->size() != Arguments.size())
+		{
+			if (!PrepareExecutionRequest(PersistentState)) return false;
+			ReportError("ConstructObject write-back requires OutArguments size == argument count");
+			OutObject = {};
+			return false;
+		}
 		FObjectHandle Constructed;
 		FInstanceMethodCall Call;
 		Call.ConstructTypeName = std::string(TypeName);
 		Call.Arguments = Arguments.empty() ? nullptr : Arguments.data();
 		Call.ArgumentCount = static_cast<std::uint8_t>(Arguments.size());
 		Call.OutConstructed = &Constructed;
+		Call.OutArguments =
+		    (OutArguments != nullptr && !OutArguments->empty()) ? OutArguments->data() : nullptr;
 		Call.bConstructHostStorage = bHostStorage;
 		Call.bConstructDetachedPrototype = bDetachedPrototype;
 		const bool bOk = ExecuteInternal(
@@ -3470,47 +3481,18 @@ namespace VeroScript
 				if (!Object) return Finish(false);
 				if (bHasCtor)
 				{
-					std::vector<FValue> ClonedArgs;
-					const FValue* CallArgs = nullptr;
-					if (!CloneEmbedCallArgs(Module.Functions[CtorIndex], ClonedArgs, CallArgs))
-					{
-						ReleaseEmbedCallArgs(ClonedArgs);
-						return Finish(false);
-					}
-					std::string ArgumentError;
-					if (!CoerceEmbedCallArgs(
-					        Module.Functions[CtorIndex], ClonedArgs, ArgumentError))
-					{
-						ReleaseEmbedCallArgs(ClonedArgs);
-						ReportError(std::move(ArgumentError));
-						return Finish(false);
-					}
-					CallArgs = ClonedArgs.empty() ? nullptr : ClonedArgs.data();
-					const std::size_t DepthBefore = Frames.size();
-					const std::size_t StackBefore = OperandStack.size();
-					const bool bCallOk = CallFunctionAt(
-					    CtorIndex,
-					    CallArgs,
-					    InstanceCall->ArgumentCount,
-					    Object);
-					ReleaseEmbedCallArgs(ClonedArgs);
-					if (!bCallOk)
+					bool bCtorExitRequested = false;
+					if (!RunEmbedEntryCall(
+					        CtorIndex, Object, /*bInterceptInstanceCall=*/false, bCtorExitRequested))
 					{
 						(void)DestroyObject(Object, {});
 						return Finish(false);
 					}
-					if (!JitFinishNestedCall(DepthBefore, StackBefore))
+					if (bCtorExitRequested)
 					{
-						(void)DestroyObject(Object, {});
-						return Finish(false);
-					}
-					if (bExitRequested)
-					{
-						*InstanceCall->OutConstructed = std::move(Object);
+						Object.reset();
 						return Finish(true);
 					}
-					FValue Discarded = Pop();
-					(void)ReleaseValue(Discarded, {});
 				}
 				*InstanceCall->OutConstructed = std::move(Object);
 			}

@@ -2428,7 +2428,7 @@ void main() {
 		FHoverOptions Options;
 		Options.ScriptCompileExtensions.VmBackendFactory = VeroScript::Test::VmFactory();
 		Options.SourceOverlays = {
-		    {"macro-hover/library.vs", "/// Public constant.\n#define_export PUBLIC_VALUE 42\n"}};
+		    {"macro-hover/library.vs", "/// Public constant.\n#export define PUBLIC_VALUE 42\n"}};
 		FTextPosition Position;
 		if (!FindPosition(MacroSource, "PUBLIC_VALUE", Position))
 		{
@@ -2438,7 +2438,7 @@ void main() {
 		const auto Result =
 		    VeroScriptHover::HoverAtSource(MacroSource, Position, "macro-hover/main.vs", Options);
 		if (!Expect(Result.bSuccess && Contains(Result.Contents, "42") &&
-		            Contains(Result.Contents, "#define_export PUBLIC_VALUE 42") &&
+		            Contains(Result.Contents, "#export define PUBLIC_VALUE 42") &&
 		            !Result.Definitions.empty() &&
 		            Result.Definitions.front().bExported &&
 		            Result.Definitions.front().FileLabel == "macro-hover/library.vs",
@@ -2452,7 +2452,7 @@ void main() {
 		if (!FindPosition(ImplicitSource, "PUBLIC_VALUE", Position)) return EXIT_FAILURE;
 		const auto Implicit = VeroScriptHover::HoverAtSource(
 		    ImplicitSource, Position, "macro-hover/main.vs", Options);
-		if (!Expect(Implicit.bSuccess && Contains(Implicit.Contents, "#define_export PUBLIC_VALUE 42") &&
+		if (!Expect(Implicit.bSuccess && Contains(Implicit.Contents, "#export define PUBLIC_VALUE 42") &&
 		            !Implicit.Definitions.empty() && Implicit.Definitions.front().FileLabel == "macro-hover/library.vs",
 		        "implicit macro hover keeps the original definition without a source import"))
 		{

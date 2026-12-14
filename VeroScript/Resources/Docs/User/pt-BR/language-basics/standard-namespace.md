@@ -97,6 +97,7 @@ Os nomes a seguir são grafias no namespace padrão de funções exportadas da b
 | `algorithm.vs` | `std::algorithm::{sort, reverse, find_index, count, lower_bound, binary_search, fill, copy, contains, equal, is_sorted, min_index, max_index, rotate, shuffle}` |
 | `numeric.vs` | `std::numeric::{accumulate, sum, average}` |
 | `random.vs` | `std::random::{make_engine, seed, next_uint, next_bounded_uint, next_int, next_double, next_double_range, next_bool}` |
+| `traits.vs` | Consultas e transformações de tipo em tempo de compilação sob `std::traits::*` (consulte [Traits de tipo em tempo de compilação](../standard-library/traits.md)); independente de `std::i18n` |
 
 Por exemplo, `std::sqrt` está disponível no exemplo anterior porque ele importa `math.vs`. Escrever `std::sqrt` sozinho não carrega um módulo da biblioteca padrão; `std::format` e `std::formatf` são pontos de entrada de formatação fornecidos pelo compilador e não exigem `string.vs` apenas para resolução.
 

@@ -104,6 +104,37 @@ namespace VeroScript
 		std::size_t ReplayRejectPool = 0;
 		std::size_t ReplayRejectSideEffect = 0;
 		std::size_t ReplayRejectRollback = 0;
+
+		// REPLAY-01 Phase 1: exact primary-reason breakdown of CaptureRejectSideEffect
+		std::size_t CaptureRejectGenericInstantiation = 0;
+		std::size_t CaptureRejectImplicitSpecialMember = 0;
+		std::size_t CaptureRejectGenericStaticField = 0;
+		std::size_t CaptureRejectClosure = 0;
+		std::size_t CaptureRejectUnclassified = 0;
+		std::size_t CaptureRejectUniqueItems = 0;
+		std::size_t CaptureRejectReclaimableBytes = 0;
+		std::uint64_t CaptureRejectReclaimableDurationUs = 0;
+
+		// REPLAY-01 Phase 2: memory-only module-owned pure shared instance telemetry
+		std::size_t CapturedSharedPureInstances = 0;
+		std::size_t ReusedSharedPureInstances = 0;
+		std::size_t MaterializedSharedPureInstances = 0;
+		std::size_t SharedPureInstanceRejectCycle = 0;
+		std::size_t SharedPureInstanceRejectImpure = 0;
+		std::size_t SharedPureInstanceRollbacks = 0;
+
+		// UP-04 (J9): generated declaration parse cache telemetry
+		std::size_t ParsedGeneratedDeclarations = 0;
+		std::size_t ReusedGeneratedDeclarations = 0;
+		std::size_t GeneratedDeclCacheProofFailed = 0;
+		std::size_t GeneratedDeclCacheEvictions = 0;
+
+		// UP-05 (J17 / J18): body-only incremental program preparation telemetry
+		std::size_t IncrementalPreparedHits = 0;
+		std::size_t IncrementalPreparedFallbacks = 0;
+		std::size_t IncrementalPreparedHostRebinds = 0;
+		std::size_t IncrementalPreparedBodiesReplaced = 0;
+		EBodyDeltaRejectReason LastIncrementalPreparedRejectReason = EBodyDeltaRejectReason::None;
 	};
 
 	struct FCompileReuseSessionOptions
@@ -119,6 +150,12 @@ namespace VeroScript
 		std::size_t MaxEmissionSingleEntryBytes = 0;
 		// Opt-in per-function reuse identity tracking for benchmark/audit verification.
 		bool bRecordFunctionReuseIdentities = false;
+		// REPLAY-01 Phase 2: enable memory-only transactional pure shared instance prototype.
+		bool bEnableSharedPureInstancePrototype = true;
+		// UP-04 (J9): bounded generated declaration parse cache budgets.
+		std::size_t MaxGeneratedDeclarations = 512;
+		std::size_t MaxGeneratedDeclarationBytes = 8u * 1024u * 1024u;
+		std::size_t MaxGeneratedDeclarationSingleEntryBytes = 0;
 	};
 
 	// Explicit, opt-in, bounded in-process reuse session shared across consecutive

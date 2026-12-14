@@ -39,7 +39,7 @@ Core 字节码格式有独立版本，`veroscript --version` 会同时显示原�
 - **外层 `.vsapp` ZIP 容器**：由 `veroscript-app.json` 与 `veroscript-app.files.json` 描述并校验 `requirements.coreVersion` 目标 Core 精确匹配及外置锁身份。`source` 入口按目标 Core 编译，`compiled-image` 入口（`program/entry.bin`）还会校验内嵌 `VSPK` 映像。
 - **内嵌 `VSPK` 二进制包映像**：永久固定魔数 `VSPK`（`1.1`），用于 `.vslib` 库与已编译 `.vsapp` 入口映像。旧版不兼容 `.vslib` 与已编译 `.vsapp` 在加载前即被拒绝，必须从源码重建。
 - **受管 `.vsbc` 启动缓存**：永久固定魔数 `VSBC` 及独立字节码版本（`0.7.1`）。过期 `.vsbc` 启动缓存会自动失效并按新版本重建。
-- **本地 `VSIC v2` 磁盘增量缓存**：可选的按模块编译缓存（`mod_<sha256_24>.vsic`，校验 `VEROSCRIPT_CORE_IMPLEMENTATION_ID` 与 SHA-256 负载摘要）。遇不匹配、损坏、警告或不可写目录时静默降级为内存编译，不影响 `VSBC`、`VSPK` 或 C Interop ABI `0x102`。
+- **本地 `VSIC v3` 磁盘增量缓存**：可选的按模块编译缓存（`mod_<sha256_24>.vsic`，`FormatVersion = 3`，校验 `VEROSCRIPT_CORE_IMPLEMENTATION_ID` 与 SHA-256 负载摘要；与编译输入证明版本 `CompileInputProofVersion = 3` 分别独立管理）。旧版 `VSIC v1`/`v2` 分片以及任何不匹配、损坏、警告或不可写目录均静默降级为内存编译，不影响 `VSBC`、`VSPK` 或 C Interop ABI `0x102`。
 
 <!-- docs-navigation -->
 

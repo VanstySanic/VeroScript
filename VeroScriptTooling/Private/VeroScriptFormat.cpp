@@ -482,7 +482,11 @@ namespace VeroScript::Tooling
 								continue;
 							}
 							const FToken& Previous = Tokens[Open - 1];
-							Openers[Open] = (Previous.Kind == ETokenKind::Identifier || Previous.Kind == ETokenKind::Keyword) && !IsControlKeyword(Previous) && Previous.Lexeme != "return" && Previous.Lexeme != "else" && Previous.Lexeme != "case";
+							const bool bAfterLambdaCapture = Previous.Kind == ETokenKind::Symbol && Previous.Lexeme == "]" &&
+							    Index + 1 < Tokens.size() && Tokens[Index + 1].Kind == ETokenKind::Symbol && Tokens[Index + 1].Lexeme == "(";
+							Openers[Open] = bAfterLambdaCapture ||
+							    ((Previous.Kind == ETokenKind::Identifier || Previous.Kind == ETokenKind::Keyword) &&
+							     !IsControlKeyword(Previous) && Previous.Lexeme != "return" && Previous.Lexeme != "else" && Previous.Lexeme != "case");
 						}
 						continue;
 					}
@@ -493,7 +497,8 @@ namespace VeroScript::Tooling
 					Pending.clear();
 					continue;
 				}
-				if (Token.Kind == ETokenKind::Identifier || Token.Kind == ETokenKind::Keyword)
+				if (Token.Kind == ETokenKind::Identifier || Token.Kind == ETokenKind::Keyword ||
+				    Token.Kind == ETokenKind::IntegerLiteral || Token.Kind == ETokenKind::BooleanLiteral)
 				{
 					continue;
 				}

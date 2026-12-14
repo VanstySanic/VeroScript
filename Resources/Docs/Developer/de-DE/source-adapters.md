@@ -14,7 +14,7 @@ Für Mobile-Builds mit React Native 0.76+ (`veroscript-react-native`, gemeinsam 
 
 ## TypeScript
 
-Das [Paketmanifest](../../../../Extensions/Language/TypeScript/package.json) verantwortet die getrennten Exporte für Host, Frontend, Transpilierung, Bindungsgenerierung und AOT. Seine deklarierte TypeScript-Abhängigkeit übernimmt das Quell-Tooling. Der native Host-Import prüft sowohl die Version als auch die Fähigkeiten des JavaScript-SDKs. Erstellen Sie den [AOT-Generator](../../../../Extensions/Language/TypeScript/VeroScriptTypeScriptAot/CMakeLists.txt) auf dem Host mit CMake 3.25 oder neuer, C++17 und Core SDK 0.7.1 oder neuer. Die AOT-Quellen liegen im Verzeichnis `Private` des Generators.
+Das [Paketmanifest](../../../../Extensions/Language/TypeScript/package.json) verantwortet die getrennten Exporte für Host, Frontend, Transpilierung, Bindungsgenerierung und AOT. Seine deklarierte TypeScript-Abhängigkeit übernimmt das Quell-Tooling. Der native Host-Import prüft sowohl die Version als auch die Fähigkeiten des JavaScript-SDKs. Erstellen Sie den [AOT-Generator](../../../../Extensions/Language/TypeScript/VeroScriptTypeScriptAot/CMakeLists.txt) auf dem Host mit CMake 3.25 oder neuer, C++17 und Core SDK 0.8.1 oder neuer. Die AOT-Quellen liegen im Verzeichnis `Private` des Generators.
 
 <a id="lua"></a>
 

@@ -5,5 +5,8 @@
   "tooling.builtin_type.documentation": "VeroScript 内置类型。",
   "tooling.hover.builtin": "内置符号。",
   "tooling.source_documentation.parameter": "参数 `{0}`：",
-  "tooling.source_documentation.returns": "返回："
+  "tooling.source_documentation.returns": "返回：",
+  "tooling.hint.temporary_field_write": "对临时 '{1}' 值的字段 '{0}' 赋值只会修改被丢弃的副本；请先保存到变量，修改后再按需写回",
+  "tooling.hint.mixed_equality_relational_grouping": "未加括号混写 '{0}' 与 '{1}' 时 '{2}' 比 '{3}' 结合更紧；请添加括号以明确分组意图",
+  "tooling.hint.wrapper_field_access": "'{0}' 是载荷类型 '{1}' 的字段，而非 '{2}' 的成员；请使用 '.value.{0}' 或 '.get().{0}' 访问"
 }

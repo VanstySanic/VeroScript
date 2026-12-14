@@ -121,9 +121,71 @@ int main()
 
 VeroScript には汎用のスクリプト ポインター タイプがなく、参照ではポインター演算がサポートされていません。2 段階 `const`、明示的な `&x` 曖昧性解消、およびオーバーロード順位付けについては、[参照](references.md)を参照してください。
 
-## 可変個引数パラメーター
+## 戻り値型の推論と後置戻り値型
 
-関数は `T... name` を使用して、1 つの要素型で一連の可変引数を宣言できます。
+自由関数、静的メソッド、非仮想メソッド、およびジェネリック関数は、`auto`、`auto&`、`const auto&`、または `decltype(auto)` で戻り値型を推論するか、`auto name(...) -> ReturnType` で明示的な後置戻り値型を宣言できます。
+
+```VeroScript
+auto scale(int x) -> double
+{
+	return x * 1.5;
+}
+
+auto double_it(int x)
+{
+	return x * 2;
+}
+
+int GlobalCounter = 1;
+decltype(auto) counter_ref()
+{
+	return (GlobalCounter);
+}
+
+int main()
+{
+	assert(double_it(3) == 6);
+	assert(scale(2) == 3.0);
+	counter_ref() = 9;
+	assert(GlobalCounter == 9);
+	return 0;
+}
+```
+
+- 通常の `auto` は参照とトップレベル `const` を除去します。`decltype(auto)` は参照返却の寿命検査を維持しつつ、返却式の正確な型（参照性を含む）を保持します。
+- 到達可能なすべての `return` 文は完全に同一の型で一致する必要があります。空の本体、または値なしの `return` のみの本体は `void` と推論されます。
+- 裸の中括弧リスト（`return {3, 4};`）、裸の `null`/`nullptr`、`-> auto`、`auto main(...)`、仮想／インターフェースメソッド、およびネイティブ宣言では戻り値型推論を使用できません。
+
+## 省略ジェネリックパラメーター
+
+通常の自由関数および非仮想メソッドでは、テンプレートパラメーターの略記として `auto`、`auto&`、または `const auto&` パラメーターを使用できます。
+
+```VeroScript
+auto add_any(auto a, auto b)
+{
+	return a + b;
+}
+
+void bump_any(auto& value)
+{
+	value += 1;
+}
+
+int main()
+{
+	int n = 2;
+	bump_any(n);
+	assert(add_any(n, 4) == 7);
+	assert(add_any(1, 2.5) == 3.5);
+	return 0;
+}
+```
+
+各 `auto` パラメーターは独立したテンプレートパラメーターを導入します。`auto...`、`array<auto>` のような入れ子プレースホルダー、および仮想メソッド・`main`・コンストラクターでの省略 `auto` パラメーターはサポートされません。
+
+## 型付き可変長パラメーターとパラメーターパック
+
+関数は `T... name` を使用して、単一の要素型を持つ同種の可変引数シーケンスを宣言できます。
 
 ```VeroScript
 void print_all(string... values)
@@ -135,7 +197,7 @@ void print_all(string... values)
 }
 ```
 
-関数内では、可変引数パラメーターはその要素型の配列として動作します。可変個引数パラメーターは最後になければなりません。
+関数内では、同種の型付き可変長パラメーター（`T... name`）は `array<T>` として動作します（そのため、`values...` や `sizeof...(values)` は拒否されます）。末尾のパラメーターである必要があり、既定値は持てず、参照にもできません（`T&...` はテンプレートパラメーターパック専用です）。異種の要素を個別に展開するパラメーターパック（`template<typename... Ts> void f(Ts... args)`）と畳み込み式については、[ジェネリクス](generics.md)を参照してください。
 
 ## 関数の値とラムダ
 

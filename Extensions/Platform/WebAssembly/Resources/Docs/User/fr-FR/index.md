@@ -191,7 +191,7 @@ Les noms de couleur, modes d’effacement, coordonnées du curseur, types ou nom
 
 <a id="compiler-and-application-services"></a>
 
-Les deux moteurs prennent en charge `pair<T, U>` / `std::pair` en minuscules, `std::attribute<T>`, `std::bind_method` et les modules embarqués `attribute.vs`, `callable.vs`, `i18n.vs` et `compiler.vs`. Le contexte applicatif `std::i18n::context` propose les textes littéraux, le formatage nommé avec paramètres typés et des instantanés indépendants ; sa langue ne modifie pas celle des diagnostics du SDK. Le SDK ne fournit aucun fournisseur de ressources applicatives ou de formatage.
+Les deux moteurs prennent en charge `pair<T, U>` / `std::pair` en minuscules, `std::attribute<T>`, `std::bind_method` et les modules embarqués `attribute.vs`, `callable.vs`, `i18n.vs`, `compiler.vs` et `traits.vs`. Le contexte applicatif `std::i18n::context` propose les textes littéraux, le formatage nommé avec paramètres typés et des instantanés indépendants ; sa langue ne modifie pas celle des diagnostics du SDK. Le SDK ne fournit aucun fournisseur de ressources applicatives ou de formatage.
 
 `import compiler "builder.vs";` peut charger une extension de compilation depuis `files` pendant `checkSource`, `compileSource` ou `runSource`. La vérification peut donc exécuter du code d’extension sans appeler le `main` applicatif. Core applique ses limites et permissions par défaut aux extensions. Utilisez un Web Worker si le frontend doit pouvoir interrompre la compilation. Un échec d’extension produit des diagnostics et laisse le runtime réutilisable.
 

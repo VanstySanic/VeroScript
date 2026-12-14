@@ -67,6 +67,8 @@ bool enabled = !disabled;
 bool has_key = "timeout" in settings;
 ```
 
+Because equality (`==`, `!=`) and relational (`<`, `>`, `<=`, `>=`) operators share the same left-associative precedence level, parenthesize mixed comparisons explicitly: `1 < 2 == true` evaluates as `(1 < 2) == true` (`true`, and editors emit a grouping hint), whereas `true == 1 < 2` parses as `(true == 1) < 2` and is a compile-time type error; write `true == (1 < 2)` instead.
+
 ## Assignment operators
 
 `=` performs ordinary assignment. Compound assignment combines an operation with assignment:
@@ -170,9 +172,9 @@ Some comparison forms can obtain mirrored behavior from a declared base operator
 
 ## References in operator overloads
 
-Operator operands and ordinary calls both bind reference parameters automatically: `a + b`, `a[i]`, and `f(x)` do not require `&`. Ordinary calls may still use explicit `&x` to require a reference parameter or disambiguate overloads. `T&` accepts writable storage of the same canonical type (after alias normalization); it rejects const objects, temporaries, and numeric conversions. `const T&` accepts read-only storage and converted temporaries.
+Operator operands and ordinary calls both bind reference parameters automatically: `a + b` and `a[i]` do not use the function-call `&x` argument marker (which applies only to function/method/constructor calls, not operator expressions). `T&` accepts writable storage of the same canonical type (after alias normalization); it rejects const objects, temporaries, and numeric conversions. `const T&` accepts read-only storage and converted temporaries.
 
-A mutable lvalue prefers `T&` over `const T&` when the remaining conversions tie. By-value and reference overloads with indistinguishable conversions are ambiguous; the compiler rejects them.
+When candidate overloads have the same exact operand type on a single parameter/operand position, a by-value candidate is preferred over a reference candidate (and between `T&` and `const T&` alone, a mutable lvalue prefers `T&` while a read-only lvalue prefers `const T&`). When multiple operands each favor a different candidate (for example, one candidate is better on the left operand and another is better on the right operand), neither candidate dominates and the compiler rejects the expression as genuinely ambiguous.
 
 An operator returning `T&` can be used as an assignment target or a local alias. A `const T&` result is read-only. Receiver constness and member access restrictions apply to overloaded operators too. Reference return lifetime checks still apply; `return this` refers to the current object handle.
 

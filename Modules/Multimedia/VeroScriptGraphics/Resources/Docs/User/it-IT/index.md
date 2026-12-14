@@ -2,7 +2,7 @@
 
 <a id="graphics-service-contract"></a>
 
-Graphics espone dispositivi, texture, sampler, geometria indicizzata e `Renderer2D` tramite `VS::Graphics`. I contratti nativi pubblici non contengono tipi SDL/Core. Sia il modulo sia il relativo contratto di servizio nativo utilizzano la versione 0.7.1. Ricompilare insieme host e provider.
+Graphics espone dispositivi, texture, sampler, geometria indicizzata e `Renderer2D` tramite `VS::Graphics`. I contratti nativi pubblici non contengono tipi SDL/Core. Sia il modulo sia il relativo contratto di servizio nativo utilizzano la versione 0.8.1. Ricompilare insieme host e provider.
 
 Le query script su risorse, capacità e dimensioni, oltre ai risultati delle richieste completate (`GetDevice` e `GetPixels`), sono metodi `const` e funzionano con catture per valore in sola lettura. Disegno, aggiornamenti, polling/annullamento delle richieste e chiusura delle risorse richiedono un ricevitore scrivibile. Anche `GetError` esegue il polling della propria richiesta; usare `mutable` o una cattura per riferimento scrivibile per queste operazioni attive.
 
@@ -39,7 +39,7 @@ Le superfici finestra SDL richiedono la composizione `SDR_LINEAR` per un blendin
 ## Uso dell’SDK nativo installato
 
 ```cmake
-find_package(VeroScriptGraphics 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptGraphics 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Graphics)
 ```
 

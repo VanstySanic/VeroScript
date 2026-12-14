@@ -277,7 +277,12 @@ namespace VeroScript
 		{
 			return ParseTemplateValueSource();
 		}
-		return ParseTypeName();
+		std::string Result = ParseTypeName();
+		if (!bHasError && MatchSymbol("..."))
+		{
+			Result += "...";
+		}
+		return Result;
 	}
 
 	std::string VeroScriptParser::ParseTemplateValueSource()
@@ -452,7 +457,15 @@ namespace VeroScript
 					ReportErrorAt(Peek(), "method template parameter shadows an enclosing parameter");
 					return false;
 				}
+				if (Parameter.bIsParameterPack)
+				{
+					ActiveValuePackParams.insert(Parameter.Name);
+				}
 				Activated.push_back(Parameter.Name);
+			}
+			else if (Parameter.bIsParameterPack)
+			{
+				ActiveTypePackParams.insert(Parameter.Name);
 			}
 		}
 		for (const auto &Name : Method.TypeParams)
@@ -484,7 +497,8 @@ namespace VeroScript
 	}
 
 	bool VeroScriptParser::ParseTemplateMember(std::vector<FMethodDecl> &Methods, const EMemberAccess Access,
-	    FDeclMeta &&Meta, const bool Interface)
+	    FDeclMeta &&Meta, const bool Interface, std::vector<FConstructorDecl> *Constructors,
+	    const std::string_view OwnerTypeName)
 	{
 		std::vector<std::string> Names, Defaults;
 		FTemplateParameterList TemplateParameters;
@@ -492,10 +506,18 @@ namespace VeroScript
 		{
 			return false;
 		}
-		if (!TypeFrames.empty() && LooksLikeConstructorDecl(TypeNameLeaf(TypeFrames.back().Name)))
+		const std::string EffectiveOwner = !OwnerTypeName.empty()
+		    ? std::string(OwnerTypeName)
+		    : (!TypeFrames.empty() ? TypeNameLeaf(TypeFrames.back().Name) : std::string{});
+		if (!EffectiveOwner.empty() && LooksLikeConstructorDecl(EffectiveOwner))
 		{
-			ReportErrorAt(Peek(), "constructors cannot declare their own template parameters");
-			return false;
+			if (!Constructors || Interface)
+			{
+				ReportErrorAt(Peek(), "constructors are not allowed in this declaration");
+				return false;
+			}
+			return ParseConstructorDecl(EffectiveOwner, *Constructors, Access, std::move(Meta),
+			    std::move(Names), std::move(Defaults), std::move(TemplateParameters));
 		}
 		TryParseAnnotations(Meta);
 		const bool Exported = !TypeFrames.empty() && TypeFrames.back().Exported;

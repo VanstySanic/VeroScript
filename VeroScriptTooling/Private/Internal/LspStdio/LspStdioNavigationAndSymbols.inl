@@ -237,6 +237,7 @@
 				// preprocessed document. Physical macros and generated origins do not.
 				if (!ActiveProject || !bClientSupportsDynamicModuleSources || Hit.bPhysicalLocation || Hit.bSoftBuiltin ||
 				    Hit.Kind == Detail::EDocumentSymbolKind::Macro || Hit.Detail.rfind("#define", 0) == 0 ||
+				    Hit.Detail.rfind("#export define ", 0) == 0 ||
 				    !Hit.DefLine || !Hit.DefColumn || Detail::ProgramPreprocessorLineMap(Program, Label)) return {};
 				const auto& Environment = CurrentWorkspace().GetOptions().ModuleEnvironment;
 				if (!Environment || Program.ModuleEnvironment != Environment || !ProjectCurrent(ActiveProject)) return {};
@@ -778,7 +779,14 @@
 					return;
 				}
 				const std::string Path = DocumentPath(TextDocument->GetString("uri"));
-				const FOutlineResult Result = CurrentWorkspace().OutlineDocument(Path);
+				const FCancellableOutlineResult Outlined = CurrentWorkspace().OutlineDocument(Path, {});
+				if (Outlined.bCancelled)
+				{
+					CurrentWorkspace().RecordQueryStaleVersion(EWorkspaceQueryKind::Outline);
+					WriteResponseResult(Id, FJson::Null());
+					return;
+				}
+				const FOutlineResult& Result = Outlined.Result;
 				if (!Result.bSuccess)
 				{
 					// A null result distinguishes a transient parse failure from a

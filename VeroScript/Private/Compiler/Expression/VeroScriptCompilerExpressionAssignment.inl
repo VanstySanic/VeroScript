@@ -12,6 +12,87 @@
 		case EExprKind::Assign:
 			{
 				const FAssignExpr& Assign = static_cast<const FAssignExpr&>(Expression);
+				auto EmitValidatedCompoundAssignOp = [&](
+				    FEmitter& TargetEmitter,
+				    const EBinaryOp Op,
+				    const std::string& LeftType,
+				    const std::string& RightType,
+				    const FSourceLocation& Loc,
+				    std::string* OutOverloadedResultType,
+				    const FExpr* RightExpression) -> bool
+				{
+					if (TryEmitOverloadedCompoundOp(
+					        TargetEmitter,
+					        Op,
+					        LeftType,
+					        RightType,
+					        Loc,
+					        OutOverloadedResultType,
+					        RightExpression && TypeSupportsOperatorOverload(RightType) && IsConstAssignTarget(*RightExpression)))
+					{
+						return true;
+					}
+					if (HasError())
+					{
+						return false;
+					}
+					const std::string NormLeft = NormalizeTypeAlias(LeftType);
+					const std::string NormRight = NormalizeTypeAlias(RightType);
+					const std::string LeftUnconst(Runtime::StripAllConstQualifiers(NormLeft));
+					const std::string RightUnconst(Runtime::StripAllConstQualifiers(NormRight));
+					const bool bLeftScopedEnum = IsScopedEnumTypeName(LeftUnconst);
+					const bool bRightScopedEnum = IsScopedEnumTypeName(RightUnconst);
+					const bool bSameScopedEnum = bLeftScopedEnum && bRightScopedEnum
+					    && CanonicalTypeNameForCoercion(LeftUnconst) == CanonicalTypeNameForCoercion(RightUnconst);
+					std::string DiagId;
+					std::string RawMessage;
+					std::vector<std::string> DiagArgs;
+					if (!VeroScriptValidateBuiltinBinaryOp(
+					        Op,
+					        NormLeft,
+					        NormRight,
+					        DisplayTypeName(NormLeft),
+					        DisplayTypeName(NormRight),
+					        IsSignedIntegerTypeName(LeftUnconst),
+					        IsSignedIntegerTypeName(RightUnconst),
+					        bLeftScopedEnum,
+					        bRightScopedEnum,
+					        bSameScopedEnum,
+					        true,
+					        DiagId,
+					        RawMessage,
+					        DiagArgs))
+					{
+						if (!DiagId.empty())
+						{
+							if (DiagArgs.size() == 2)
+							{
+								ReportErrorId(DiagId, Loc, {DiagArgs[0], DiagArgs[1]});
+							}
+							else if (DiagArgs.size() == 3)
+							{
+								ReportErrorId(DiagId, Loc, {DiagArgs[0], DiagArgs[1], DiagArgs[2]});
+							}
+							else
+							{
+								ReportErrorId(DiagId, Loc);
+							}
+						}
+						else
+						{
+							ReportError(RawMessage, Loc);
+						}
+						return false;
+					}
+					return EmitCompoundAssignOp(
+					    TargetEmitter,
+					    Op,
+					    LeftType,
+					    RightType,
+					    Loc,
+					    OutOverloadedResultType,
+					    RightExpression);
+				};
 				if (Assign.Target->Kind == EExprKind::IndexAccess || Assign.Target->Kind == EExprKind::MemberAccess)
 				{
 					if (const auto Writeback = CompileComputedPropertyMutation(Emitter, Expression, false))
@@ -149,6 +230,10 @@
 				}
 				std::string TargetRawType;
 				const bool bReferenceTarget = TryResolveExprRawTypeName(*Assign.Target, TargetRawType) && Runtime::IsReferenceTypeName(TargetRawType);
+				if (HasError())
+				{
+					return false;
+				}
 				bool bIndexPathTarget = false;
 				if (Assign.Target->Kind == EExprKind::IndexAccess && CanEmitGetIndexRefChain(*Assign.Target, false))
 				{
@@ -225,7 +310,7 @@
 							return false;
 						}
 						std::string OverloadedResultType;
-						if (!EmitCompoundAssignOp(
+						if (!EmitValidatedCompoundAssignOp(
 						        Emitter,
 						        Assign.CompoundOp,
 						        ValueType,
@@ -322,6 +407,26 @@
 					std::string RightTypeName;
 					if (!TryResolveExprTypeName(*Assign.Target, TargetTypeName))
 					{
+						if (Assign.Target->Kind == EExprKind::MemberAccess)
+						{
+							const FMemberAccessExpr& MemberAccess =
+							    static_cast<const FMemberAccessExpr&>(*Assign.Target);
+							std::string OwnerTypeName;
+							if (MemberAccess.Object
+							    && !IsSuperReceiver(*MemberAccess.Object)
+							    && TryResolveExprTypeName(*MemberAccess.Object, OwnerTypeName))
+							{
+								std::string ResolvedFieldType;
+								if (!FindFieldTypeOnOwnerType(OwnerTypeName, MemberAccess.Member, ResolvedFieldType))
+								{
+									ReportErrorId(
+									    "diag.unknown_field_on_type",
+									    MemberAccess.Location,
+									    {MemberAccess.Member, DisplayTypeName(OwnerTypeName)});
+									return false;
+								}
+							}
+						}
 						ReportError("compound assignment target type could not be resolved", Expression.Location);
 						return false;
 					}
@@ -408,7 +513,7 @@
 								return false;
 							}
 							std::string OverloadedResultType;
-							if (!EmitCompoundAssignOp(
+							if (!EmitValidatedCompoundAssignOp(
 							        Emitter,
 							        Assign.CompoundOp,
 							        TargetTypeName,
@@ -500,7 +605,7 @@
 								return false;
 							}
 							std::string OverloadedResultType;
-							if (!EmitCompoundAssignOp(
+							if (!EmitValidatedCompoundAssignOp(
 							        Emitter,
 							        Assign.CompoundOp,
 							        TargetTypeName,
@@ -700,7 +805,7 @@
 								return false;
 							}
 							std::string OverloadedResultType;
-							if (!EmitCompoundAssignOp(
+							if (!EmitValidatedCompoundAssignOp(
 							        Emitter,
 							        Assign.CompoundOp,
 							        TargetTypeName,
@@ -870,7 +975,7 @@
 										return false;
 									}
 									std::string OverloadedResultType;
-									if (!EmitCompoundAssignOp(
+									if (!EmitValidatedCompoundAssignOp(
 									        Emitter,
 									        Assign.CompoundOp,
 									        TargetTypeName,
@@ -919,9 +1024,21 @@
 								}
 							}
 							std::string IndexFieldOwner;
-							if (TryResolveExprTypeName(*MemberAccess.Object, IndexFieldOwner) && !ValidateMemberAccess(Expression.Location, IndexFieldOwner, MemberAccess.Member, false))
+							if (TryResolveExprTypeName(*MemberAccess.Object, IndexFieldOwner))
 							{
-								return false;
+								std::string ResolvedFieldType;
+								if (!FindFieldTypeOnOwnerType(IndexFieldOwner, MemberAccess.Member, ResolvedFieldType))
+								{
+									ReportErrorId(
+									    "diag.unknown_field_on_type",
+									    MemberAccess.Location,
+									    {MemberAccess.Member, DisplayTypeName(IndexFieldOwner)});
+									return false;
+								}
+								if (!ValidateMemberAccess(MemberAccess.Location, IndexFieldOwner, MemberAccess.Member, false))
+								{
+									return false;
+								}
 							}
 							if (!CompileBorrowedReceiver(Emitter, *MemberAccess.Object))
 							{
@@ -951,7 +1068,7 @@
 								return false;
 							}
 							std::string OverloadedResultType;
-							if (!EmitCompoundAssignOp(
+							if (!EmitValidatedCompoundAssignOp(
 							        Emitter,
 							        Assign.CompoundOp,
 							        TargetTypeName,
@@ -1029,7 +1146,7 @@
 								return false;
 							}
 							std::string OverloadedResultType;
-							if (!EmitCompoundAssignOp(
+							if (!EmitValidatedCompoundAssignOp(
 							        Emitter,
 							        Assign.CompoundOp,
 							        TargetTypeName,
@@ -1118,7 +1235,7 @@
 								return false;
 							}
 							std::string OverloadedResultType;
-							if (!EmitCompoundAssignOp(
+							if (!EmitValidatedCompoundAssignOp(
 							        Emitter,
 							        Assign.CompoundOp,
 							        TargetTypeName,
@@ -1298,7 +1415,7 @@
 								return false;
 							}
 							std::string OverloadedResultType;
-							if (!EmitCompoundAssignOp(
+							if (!EmitValidatedCompoundAssignOp(
 							        Emitter,
 							        Assign.CompoundOp,
 							        TargetTypeName,
@@ -1388,7 +1505,7 @@
 								return false;
 							}
 							std::string OverloadedResultType;
-							if (!EmitCompoundAssignOp(
+							if (!EmitValidatedCompoundAssignOp(
 							        Emitter,
 							        Assign.CompoundOp,
 							        TargetTypeName,
@@ -1476,7 +1593,7 @@
 							return false;
 						}
 						std::string OverloadedResultType;
-						if (!EmitCompoundAssignOp(
+						if (!EmitValidatedCompoundAssignOp(
 						        Emitter,
 						        Assign.CompoundOp,
 						        TargetTypeName,
@@ -1600,7 +1717,7 @@
 						return false;
 					}
 					std::string OverloadedResultType;
-					if (!EmitCompoundAssignOp(
+					if (!EmitValidatedCompoundAssignOp(
 					        Emitter,
 					        Assign.CompoundOp,
 					        TargetTypeName,
@@ -1884,9 +2001,21 @@
 							}
 						}
 						std::string AssignIndexFieldOwner;
-						if (TryResolveExprTypeName(*MemberAccess.Object, AssignIndexFieldOwner) && !ValidateMemberAccess(Expression.Location, AssignIndexFieldOwner, MemberAccess.Member, false))
+						if (TryResolveExprTypeName(*MemberAccess.Object, AssignIndexFieldOwner))
 						{
-							return false;
+							std::string ResolvedFieldType;
+							if (!FindFieldTypeOnOwnerType(AssignIndexFieldOwner, MemberAccess.Member, ResolvedFieldType))
+							{
+								ReportErrorId(
+								    "diag.unknown_field_on_type",
+								    MemberAccess.Location,
+								    {MemberAccess.Member, DisplayTypeName(AssignIndexFieldOwner)});
+								return false;
+							}
+							if (!ValidateMemberAccess(MemberAccess.Location, AssignIndexFieldOwner, MemberAccess.Member, false))
+							{
+								return false;
+							}
 						}
 						if (!CompileBorrowedReceiver(Emitter, *MemberAccess.Object))
 						{
@@ -2247,15 +2376,48 @@
 						return true;
 					}
 					std::string OwnerTypeName;
-					if (TryResolveExprTypeName(*MemberAccess.Object, OwnerTypeName) && !ValidateMemberAccess(Expression.Location, OwnerTypeName, MemberAccess.Member, false))
-					{
-						return false;
-					}
-					const auto HostPropOwner = ResolveHostDispatchTypeName(OwnerTypeName);
+					const bool bHasOwnerType = TryResolveExprTypeName(*MemberAccess.Object, OwnerTypeName);
+					const auto HostPropOwner = bHasOwnerType
+					    ? ResolveHostDispatchTypeName(OwnerTypeName)
+					    : std::string{};
 					const auto& HostPropType = HostPropOwner.empty() ? OwnerTypeName : HostPropOwner;
 					std::uint16_t SetterIndex = 0;
 					const auto* HostSetter = HostPropType.empty() ? nullptr
 					    : FindNative(MakeHostPropertySetterNativeName(HostPropType, MemberAccess.Member), SetterIndex);
+					if (bHasOwnerType)
+					{
+						if (!HostSetter)
+						{
+							if (!HostPropType.empty())
+							{
+								std::uint16_t GetterIndex = static_cast<std::uint16_t>(-1);
+								if (FindNative(
+								        MakeHostPropertyGetterNativeName(
+								            HostPropType, MemberAccess.Member),
+								        GetterIndex))
+								{
+									ReportErrorId(
+									    "diag.cannot_assign_host_property",
+									    MemberAccess.Location,
+									    {MemberAccess.Member, DisplayTypeName(HostPropType)});
+									return false;
+								}
+							}
+							std::string ResolvedFieldType;
+							if (!FindFieldTypeOnOwnerType(OwnerTypeName, MemberAccess.Member, ResolvedFieldType))
+							{
+								ReportErrorId(
+								    "diag.unknown_field_on_type",
+								    MemberAccess.Location,
+								    {MemberAccess.Member, DisplayTypeName(OwnerTypeName)});
+								return false;
+							}
+						}
+						if (!ValidateMemberAccess(MemberAccess.Location, OwnerTypeName, MemberAccess.Member, false))
+						{
+							return false;
+						}
+					}
 					if (!CompilePropertyReceiver(Emitter, *MemberAccess.Object, HostSetter))
 					{
 						return false;

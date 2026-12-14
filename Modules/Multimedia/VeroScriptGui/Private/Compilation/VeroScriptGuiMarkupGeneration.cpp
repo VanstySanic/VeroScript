@@ -1677,6 +1677,16 @@ namespace VeroScript::Gui
 		    CompileOperationMask(ECompileOperation::ReplaceDeclaration) |
 		    CompileOperationMask(ECompileOperation::ReplaceBody) |
 		    CompileOperationMask(ECompileOperation::AddDeclaration);
+		// Audited capabilities:
+		// - Does not inspect SourceMetadata syntax nodes or comments.
+		// - Bodies reads inline script BodySource to inject elements scope.
+		// - Position-sensitive due to generated source mappings from .vswml offsets.
+		Result.Capabilities.CapabilityVersion = 1;
+		Result.Capabilities.bRequiresSyntaxNodes = false;
+		Result.Capabilities.bBodyPhaseCanAffectDeclarations = false;
+		Result.Capabilities.BodyReadPhases = CompilePhaseMask(ECompileProcessingPhase::Bodies);
+		Result.Capabilities.bReadsComments = false;
+		Result.Capabilities.bPositionSensitive = true;
 		FCompileSubscription Subscription;
 		Subscription.Event = ECompileProcessingEvent::Module;
 		Result.Subscriptions.push_back(Subscription);

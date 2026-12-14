@@ -36,6 +36,73 @@ namespace VeroScript
 			Cell->Elements.push_back(FValue{Object});
 			return FValue{std::move(Cell)};
 		}
+
+		// U3: Shared key validation, hash evaluation, bucket lookup, and equality scan
+		// for StructMapFind and StructOrderedMapFind. Each caller retains its own
+		// storage lifetime, reentrancy guard, and container-specific diagnostics.
+		template <
+		    typename TStorageSlot,
+		    typename TValidateKey,
+		    typename TReportInvalidKey,
+		    typename TReportReentrant,
+		    typename TEvalHash,
+		    typename TEvalEquals>
+		bool FindStructKeyEntryShared(
+		    TStorageSlot& StorageSlot,
+		    const FObjectHandle& InKey,
+		    std::shared_ptr<FScriptStructMapEntry>& OutEntry,
+		    TValidateKey&& ValidateKey,
+		    TReportInvalidKey&& ReportInvalidKey,
+		    TReportReentrant&& ReportReentrant,
+		    TEvalHash&& EvalHash,
+		    TEvalEquals&& EvalEquals)
+		{
+			const FObjectHandle Key = InKey;
+			OutEntry.reset();
+			std::uint16_t TypeIndex = 0;
+			if (!ValidateKey(Key, TypeIndex))
+			{
+				ReportInvalidKey();
+				return false;
+			}
+			auto& Storage = StorageSlot.emplace();
+			if (Storage.ActiveKeyProtocolDepth > 0)
+			{
+				ReportReentrant();
+				return false;
+			}
+			FStructKeyReentrancyGuard Guard(Storage.ActiveKeyProtocolDepth);
+			std::uint64_t Hash = 0;
+			if (!EvalHash(Key, TypeIndex, Hash))
+			{
+				return false;
+			}
+			const auto BucketIt = Storage.Buckets.find(Hash);
+			if (BucketIt == Storage.Buckets.end())
+			{
+				return true;
+			}
+			// Copy bucket vector pointers so iterator is never invalidated across script calls.
+			const auto Candidates = BucketIt->second;
+			for (const auto& Entry : Candidates)
+			{
+				if (!Entry || !Entry->Key)
+				{
+					continue;
+				}
+				bool bEqual = false;
+				if (!EvalEquals(Entry->Key, Key, TypeIndex, bEqual))
+				{
+					return false;
+				}
+				if (bEqual)
+				{
+					OutEntry = Entry;
+					return true;
+				}
+			}
+			return true;
+		}
 	} // namespace
 
 	bool VeroScriptVm::IsScriptStructKeyType(const std::string& Type, std::uint16_t* const OutTypeIndex) const
@@ -366,48 +433,23 @@ namespace VeroScript
 	    std::shared_ptr<FScriptStructMapEntry>& OutEntry,
 	    const FSourceLocation& Location)
 	{
-		const FObjectHandle Key = InKey;
-		OutEntry.reset();
-		std::uint16_t TypeIndex = 0;
-		if (!ScriptStructKeyMatchesType(Key, Map.KeyTypeName, TypeIndex))
-		{
-			ReportError("invalid struct key for map", Location);
-			return false;
-		}
-		auto& Storage = Map.StructEntries.emplace();
-		if (Storage.ActiveKeyProtocolDepth > 0)
-		{
-			ReportError("reentrant access to struct-keyed map during key hash/equality evaluation", Location);
-			return false;
-		}
-		FStructKeyReentrancyGuard Guard(Storage.ActiveKeyProtocolDepth);
-		std::uint64_t Hash = 0;
-		if (!EvaluateStructKeyHash(Key, TypeIndex, Hash, Location))
-		{
-			return false;
-		}
-		const auto BucketIt = Storage.Buckets.find(Hash);
-		if (BucketIt == Storage.Buckets.end())
-		{
-			return true;
-		}
-		// Copy bucket vector pointers so iterator is never invalidated across script calls.
-		const auto Candidates = BucketIt->second;
-		for (const auto& Entry : Candidates)
-		{
-			if (!Entry || !Entry->Key) continue;
-			bool bEqual = false;
-			if (!EvaluateStructKeyEquals(Entry->Key, Key, TypeIndex, bEqual, Location))
-			{
-				return false;
-			}
-			if (bEqual)
-			{
-				OutEntry = Entry;
-				return true;
-			}
-		}
-		return true;
+		return FindStructKeyEntryShared(
+		    Map.StructEntries,
+		    InKey,
+		    OutEntry,
+		    [&](const FObjectHandle& Key, std::uint16_t& TypeIndex) {
+			    return ScriptStructKeyMatchesType(Key, Map.KeyTypeName, TypeIndex);
+		    },
+		    [&]() { ReportError("invalid struct key for map", Location); },
+		    [&]() {
+			    ReportError("reentrant access to struct-keyed map during key hash/equality evaluation", Location);
+		    },
+		    [&](const FObjectHandle& Key, const std::uint16_t TypeIndex, std::uint64_t& OutHash) {
+			    return EvaluateStructKeyHash(Key, TypeIndex, OutHash, Location);
+		    },
+		    [&](const FObjectHandle& Left, const FObjectHandle& Right, const std::uint16_t TypeIndex, bool& bEqual) {
+			    return EvaluateStructKeyEquals(Left, Right, TypeIndex, bEqual, Location);
+		    });
 	}
 
 	bool VeroScriptVm::StructMapSet(
@@ -719,47 +761,23 @@ namespace VeroScript
 	    std::shared_ptr<FScriptStructMapEntry>& OutEntry,
 	    const FSourceLocation& Location)
 	{
-		const FObjectHandle Key = InKey;
-		OutEntry.reset();
-		std::uint16_t TypeIndex = 0;
-		if (!ScriptStructKeyMatchesType(Key, Map.KeyTypeName, TypeIndex))
-		{
-			ReportError("invalid struct key for ordered_map", Location);
-			return false;
-		}
-		auto& Storage = Map.StructEntries.emplace();
-		if (Storage.ActiveKeyProtocolDepth > 0)
-		{
-			ReportError("reentrant access to struct-keyed ordered_map during key hash/equality evaluation", Location);
-			return false;
-		}
-		FStructKeyReentrancyGuard Guard(Storage.ActiveKeyProtocolDepth);
-		std::uint64_t Hash = 0;
-		if (!EvaluateStructKeyHash(Key, TypeIndex, Hash, Location))
-		{
-			return false;
-		}
-		const auto BucketIt = Storage.Buckets.find(Hash);
-		if (BucketIt == Storage.Buckets.end())
-		{
-			return true;
-		}
-		const auto Candidates = BucketIt->second;
-		for (const auto& Entry : Candidates)
-		{
-			if (!Entry || !Entry->Key) continue;
-			bool bEqual = false;
-			if (!EvaluateStructKeyEquals(Entry->Key, Key, TypeIndex, bEqual, Location))
-			{
-				return false;
-			}
-			if (bEqual)
-			{
-				OutEntry = Entry;
-				return true;
-			}
-		}
-		return true;
+		return FindStructKeyEntryShared(
+		    Map.StructEntries,
+		    InKey,
+		    OutEntry,
+		    [&](const FObjectHandle& Key, std::uint16_t& TypeIndex) {
+			    return ScriptStructKeyMatchesType(Key, Map.KeyTypeName, TypeIndex);
+		    },
+		    [&]() { ReportError("invalid struct key for ordered_map", Location); },
+		    [&]() {
+			    ReportError("reentrant access to struct-keyed ordered_map during key hash/equality evaluation", Location);
+		    },
+		    [&](const FObjectHandle& Key, const std::uint16_t TypeIndex, std::uint64_t& OutHash) {
+			    return EvaluateStructKeyHash(Key, TypeIndex, OutHash, Location);
+		    },
+		    [&](const FObjectHandle& Left, const FObjectHandle& Right, const std::uint16_t TypeIndex, bool& bEqual) {
+			    return EvaluateStructKeyEquals(Left, Right, TypeIndex, bEqual, Location);
+		    });
 	}
 
 	bool VeroScriptVm::StructOrderedMapSet(

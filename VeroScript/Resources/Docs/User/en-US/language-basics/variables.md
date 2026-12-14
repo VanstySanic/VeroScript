@@ -67,16 +67,62 @@ void increment()
 
 Access to a global across modules is subject to import and export rules. Scope describes where a name is valid; visibility is also affected by module boundaries and access specifiers.
 
-## `auto` variables
+## `auto`, `decltype`, and structured bindings
 
-`auto` infers the type from the initializer:
+`auto` infers the type from the initializer and supports copy (`=`), direct parenthesized (`auto a(1)`), and single-element direct braced (`auto b{1}`) initialization, as well as same-type declaration groups (`auto x(1), y{2}, z = x + y;`):
 
 ```VeroScript
-auto answer = 42;
-auto text = "hello";
+int main()
+{
+	auto a(1);
+	auto b{2};
+	auto c = a + b;
+	auto first = 1, second = first + 1;
+	assert(c == 3 && second == 2);
+	return 0;
+}
 ```
 
-An `auto` variable must be initialized. Once inferred, it remains a statically typed variable and cannot be assigned a different type later.
+An `auto` variable must be initialized. Empty or multi-element braced lists (`auto x{}`, `auto x{1, 2}`), copy-list forms (`auto x = {1}`), bare `null`/`nullptr` without a target type, and heterogeneous `auto` groups (`auto a = 1, b = 2.0;`) are rejected. Once inferred, the variable remains statically typed.
+
+### `decltype(expr)` and `decltype(auto)`
+
+- **`decltype(expr)`** yields the static type of `expr` **without evaluating `expr`** (side effects such as `++x` or function calls do not run). For a plain identifier or field name `x`, `decltype(x)` yields its declared type; for a parenthesized lvalue expression `(x)`, `decltype((x))` yields a reference type (`T&` or `const T&`).
+- **`decltype(auto)`** deduces the exact type of its initializer using `decltype` rules (preserving references and qualifiers), unlike ordinary `auto` which strips references and top-level `const`. Direct-initialization parentheses (`decltype(auto) v(a);`) are declaration delimiters, not expression parentheses, so `v` deduces a value copy while `decltype(auto) r = (a);` deduces `int&`:
+
+```VeroScript
+int main()
+{
+	int a = 1;
+	auto copy = a;
+	decltype(auto) exact_val(a);
+	decltype(auto) exact_ref = (a);
+	exact_ref = 4;
+	assert(copy == 1 && exact_val == 1 && a == 4);
+	return 0;
+}
+```
+
+### Local structured bindings
+
+Single-level structured bindings unpack `pair<A, B>`, fixed-size arrays, and qualifying aggregate structs into local variables (`auto [a, b] = ...;` for value copies, `auto& [c, d] = ...;` or `const auto& [c, d] = ...;` for references):
+
+```VeroScript
+int main()
+{
+	auto p = pair(1, 2);
+	auto [x, y] = p;
+	x = 10;
+	assert(p.first == 1 && x == 10 && y == 2);
+
+	auto& [rx, ry] = p;
+	rx = 7;
+	assert(p.first == 7 && ry == 2);
+	return 0;
+}
+```
+
+The source expression is evaluated once. Nested multi-level destructuring (such as `auto [a, [b, c]] = ...;`) and dynamic-length containers (`array<T>`) are not supported.
 
 ## Definite assignment, two-level `const`, and `null`
 

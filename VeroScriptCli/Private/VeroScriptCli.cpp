@@ -112,7 +112,7 @@ namespace VeroScript::Cli
 			    << "      --manifest <path>     C# bundle manifest path (default: output directory)\n"
 			    << "      --target <name>       AOT target: cpp (default), csharp, or python\n"
 			    << "      --check               Compile script only (no execution)\n"
-			    << "      --incremental-cache <path>  With --check on source files: local VSIC v1 cache dir\n"
+			    << "      --incremental-cache <path>  With --check on source files: local incremental compile cache dir (VSIC)\n"
 			    << "      --compile-threads <N> With --check on source files: max parallel compile threads\n"
 			    << "      --debug               DAP stdio debug host (same as veroscript-dap)\n"
 			    << "      --dap-port=<N>        With --debug: TCP DAP on port N (1..65535)\n"
@@ -3201,6 +3201,7 @@ namespace VeroScript::Cli
 				FCompileOptions CompileOpts;
 				CompileOpts.ImportPaths = ExecConfig.ImportPaths;
 				CompileOpts.Defines = ExecConfig.Defines;
+				CompileOpts.PredefinedMacros = ExecConfig.PredefinedMacros;
 				CompileOpts.StdlibSearchPaths = ExecConfig.StdlibSearchPaths;
 				CompileOpts.ImplicitImportPaths = ExecConfig.ImplicitImportPaths;
 				CompileOpts.bAllowCircularImports = ExecConfig.bAllowCircularImports;
@@ -3210,20 +3211,34 @@ namespace VeroScript::Cli
 				CompileOpts.Bindings = Bindings;
 				CompileOpts.IncrementalCacheDirectory = IncrementalCacheDirectory;
 				CompileOpts.MaxParallelCompileThreads = MaxParallelCompileThreads;
+				const auto WriteCheckDiagnostic = [](const FScriptError& Error)
+				{
+					if (!Error.Location.FileLabel.empty())
+					{
+						std::cerr << Error.Location.FileLabel << ':'
+						          << Error.Location.Line << ':'
+						          << Error.Location.Column << ": ";
+					}
+					std::cerr << Locale::FormatDiagnosticMessage(
+					                 Error.MessageId,
+					                 Error.MessageArgs,
+					                 Error.Message)
+					          << '\n';
+				};
 				const FCompileResult Compiled = VeroScriptCompile::CompileFile(ScriptPath, CompileOpts);
-				if (!Compiled.bSuccess)
+				if (!Compiled.Diagnostics.empty())
 				{
 					for (const auto& Diag : Compiled.Diagnostics)
 					{
-						std::cerr << Diag.Message << '\n';
+						WriteCheckDiagnostic(Diag);
 					}
-					if (Compiled.Diagnostics.empty() && !Compiled.Error.Message.empty())
-					{
-						std::cerr << Compiled.Error.Message << '\n';
-					}
-					return 1;
 				}
-				return 0;
+				else if (!Compiled.bSuccess &&
+				         (!Compiled.Error.Message.empty() || !Compiled.Error.MessageId.empty()))
+				{
+					WriteCheckDiagnostic(Compiled.Error);
+				}
+				return Compiled.bSuccess ? 0 : 3;
 			}
 			FStreamEngineHost Host(std::cout, std::cerr);
 			VeroScriptSession Session(Host);

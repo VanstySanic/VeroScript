@@ -102,7 +102,7 @@ Ein nativer Eintrag, der `cli` mit `bindings` oder einer anderen erforderlichen 
 JIT- und skriptfähige Foundation-Releases stellen installierbare `.vspkg`-Dateien neben den bestehenden portablen ZIP-/tar-Archiven mit einem Produktverzeichnis bereit. Nur ein Archiv mit einer `veroscript-package.json` im Stammverzeichnis ist installierbar. Die Installation zielt standardmäßig auf das aktuelle Projekt; `--path` akzeptiert einen relativen oder absoluten Projektpfad und `--root` wählt eine Runtime-/SDK-Umgebung aus.
 
 ```text
-veroscript install ./vs-asmjit-0.7.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.8.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 

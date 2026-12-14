@@ -49,7 +49,11 @@ int number = 1;
 update(number); // selects int& (writable lvalue prefers T& over const T&)
 ```
 
-Mehrere zulässige Überladungen werden paarweise per Pareto-Dominanz verglichen: Ein Kandidat gewinnt, wenn er bei keinem Parameter schlechter und bei mindestens einem strikt besser ist. Bei exakter Typübereinstimmung auf einem veränderlichen L-Wert schlägt `T&` `const T&`, und beide schlagen implizite numerische Konvertierungen (so gewinnt etwa `f(int&)` gegen `f(double)` beim Aufruf mit einer `int`-Variable `a`; schreiben Sie `f(cast<double>(a))`, um die Wert-Überladung `double` zu wählen). Wert-`f(T)` und Referenz-`f(T&)` desselben exakten Typs sind bei `f(x)` mehrdeutig und können mit `f(&x)` eindeutig gemacht werden.
+Mehrere zulässige Überladungen werden paarweise per Pareto-Dominanz verglichen: Ein Kandidat gewinnt, wenn er bei keinem Parameter schlechter und bei mindestens einem strikt besser ist:
+
+- **Einzelparameter desselben Typs bevorzugt Wertübergabe**: Wenn `f(T)` und `f(T&)` (oder `f(const T&)`) bei einem einzelnen Parameter gleichermaßen exakt passen, wählt `f(x)` die Wertüberladung `f(T)` (und ein temporärer Wert bevorzugt entsprechend `f(T)` gegenüber `f(const T&)`); schreiben Sie `f(&x)`, um `f(T&)` auszuwählen. Sind nur `f(T&)` und `f(const T&)` zulässig, bevorzugt ein veränderbarer L-Wert `f(T&)` und ein schreibgeschützter L-Wert `f(const T&)`. Beide schlagen implizite numerische Konvertierungen (so gewinnt etwa `f(int&)` gegen `f(double)` für eine `int`-Variable `a`; schreiben Sie `f(cast<double>(a))`, um `f(double)` zu wählen).
+- **Echte Mehrparameter-Mehrdeutigkeit**: Begünstigen verschiedene Parameter unterschiedliche Kandidaten (beispielsweise `f(int, int&)` gegen `f(int&, int)` beim Aufruf `f(a, b)`), dominiert keiner der Kandidaten über alle Parameter hinweg und der Aufruf wird als echt mehrdeutig abgelehnt; disambiguieren Sie mit `f(a, &b)` oder `f(&a, b)`.
+- **Aufrufstellen-`&x` gilt nicht für Operatoren**: Explizites `&x` ist ausschließlich eine Aufrufargument-Markierung für Funktionen, Methoden und Konstruktoren, niemals für Operatorausdrücke (`a + b`, `a[i]`).
 
 ## Generische Überladungen
 
@@ -69,7 +73,7 @@ Geben Sie explizite Typargumente an oder passen Sie die Parameter an, wenn die T
 
 ## Operatorüberladungen
 
-Operatorüberladungen folgen denselben Regeln für den Kandidatenabgleich. Ein Member-Operator schließt das implizite aktuelle Objekt ein, während ein Nicht-Member-Operator explizite Operanden verwendet; seine Parameter- und Rückgabetypen müssen den Implementierungsregeln des Operators genügen. Siehe [Operatoren](../language-basics/operators.md) für Deklarationen.
+Operatorüberladungen folgen denselben Pareto-Regeln für den Kandidatenabgleich (einschließlich Wertpräferenz bei einem einzelnen Operanden gegenüber echter Mehrdeutigkeit bei mehreren Operanden, wenn Operanden verschiedene Kandidaten begünstigen), jedoch ohne die Aufrufstellen-Markierung `&x`. Ein Member-Operator schließt das implizite aktuelle Objekt ein, während ein Nicht-Member-Operator explizite Operanden verwendet; seine Parameter- und Rückgabetypen müssen den Implementierungsregeln des Operators genügen. Siehe [Operatoren](../language-basics/operators.md) für Deklarationen.
 
 <!-- docs-navigation -->
 

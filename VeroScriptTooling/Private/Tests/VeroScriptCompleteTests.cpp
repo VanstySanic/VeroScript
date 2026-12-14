@@ -7768,7 +7768,7 @@ public:
 		FCompletionOptions Options;
 		Options.ScriptCompileExtensions.VmBackendFactory = VeroScript::Test::VmFactory();
 		Options.SourceOverlays = {
-		    {"macro-complete/library.vs", "#define_export PUBLIC_VALUE 42\n"}};
+		    {"macro-complete/library.vs", "#export define PUBLIC_VALUE 42\n"}};
 		for (const auto& Case :
 		    {std::pair<std::string, bool>{"PUB|; import \"library.vs\";", false},
 		        std::pair<std::string, bool>{"import \"library.vs\"; int main(){PUB|;return 0;}",
@@ -7812,6 +7812,47 @@ public:
 		        "implicit public macro completion is available at the start of an incomplete buffer"))
 		{
 			return EXIT_FAILURE;
+		}
+		// N8: #ex -> #export define, #export d -> replace only second word with define,
+		// #def -> #define only, never suggest #define_export.
+		{
+			const auto ExDir = VeroScriptComplete::CompleteAtSource(
+			    "#ex", {1, 4}, "macro-complete/directives.vs", Options);
+			if (!Expect(ExDir.bSuccess && HasLabel(ExDir.Items, "export define") &&
+			                !HasLabel(ExDir.Items, "define_export") &&
+			                ExDir.bHasReplaceRange && ExDir.ReplaceRange.StartColumn == 2 &&
+			                ExDir.ReplaceRange.EndColumn == 4,
+			        "#ex completes to 'export define' without duplicating '#' and never suggests define_export"))
+			{
+				return EXIT_FAILURE;
+			}
+			const auto ExportSecond = VeroScriptComplete::CompleteAtSource(
+			    "#export d", {1, 10}, "macro-complete/directives.vs", Options);
+			if (!Expect(ExportSecond.bSuccess && HasLabel(ExportSecond.Items, "define") &&
+			                !HasLabel(ExportSecond.Items, "export define") &&
+			                !HasLabel(ExportSecond.Items, "define_export") &&
+			                ExportSecond.bHasReplaceRange && ExportSecond.ReplaceRange.StartColumn == 9 &&
+			                ExportSecond.ReplaceRange.EndColumn == 10,
+			        "#export d replaces only the trailing word with 'define'"))
+			{
+				return EXIT_FAILURE;
+			}
+			const auto DefDir = VeroScriptComplete::CompleteAtSource(
+			    "#def", {1, 5}, "macro-complete/directives.vs", Options);
+			if (!Expect(DefDir.bSuccess && HasLabel(DefDir.Items, "define") &&
+			                !HasLabel(DefDir.Items, "define_export") &&
+			                !HasLabel(DefDir.Items, "export define"),
+			        "#def completes private #define only and never suggests define_export"))
+			{
+				return EXIT_FAILURE;
+			}
+			const auto AfterExportDefine = VeroScriptComplete::CompleteAtSource(
+			    "#export define PUB", {1, 19}, "macro-complete/directives.vs", Options);
+			if (!Expect(AfterExportDefine.bSuccess && HasLabel(AfterExportDefine.Items, "PUBLIC_VALUE"),
+			        "#export define PUB completes macro names"))
+			{
+				return EXIT_FAILURE;
+			}
 		}
 	}
 

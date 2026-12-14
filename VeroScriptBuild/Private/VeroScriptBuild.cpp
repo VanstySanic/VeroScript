@@ -8,6 +8,7 @@
 #include "VeroScriptVersion.h"
 #include "VeroScriptPath.h"
 #include <algorithm>
+#include <atomic>
 #include <functional>
 
 namespace VeroScript::Build
@@ -121,7 +122,515 @@ namespace VeroScript::Build
 			}
 			return Extensions;
 		}
+
+		constexpr int BuildCacheRevision = 7;
+
+		std::atomic<std::uint64_t> GVerifyCalls{0};
+		std::atomic<std::uint64_t> GVerifyCurrentHits{0};
+		std::atomic<std::uint64_t> GVerifyStaleHits{0};
+		std::atomic<std::uint64_t> GVerifyReplanFallbacks{0};
+		std::atomic<std::uint64_t> GFullPlanCalls{0};
+
+		void AppendTagged(std::string& Out, std::string_view Value)
+		{
+			Out += std::to_string(Value.size());
+			Out.push_back(':');
+			Out.append(Value.data(), Value.size());
+			Out.push_back(';');
+		}
+
+		template<typename T>
+		void AppendNumber(std::string& Out, T Value)
+		{
+			AppendTagged(Out, std::to_string(static_cast<std::uint64_t>(Value)));
+		}
+
+		void AppendNativeTableLive(const std::vector<FNativeFunction>& Natives, std::string& Out)
+		{
+			AppendNumber(Out, Natives.size());
+			for (const auto& Native : Natives)
+			{
+				AppendTagged(Out, Native.Name);
+				AppendNumber(Out, reinterpret_cast<std::uintptr_t>(Native.Callback));
+				AppendNumber(Out, reinterpret_cast<std::uintptr_t>(Native.UserData));
+				AppendNumber(Out, reinterpret_cast<std::uintptr_t>(Native.CallbackOwner.get()));
+				AppendNumber(Out, Native.ReturnType);
+				AppendNumber(Out, Native.ParamTypes.size());
+				for (const auto ParamType : Native.ParamTypes)
+				{
+					AppendNumber(Out, ParamType);
+				}
+				AppendNumber(Out, Native.ParamFlags.size());
+				for (const auto Flag : Native.ParamFlags)
+				{
+					AppendNumber(Out, Flag);
+				}
+			}
+		}
+
+		void AppendCatalogLive(const IHostBindingCatalog* Catalog, std::string& Out,
+		    std::string* OutCatalogSha256 = nullptr)
+		{
+			if (!Catalog)
+			{
+				if (OutCatalogSha256) OutCatalogSha256->clear();
+				AppendTagged(Out, "null");
+				return;
+			}
+			AppendTagged(Out, "catalog");
+			AppendNumber(Out, reinterpret_cast<std::uintptr_t>(Catalog));
+			AppendNumber(Out, Catalog->GetRevision());
+			AppendNumber(Out, Catalog->IsRuntimeSnapshot() ? 1u : 0u);
+			std::string CatalogSha256;
+			if (!ComputeBindingCatalogSha256(*Catalog, CatalogSha256))
+			{
+				Fail("binding-catalog", "cannot fingerprint the build binding catalog");
+			}
+			AppendTagged(Out, CatalogSha256);
+			if (OutCatalogSha256)
+			{
+				*OutCatalogSha256 = std::move(CatalogSha256);
+			}
+			AppendNativeTableLive(Catalog->GetNativeFunctions(), Out);
+			const auto& Types = Catalog->GetTypes();
+			AppendNumber(Out, Types.size());
+			for (const auto& Type : Types)
+			{
+				AppendTagged(Out, Type.Name);
+				AppendNumber(Out, reinterpret_cast<std::uintptr_t>(Type.ModuleOwner.get()));
+				AppendNumber(Out, reinterpret_cast<std::uintptr_t>(Type.ProviderIdentity.get()));
+				AppendNumber(Out, reinterpret_cast<std::uintptr_t>(Type.CloneCallback));
+				AppendNumber(Out, reinterpret_cast<std::uintptr_t>(Type.CloneUserData));
+				AppendNumber(Out, reinterpret_cast<std::uintptr_t>(Type.EqualsCallback));
+				AppendNumber(Out, reinterpret_cast<std::uintptr_t>(Type.EqualsUserData));
+				AppendNumber(Out, reinterpret_cast<std::uintptr_t>(Type.HashCallback));
+				AppendNumber(Out, reinterpret_cast<std::uintptr_t>(Type.HashUserData));
+				AppendNumber(Out, reinterpret_cast<std::uintptr_t>(Type.SubclassFactory));
+				AppendNumber(Out, reinterpret_cast<std::uintptr_t>(Type.SubclassFactoryUserData));
+				AppendNumber(Out, Type.Members.size());
+				for (const auto& Member : Type.Members)
+				{
+					AppendTagged(Out, Member.Name);
+					AppendNumber(Out, Member.Kind);
+					AppendNumber(Out, reinterpret_cast<std::uintptr_t>(Member.Callback));
+					AppendNumber(Out, reinterpret_cast<std::uintptr_t>(Member.UserData));
+					AppendNumber(Out, reinterpret_cast<std::uintptr_t>(Member.CallbackOwner.get()));
+				}
+			}
+			const auto& Templates = Catalog->GetGenericTypeTemplates();
+			AppendNumber(Out, Templates.size());
+			for (const auto& Template : Templates)
+			{
+				AppendTagged(Out, Template.Name);
+				AppendNumber(Out, reinterpret_cast<std::uintptr_t>(Template.ModuleOwner.get()));
+				AppendNumber(Out, reinterpret_cast<std::uintptr_t>(Template.ProviderIdentity.get()));
+				AppendNumber(Out, reinterpret_cast<std::uintptr_t>(Template.Instantiate));
+				AppendNumber(Out, reinterpret_cast<std::uintptr_t>(Template.UserData));
+			}
+		}
+
+		std::set<std::string> ScanSearchRoots(
+		    const std::vector<fs::path>& SearchRoots,
+		    const std::string& ProjectRoot,
+		    const fs::path& Output,
+		    const std::set<std::string>& ExcludedDirectories,
+		    const std::set<std::string>& SourceExtensions,
+		    const std::function<void()>& CheckCancelled)
+		{
+			std::set<std::string> ScannedFiles;
+			std::set<std::string> ScannedDirectories;
+			const auto SkipDirectory = [&](const fs::path& Path)
+			{
+				return ExcludedDirectories.count(PathUtil::LexicalIdentityKey(NativePathText(Path.filename()))) ||
+				    Under(Path, Output) || !ScannedDirectories.insert(PhysicalIdentity(Path)).second;
+			};
+			for (const auto& SearchRoot : SearchRoots)
+			{
+				if (CheckCancelled)
+				{
+					CheckCancelled();
+				}
+				Physical(SearchRoot);
+				if (PathUtil::Equal(NativePathText(SearchRoot), ProjectRoot))
+				{
+					if (!ScannedDirectories.insert(PhysicalIdentity(SearchRoot)).second)
+					{
+						continue;
+					}
+				}
+				else if (SkipDirectory(SearchRoot))
+				{
+					continue;
+				}
+				for (auto I = fs::recursive_directory_iterator(TreePath(SearchRoot)); I != fs::recursive_directory_iterator(); ++I)
+				{
+					if (CheckCancelled)
+					{
+						CheckCancelled();
+					}
+					const auto& Path = I->path();
+					if (I->is_symlink() || (I->is_directory() && SkipDirectory(Path)))
+					{
+						I.disable_recursion_pending();
+					}
+					else if (I->is_regular_file() && SourceExtensions.count(PathUtil::LexicalIdentityKey(NativePathText(Path.extension()))))
+					{
+						#if defined(_WIN32)
+						// Keep the same input spelling as explicitly resolved paths.
+						const auto Input = PathUtil::FromUtf8(PathUtil::ToUtf8(Path));
+						#else
+						const auto& Input = Path;
+						#endif
+						ScannedFiles.insert(NativePathText(Input));
+					}
+				}
+			}
+			return ScannedFiles;
+		}
+
+		J MakeCommonBuildKeyFields(int CacheRevision, const FBuildRequest& Request, const FBuildPlan::FImpl& P,
+		    const FServices& Services, const J& HostCompile)
+		{
+			return J{
+			    {"cacheRevision", CacheRevision},
+			    {"profile", Request.Profile},
+			    {"platform", P.Platform},
+			    {"packageWriter", {bool(Services.WriteModulePackage), Services.bModulePackageWriterDeterministic}},
+			    {"environment", Services.Identity},
+			    {"core", VEROSCRIPT_CORE_IMPLEMENTATION_ID},
+			    {"compilePaths", {P.ImportPaths, P.StdlibPaths, P.Defines, P.ImplicitImports}},
+			    {"moduleEnvironment", Services.Compile.ModuleEnvironment ? Services.Compile.ModuleEnvironment->GetCompileFingerprint() : ""},
+			    {"circular", Services.Compile.bAllowCircularImports},
+			    {"projectAccess", Services.Compile.bAllowProjectWideAccess},
+			    {"hostCompile", HostCompile},
+			};
+		}
 	}
+	namespace Detail
+	{
+		struct FPlanAccess
+		{
+			static const FBuildPlan::FImpl& Impl(const FBuildPlan& Plan) noexcept
+			{
+				return *Plan.Impl;
+			}
+		};
+
+		bool operator==(const FNormalizedPlanInputs& Left, const FNormalizedPlanInputs& Right) noexcept
+		{
+			return Left.ProjectRoot == Right.ProjectRoot &&
+			    Left.BuildFile == Right.BuildFile &&
+			    Left.ExplicitOutputDirectory == Right.ExplicitOutputDirectory &&
+			    Left.bExplicitOutputDirectory == Right.bExplicitOutputDirectory &&
+			    Left.Profile == Right.Profile &&
+			    Left.RequestedTargets == Right.RequestedTargets &&
+			    Left.bExplicitTargets == Right.bExplicitTargets &&
+			    Left.ExcludedDirectories == Right.ExcludedDirectories &&
+			    Left.SourceExtensions == Right.SourceExtensions &&
+			    Left.LimitsDigest == Right.LimitsDigest &&
+			    Left.ServicesDigest == Right.ServicesDigest &&
+			    Left.LiveBindingProof == Right.LiveBindingProof;
+		}
+
+		bool operator!=(const FNormalizedPlanInputs& Left, const FNormalizedPlanInputs& Right) noexcept
+		{
+			return !(Left == Right);
+		}
+
+		std::string ComputeLiveHostBindingProofImpl(const FServices& Services,
+		    std::string* OutCompileBindingsCatalogSha256 = nullptr)
+		{
+			std::string Buffer;
+			Buffer.reserve(256);
+			AppendTagged(Buffer, "live-host-binding-proof-v1");
+			AppendCatalogLive(Services.Compile.Bindings, Buffer, OutCompileBindingsCatalogSha256);
+			AppendNumber(Buffer, reinterpret_cast<std::uintptr_t>(Services.Compile.Natives));
+			if (Services.Compile.Natives)
+			{
+				AppendNativeTableLive(*Services.Compile.Natives, Buffer);
+			}
+			if (Services.Compile.ModuleEnvironment)
+			{
+				AppendTagged(Buffer, Services.Compile.ModuleEnvironment->GetCompileFingerprint());
+				AppendCatalogLive(Services.Compile.ModuleEnvironment->GetDescription().Bindings.get(), Buffer);
+			}
+			else
+			{
+				AppendTagged(Buffer, "no-compile-env");
+			}
+			if (Services.Application.Environment)
+			{
+				AppendTagged(Buffer, Services.Application.Environment->GetExecutionFingerprint());
+				AppendCatalogLive(Services.Application.Environment->GetDescription().Bindings.get(), Buffer);
+			}
+			else
+			{
+				AppendTagged(Buffer, "no-app-env");
+			}
+			return Application::ContentSha256(Buffer);
+		}
+
+		std::string ComputeLiveHostBindingProof(const FServices& Services)
+		{
+			return ComputeLiveHostBindingProofImpl(Services);
+		}
+
+		FNormalizedPlanInputs CollectNormalizedPlanInputs(const FBuildRequest& Request, const FServices& Services)
+		{
+			FNormalizedPlanInputs Out;
+			const auto Root = PathUtil::FromUtf8(Request.ProjectRoot);
+			Out.ProjectRoot = NativePathText(Root.lexically_normal());
+			Out.bExplicitBuildFile = !Request.BuildFile.empty();
+			const auto ConfigPath = Request.BuildFile.empty() ? Root / "veroscript-build.json" : PathUtil::FromUtf8(Request.BuildFile);
+			Out.BuildFile = NativePathText(ConfigPath.lexically_normal());
+			Out.bExplicitOutputDirectory = !Request.OutputDirectory.empty();
+			if (Out.bExplicitOutputDirectory)
+			{
+				Out.ExplicitOutputDirectory = NativePathText(PathUtil::FromUtf8(Request.OutputDirectory).lexically_normal());
+			}
+			Out.Profile = Request.Profile;
+			Out.bExplicitTargets = !Request.Targets.empty();
+			Out.RequestedTargets = Request.Targets;
+			std::sort(Out.RequestedTargets.begin(), Out.RequestedTargets.end());
+			Out.ExcludedDirectories = ScanExclusions(Request);
+			Out.SourceExtensions = ScanExtensions(Request);
+
+			const auto& L = Request.Limits;
+			const auto& CL = L.Content;
+			J LimitsPayload = {
+			    {"maxTargets", L.MaxTargets},
+			    {"maxDepth", L.MaxDepth},
+			    {"timeoutMs", L.TimeoutMilliseconds},
+			    {"stepTimeoutMs", L.StepTimeoutMilliseconds},
+			    {"scriptInstructions", L.ScriptInstructions},
+			    {"maxLogBytes", L.MaxLogBytes},
+			    {"maxArchiveBytes", CL.MaxArchiveBytes},
+			    {"maxFileBytes", CL.MaxFileBytes},
+			    {"maxExpandedBytes", CL.MaxExpandedBytes},
+			    {"maxMetadataBytes", CL.MaxMetadataBytes},
+			    {"maxFiles", CL.MaxFiles},
+			    {"maxJsonDepth", CL.MaxJsonDepth},
+			    {"maxExpansionRatio", CL.MaxExpansionRatio},
+			};
+			Out.LimitsDigest = Application::ContentSha256(LimitsPayload.dump());
+
+			const auto& Compiler = Services.Compile;
+			const auto& Constants = Compiler.ConstantEvaluationLimits;
+			const auto& Processing = Compiler.CompileProcessing;
+			const auto& Annotation = Compiler.AnnotationProcessing;
+
+			J Imports = J::array(), Stdlibs = J::array(), Defines = J::array(), Implicits = J::array();
+			for (const auto& V : Compiler.ImportPaths) Imports.push_back(std::string(V));
+			for (const auto& V : Compiler.StdlibSearchPaths) Stdlibs.push_back(std::string(V));
+			for (const auto& V : Compiler.Defines) Defines.push_back(std::string(V));
+			for (const auto& V : Compiler.ImplicitImportPaths) Implicits.push_back(std::string(V));
+
+			J Macros = J::array();
+			for (const auto& M : Compiler.PredefinedMacros)
+			{
+				Macros.push_back({M.Name, M.Parameters, M.Body, M.bVariadic, M.SourceName});
+			}
+			J Overlays = J::array();
+			for (const auto& O : Compiler.SourceOverlays)
+			{
+				Overlays.push_back({O.Path, Application::ContentSha256(O.Source)});
+			}
+			J Annotations = J::array();
+			if (Annotation.Registry)
+			{
+				for (const auto& D : Annotation.Registry->GetProcessors())
+				{
+					Annotations.push_back({D.Name, D.ProcessorId, D.Version, D.ConfigurationKey, D.Order, D.Targets, D.Operations, D.Cacheable});
+				}
+			}
+			J ScriptRoots = J::array();
+			for (const auto& R : Compiler.ScriptCompileExtensions.Roots)
+			{
+				ScriptRoots.push_back({R.Path, R.RegistrationEntry});
+			}
+			J InitialDeps = J::array();
+			for (const auto& Dep : Processing.InitialDependencies)
+			{
+				InitialDeps.push_back({Dep.Path, Dep.bExists, Application::ContentSha256(Dep.Content)});
+			}
+			J AnnotationDefs = J::array();
+			for (const auto& Def : Processing.AnnotationDefinitions)
+			{
+				AnnotationDefs.push_back({Def.Name, Def.Targets, Def.CaseSensitive});
+			}
+			J Providers = J::array();
+			for (const auto& Entry : Services.Providers)
+			{
+				if (Entry.second)
+				{
+					Providers.push_back({Entry.first, true, Entry.second->GetIdentity(), Entry.second->GetVersion(), Entry.second->IsDeterministic()});
+				}
+				else
+				{
+					Providers.push_back({Entry.first, false, "", "", false});
+				}
+			}
+			J AppCaps = J::array();
+			for (const auto& Cap : Services.Application.Capabilities)
+			{
+				AppCaps.push_back(Cap);
+			}
+			J ServicesPayload = {
+			    {"identity", Services.Identity},
+			    {"hostPlatformJson", Services.HostPlatformJson},
+			    {"launcherTemplate", Services.LauncherTemplate},
+			    {"launcherTemplates", Services.LauncherTemplates},
+			    {"allowProcess", Services.AllowProcess},
+			    {"allowScript", Services.AllowScript},
+			    {"packageWriter", {bool(Services.WriteModulePackage), Services.bModulePackageWriterDeterministic}},
+			    {"callbacks", {bool(Services.Pack), bool(Services.Deploy), bool(Services.LeaseDeployment), bool(Services.ValidateLockedDependencies)}},
+			    {"protection", Services.Protection ? Services.Protection->GetIdentity() : ""},
+			    {"application", {
+			        {"protection", Services.Application.Protection ? Services.Application.Protection->GetIdentity() : ""},
+			        {"environment", Services.Application.Environment ? Services.Application.Environment->GetExecutionFingerprint() : ""},
+			        {"cacheRoot", Services.Application.CacheRoot},
+			        {"dataRoot", Services.Application.DataRoot},
+			        {"stdlibPaths", Services.Application.StandardLibraryPaths},
+			        {"analysisOnly", Services.Application.AnalysisOnly},
+			        {"capabilities", AppCaps},
+			        {"hooks", {bool(Services.Application.ValidateTarget), bool(Services.Application.ValidateRequirements),
+			            bool(Services.Application.LoadEnvironment), bool(Services.Application.LoadExternalEnvironment),
+			            bool(Services.Application.PreparePackage)}}}},
+			    {"providers", Providers},
+			    {"compile", {
+			        {"imports", Imports},
+			        {"stdlibs", Stdlibs},
+			        {"defines", Defines},
+			        {"implicits", Implicits},
+			        {"macros", Macros},
+			        {"overlays", Overlays},
+			        {"circular", Compiler.bAllowCircularImports},
+			        {"projectAccess", Compiler.bAllowProjectWideAccess},
+			        {"modes", {Compiler.bUseEnvironmentImplicitImports, Compiler.bEmitCoroutineBytecode, Compiler.bBuildPreprocessLineMaps}},
+			        {"moduleEnvironment", Compiler.ModuleEnvironment ? Compiler.ModuleEnvironment->GetCompileFingerprint() : ""},
+			        {"processors", Processing.Registry ? Processing.Registry->GetFingerprint() : ""},
+			        {"processorConfiguration", Processing.ImplementationFingerprint},
+			        {"processingOptions", {Processing.MaxOperations, Processing.MaxSourceBytes, Processing.MaxInputBytes,
+			            Processing.MaxEvents, Processing.MaxDependencies, Processing.CommentRetention, Processing.WritableModules,
+			            Processing.bCacheable, bool(Processing.PrepareSource), bool(Processing.ReadDependency)}},
+			        {"initialDeps", InitialDeps},
+			        {"annotationDefs", AnnotationDefs},
+			        {"constantLimits", {Constants.MaxWork, Constants.MaxCallDepth, Constants.MaxExpressionDepth,
+			            Constants.MaxMemoryBytes, Constants.MaxCacheBytes}},
+			        {"annotationLimits", {Annotation.MaxOperations, Annotation.MaxSourceBytes, Annotation.MaxProcessorsPerAnnotation,
+			            bool(Annotation.ReadDependency)}},
+			        {"annotations", Annotations},
+			        {"scriptExtensions", {Compiler.ScriptCompileExtensions.Configuration, Compiler.ScriptCompileExtensions.BindingConfiguration,
+			            Compiler.ScriptCompileExtensions.VmBackendPath, Compiler.ScriptCompileExtensions.bDisableVmBackend,
+			            bool(Compiler.ScriptCompileExtensions.VmBackendFactory), ScriptRoots}}}},
+			};
+			Out.ServicesDigest = Application::ContentSha256(ServicesPayload.dump());
+			Out.LiveBindingProof = ComputeLiveHostBindingProofImpl(Services, &Out.CompileBindingsCatalogSha256);
+			return Out;
+		}
+
+		FPlanVerificationResult VerifyPlanCurrent(const FBuildPlan::FImpl& Plan,
+		    const FBuildRequest& Request, const FServices& Services)
+		{
+			GVerifyCalls.fetch_add(1, std::memory_order_relaxed);
+			try
+			{
+				if (Request.CheckCancelled)
+				{
+					Request.CheckCancelled();
+				}
+				const auto Current = CollectNormalizedPlanInputs(Request, Services);
+				if (Current != Plan.NormalizedInputs)
+				{
+					GVerifyStaleHits.fetch_add(1, std::memory_order_relaxed);
+					return {FPlanVerificationResult::EStatus::Stale, "normalized-inputs-changed"};
+				}
+				if (Plan.bHasDynamicPlanChecks)
+				{
+					GVerifyReplanFallbacks.fetch_add(1, std::memory_order_relaxed);
+					return {FPlanVerificationResult::EStatus::NeedsReplan, "dynamic-plan-checks"};
+				}
+				auto Limits = Request.Limits;
+				Limits.Content.CheckCancelled = Request.CheckCancelled;
+				for (const auto& MissingPath : Plan.MissingCandidates)
+				{
+					if (Request.CheckCancelled)
+					{
+						Request.CheckCancelled();
+					}
+					std::error_code StatusError;
+					const auto Status = fs::symlink_status(PathUtil::FromUtf8(MissingPath), StatusError);
+					if ((StatusError && StatusError != std::errc::no_such_file_or_directory) ||
+					    (!StatusError && fs::exists(Status)))
+					{
+						GVerifyStaleHits.fetch_add(1, std::memory_order_relaxed);
+						return {FPlanVerificationResult::EStatus::Stale, "missing-candidate-changed"};
+					}
+				}
+				for (const auto& Input : Plan.Inputs)
+				{
+					if (Request.CheckCancelled)
+					{
+						Request.CheckCancelled();
+					}
+					const auto Path = PathUtil::FromUtf8(Input.first);
+					if (Fingerprint(Path, Limits) != Input.second)
+					{
+						GVerifyStaleHits.fetch_add(1, std::memory_order_relaxed);
+						return {FPlanVerificationResult::EStatus::Stale, "input-changed"};
+					}
+				}
+				std::vector<fs::path> SearchRootPaths;
+				SearchRootPaths.reserve(Plan.SearchRoots.size());
+				for (const auto& RootText : Plan.SearchRoots)
+				{
+					SearchRootPaths.push_back(PathUtil::FromUtf8(RootText));
+				}
+				const auto CurrentScanned = ScanSearchRoots(
+				    SearchRootPaths,
+				    Plan.Request.ProjectRoot,
+				    PathUtil::FromUtf8(Plan.OutputRoot),
+				    Plan.NormalizedInputs.ExcludedDirectories,
+				    Plan.NormalizedInputs.SourceExtensions,
+				    Request.CheckCancelled);
+				if (CurrentScanned != Plan.ScannedSourceFiles)
+				{
+					GVerifyStaleHits.fetch_add(1, std::memory_order_relaxed);
+					return {FPlanVerificationResult::EStatus::Stale, "search-roots-changed"};
+				}
+				GVerifyCurrentHits.fetch_add(1, std::memory_order_relaxed);
+				return {FPlanVerificationResult::EStatus::Current, {}};
+			}
+			catch (const FFailure&)
+			{
+				GVerifyReplanFallbacks.fetch_add(1, std::memory_order_relaxed);
+				return {FPlanVerificationResult::EStatus::NeedsReplan, "verification-failure"};
+			}
+			catch (const std::exception&)
+			{
+				GVerifyReplanFallbacks.fetch_add(1, std::memory_order_relaxed);
+				return {FPlanVerificationResult::EStatus::NeedsReplan, "verification-exception"};
+			}
+		}
+
+		FPlanVerificationResult VerifyPlanCurrent(const FBuildPlan& Plan,
+		    const FBuildRequest& Request, const FServices& Services)
+		{
+			return VerifyPlanCurrent(FPlanAccess::Impl(Plan), Request, Services);
+		}
+
+		FBuildPlanVerificationStatistics GetBuildPlanVerificationStatistics() noexcept
+		{
+			return {
+			    GVerifyCalls.load(std::memory_order_relaxed),
+			    GVerifyCurrentHits.load(std::memory_order_relaxed),
+			    GVerifyStaleHits.load(std::memory_order_relaxed),
+			    GVerifyReplanFallbacks.load(std::memory_order_relaxed),
+			    GFullPlanCalls.load(std::memory_order_relaxed),
+			};
+		}
+	}
+
 	std::string FBuildPlan::ToJson() const
 	{
 		J Targets = J::array();
@@ -183,6 +692,7 @@ namespace VeroScript::Build
 	bool FBuilder::Plan(const FBuildRequest& Request, const FServices& Services,
 	    std::shared_ptr<const FBuildPlan>& Out, FDiagnostic& Error)
 	{
+		GFullPlanCalls.fetch_add(1, std::memory_order_relaxed);
 		Out.reset();
 		std::string Current;
 		try
@@ -190,8 +700,9 @@ namespace VeroScript::Build
 			auto P = std::make_shared<FBuildPlan::FImpl>();
 			P->Request = Request;
 			P->Services = Services;
-			const auto ExcludedDirectories = ScanExclusions(Request);
-			const auto SourceExtensions = ScanExtensions(Request);
+			P->NormalizedInputs = CollectNormalizedPlanInputs(Request, Services);
+			const auto& ExcludedDirectories = P->NormalizedInputs.ExcludedDirectories;
+			const auto& SourceExtensions = P->NormalizedInputs.SourceExtensions;
 			const auto FreezePaths = [](const auto& Source, auto& Storage, auto& Views)
 			{
 				for (const auto V : Source)
@@ -433,6 +944,7 @@ namespace VeroScript::Build
 					const auto LauncherMode = Launcher.at("mode").get<std::string>();
 					if (K == "bundle" && T.contains("environment") && T.at("environment").value("provision", "") == "locked")
 					{
+						P->bHasDynamicPlanChecks = true;
 						if (!P->Platform.is_object())
 						{
 							Fail("bundle-target", "locked external provisioning requires an explicit target platform");
@@ -500,6 +1012,10 @@ namespace VeroScript::Build
 										Fail("locked-vendor-signature", "locked vendor signature sidecar must be a physical file within the release root", Vendor.RelativePath + ".sig.json");
 									}
 									Snapshot(SidecarPath, P->Inputs, P->Request.Limits);
+								}
+								else
+								{
+									P->MissingCandidates.insert(NativePathText(SidecarPath.lexically_normal()));
 								}
 							}
 						}
@@ -630,6 +1146,7 @@ namespace VeroScript::Build
 					}
 					else
 					{
+						P->bHasDynamicPlanChecks = true;
 						const auto I = Services.Providers.find(Provider);
 						if (I == Services.Providers.end() || !I->second || I->second->GetIdentity().empty() || I->second->GetVersion().empty())
 						{
@@ -650,9 +1167,14 @@ namespace VeroScript::Build
 			}
 			for (const auto* Name : {"veroscript-project.json", "veroscript.lock"})
 			{
-				if (fs::exists(Root / Name))
+				const auto Candidate = (Root / Name).lexically_normal();
+				if (fs::exists(Candidate))
 				{
-					Snapshot(Root / Name, P->Inputs, P->Request.Limits);
+					Snapshot(Candidate, P->Inputs, P->Request.Limits);
+				}
+				else
+				{
+					P->MissingCandidates.insert(NativePathText(Candidate));
 				}
 			}
 			std::set<fs::path> SearchRoots{Root};
@@ -681,50 +1203,24 @@ namespace VeroScript::Build
 					}
 				}
 			}
-			std::set<std::string> ScannedDirectories;
-			const auto SkipDirectory = [&](const fs::path& Path)
+			std::vector<fs::path> SearchRootList(SearchRoots.begin(), SearchRoots.end());
+			P->SearchRoots.reserve(SearchRootList.size());
+			for (const auto& SearchRoot : SearchRootList)
 			{
-				return ExcludedDirectories.count(PathUtil::LexicalIdentityKey(NativePathText(Path.filename()))) ||
-				    Under(Path, Output) || !ScannedDirectories.insert(PhysicalIdentity(Path)).second;
-			};
-			for (const auto& SearchRoot : SearchRoots)
+				P->SearchRoots.push_back(NativePathText(SearchRoot));
+			}
+			P->ScannedSourceFiles = ScanSearchRoots(
+			    SearchRootList,
+			    P->Request.ProjectRoot,
+			    Output,
+			    ExcludedDirectories,
+			    SourceExtensions,
+			    Request.CheckCancelled);
+			for (const auto& ScannedFile : P->ScannedSourceFiles)
 			{
-				Physical(SearchRoot);
-				if (PathUtil::Equal(NativePathText(SearchRoot), P->Request.ProjectRoot))
+				if (!P->Inputs.count(ScannedFile))
 				{
-					if (!ScannedDirectories.insert(PhysicalIdentity(SearchRoot)).second)
-					{
-						continue;
-					}
-				}
-				else if (SkipDirectory(SearchRoot))
-				{
-					continue;
-				}
-				for (auto I = fs::recursive_directory_iterator(TreePath(SearchRoot)); I != fs::recursive_directory_iterator(); ++I)
-				{
-					if (Request.CheckCancelled)
-					{
-						Request.CheckCancelled();
-					}
-					const auto& Path = I->path();
-					if (I->is_symlink() || (I->is_directory() && SkipDirectory(Path)))
-					{
-						I.disable_recursion_pending();
-					}
-					else if (I->is_regular_file() && SourceExtensions.count(PathUtil::LexicalIdentityKey(NativePathText(Path.extension()))))
-					{
-						#if defined(_WIN32)
-						// Keep the same input spelling as explicitly resolved paths.
-						const auto Input = PathUtil::FromUtf8(PathUtil::ToUtf8(Path));
-						#else
-						const auto& Input = Path;
-						#endif
-						if (!P->Inputs.count(NativePathText(Input)))
-						{
-							Snapshot(Input, P->Inputs, P->Request.Limits);
-						}
-					}
+					Snapshot(PathUtil::FromUtf8(ScannedFile), P->Inputs, P->Request.Limits);
 				}
 			}
 			J HostCompile = J::object();
@@ -752,12 +1248,7 @@ namespace VeroScript::Build
 			HostCompile["modes"] = {Compiler.bUseEnvironmentImplicitImports, Compiler.bEmitCoroutineBytecode, Compiler.bBuildPreprocessLineMaps};
 			if (Compiler.Bindings && !Services.Identity.empty())
 			{
-				std::string Catalog;
-				if (!ExportBindingCatalogJson(*Compiler.Bindings, Catalog))
-				{
-					Fail("binding-catalog", "cannot fingerprint the build binding catalog");
-				}
-				HostCompile["bindingCatalog"] = Application::ContentSha256(Catalog);
+				HostCompile["bindingCatalog"] = P->NormalizedInputs.CompileBindingsCatalogSha256;
 				HostCompile["bindingRevision"] = Compiler.Bindings->GetRevision();
 			}
 			HostCompile["annotations"] = J::array();
@@ -781,27 +1272,35 @@ namespace VeroScript::Build
 				HostCompile["scriptRoots"].push_back({R.Path, R.RegistrationEntry});
 			}
 			// Compile-only environment key used to prove program/entry.bin equivalence across archive-only resource edits.
-			P->CompileEnvironmentKey = Application::ContentSha256(J{{"cacheRevision", 6}, {"profile", Request.Profile}, {"platform", P->Platform},
-			    {"packageWriter", {bool(Services.WriteModulePackage), Services.bModulePackageWriterDeterministic}},
-			    {"environment", Services.Identity}, {"core", VEROSCRIPT_CORE_IMPLEMENTATION_ID},
-			    {"compilePaths", {P->ImportPaths, P->StdlibPaths, P->Defines, P->ImplicitImports}},
-			    {"moduleEnvironment", Services.Compile.ModuleEnvironment ? Services.Compile.ModuleEnvironment->GetCompileFingerprint() : ""},
-			    {"circular", Services.Compile.bAllowCircularImports}, {"projectAccess", Services.Compile.bAllowProjectWideAccess},
-			    {"hostCompile", HostCompile}}
-			        .dump());
+			J CompileKeyPayload = MakeCommonBuildKeyFields(BuildCacheRevision, Request, *P, Services, HostCompile);
+			P->CompileEnvironmentKey = Application::ContentSha256(CompileKeyPayload.dump());
+			// Discovery environment key: preserves target, search order, processing config, limits,
+			// host identity and providers, while excluding scanned source file content hashes so
+			// body-only edits can be screened independently of FBuildPlan::GetIdentity().
+			J DiscoveryEnvPayload = CompileKeyPayload;
+			DiscoveryEnvPayload["config"] = P->Configuration;
+			DiscoveryEnvPayload["roots"] = {P->Request.ProjectRoot, P->Request.BuildFile, P->OutputRoot};
+			DiscoveryEnvPayload["order"] = P->Order;
+			DiscoveryEnvPayload["searchRoots"] = P->SearchRoots;
+			DiscoveryEnvPayload["sourceScan"] = {ExcludedDirectories, SourceExtensions};
+			DiscoveryEnvPayload["limits"] = P->NormalizedInputs.LimitsDigest;
+			DiscoveryEnvPayload["applicationEnvironment"] = Services.Application.Environment ? Services.Application.Environment->GetExecutionFingerprint() : "";
+			DiscoveryEnvPayload["providers"] = P->ProviderIdentities;
+			DiscoveryEnvPayload["versions"] = P->ProviderVersions;
+			DiscoveryEnvPayload["protection"] = Services.Protection ? Services.Protection->GetIdentity() : "";
+			P->DiscoveryEnvironmentKey = Application::ContentSha256(DiscoveryEnvPayload.dump());
 			// Assembly rule changes must not reuse receipts from the previous pipeline.
-			P->Identity = Application::ContentSha256(J{{"cacheRevision", 6}, {"config", P->Configuration}, {"profile", Request.Profile}, {"platform", P->Platform},
-			    {"roots", {P->Request.ProjectRoot, P->Request.BuildFile, P->OutputRoot}}, {"order", P->Order},
-			    {"sourceScan", {ExcludedDirectories, SourceExtensions}},
-			    {"packageWriter", {bool(Services.WriteModulePackage), Services.bModulePackageWriterDeterministic}},
-			    {"applicationEnvironment", Services.Application.Environment ? Services.Application.Environment->GetExecutionFingerprint() : ""},
-			    {"environment", Services.Identity}, {"core", VEROSCRIPT_CORE_IMPLEMENTATION_ID}, {"inputs", P->Inputs},
-			    {"compilePaths", {P->ImportPaths, P->StdlibPaths, P->Defines, P->ImplicitImports}},
-			    {"moduleEnvironment", Services.Compile.ModuleEnvironment ? Services.Compile.ModuleEnvironment->GetCompileFingerprint() : ""},
-			    {"circular", Services.Compile.bAllowCircularImports}, {"projectAccess", Services.Compile.bAllowProjectWideAccess},
-			    {"hostCompile", HostCompile},
-			    {"providers", P->ProviderIdentities}, {"versions", P->ProviderVersions}, {"protection", Services.Protection ? Services.Protection->GetIdentity() : ""}}
-			        .dump());
+			J PlanIdentityPayload = std::move(CompileKeyPayload);
+			PlanIdentityPayload["config"] = P->Configuration;
+			PlanIdentityPayload["roots"] = {P->Request.ProjectRoot, P->Request.BuildFile, P->OutputRoot};
+			PlanIdentityPayload["order"] = P->Order;
+			PlanIdentityPayload["sourceScan"] = {ExcludedDirectories, SourceExtensions};
+			PlanIdentityPayload["applicationEnvironment"] = Services.Application.Environment ? Services.Application.Environment->GetExecutionFingerprint() : "";
+			PlanIdentityPayload["inputs"] = P->Inputs;
+			PlanIdentityPayload["providers"] = P->ProviderIdentities;
+			PlanIdentityPayload["versions"] = P->ProviderVersions;
+			PlanIdentityPayload["protection"] = Services.Protection ? Services.Protection->GetIdentity() : "";
+			P->Identity = Application::ContentSha256(PlanIdentityPayload.dump());
 			Out = std::shared_ptr<const FBuildPlan>(new FBuildPlan(std::move(P)));
 			Error = {};
 			return true;

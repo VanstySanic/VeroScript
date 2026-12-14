@@ -71,6 +71,15 @@ namespace VeroScript
 		{
 			return false;
 		}
+		if (LooksLikeDecltypeTypeAt(Index))
+		{
+			if (!TrySkipDecltypeTypeTokens(Index))
+			{
+				return false;
+			}
+			SkipDynamicArraySuffix();
+			return true;
+		}
 		if (Tokens[Index].Kind == ETokenKind::Keyword && (Tokens[Index].Lexeme == "fn" || Tokens[Index].Lexeme == "function"))
 		{
 			++Index;
@@ -272,15 +281,24 @@ namespace VeroScript
 	    FTemplateParameterList PrefixTemplateParameters)
 	{
 		const auto PreviousValues = ActiveValueParams;
+		const auto PreviousTypePacks = ActiveTypePackParams;
+		const auto PreviousValuePacks = ActiveValuePackParams;
 		struct FValueScope
 		{
 			~FValueScope()
 			{
 				Values = std::move(Previous);
+				TypePacks = std::move(SavedTypePacks);
+				ValuePacks = std::move(SavedValuePacks);
 			}
 			std::unordered_map<std::string, FTemplateParameter>& Values;
+			std::unordered_set<std::string>& TypePacks;
+			std::unordered_set<std::string>& ValuePacks;
 			std::unordered_map<std::string, FTemplateParameter> Previous;
-		} ValueScope{ActiveValueParams, PreviousValues};
+			std::unordered_set<std::string> SavedTypePacks;
+			std::unordered_set<std::string> SavedValuePacks;
+		} ValueScope{ActiveValueParams, ActiveTypePackParams, ActiveValuePackParams,
+		    PreviousValues, PreviousTypePacks, PreviousValuePacks};
 		const FSourceLocation Location = Peek().Location;
 		FFunctionDecl Function;
 		bool HasConstexpr = false;
@@ -331,6 +349,14 @@ namespace VeroScript
 			if (Parameter.Kind == ETemplateParameterKind::Value)
 			{
 				ActiveValueParams.emplace(Parameter.Name, Parameter);
+				if (Parameter.bIsParameterPack)
+				{
+					ActiveValuePackParams.insert(Parameter.Name);
+				}
+			}
+			else if (Parameter.bIsParameterPack)
+			{
+				ActiveTypePackParams.insert(Parameter.Name);
 			}
 		}
 		if (bHasTemplatePrefix)
@@ -366,23 +392,16 @@ namespace VeroScript
 			}
 		};
 
-		Function.ReturnType = ParseReturnTypeName();
+		Function.ReturnType = ParseReturnTypeSpec(Function.ReturnPlaceholder, true, true);
 		if (bHasError)
 		{
 			ClearTypeParams();
 			return false;
 		}
-		if (Function.ReturnType == "auto")
-		{
-			ClearTypeParams();
-			ReportErrorAt(
-			    Previous(),
-			    "function return type cannot be 'auto'; use an explicit type");
-			return false;
-		}
 
 		std::string OperatorName;
-		if (MatchOperatorMethodName(OperatorName))
+		const bool bIsOperator = MatchOperatorMethodName(OperatorName);
+		if (bIsOperator)
 		{
 			Function.Name = QualifyDeclName(OperatorName);
 		}
@@ -395,6 +414,13 @@ namespace VeroScript
 		else
 		{
 			Function.Name = QualifyDeclName(std::string(Previous().Lexeme));
+		}
+		const bool bIsMainFunction = (Function.Name == "main");
+		if (bIsMainFunction && Function.ReturnPlaceholder.IsPlaceholder())
+		{
+			ClearTypeParams();
+			ReportErrorAt(Function.ReturnPlaceholder.Location, "entry function 'main' must have an explicit return type");
+			return false;
 		}
 		if (bHasTemplatePrefix && CheckSymbol("<"))
 		{
@@ -473,12 +499,15 @@ namespace VeroScript
 				const bool bLeadingConst = MatchOptionalConst();
 				const bool bLeadingRef = MatchOptionalRef();
 				Param.bIsRef = bLeadingRef;
+				const std::size_t ParamTypeBegin = Current;
+				const FSourceLocation ParamTypeLoc = Peek().Location;
 				Param.TypeName = ParseTypeName();
 				if (bHasError)
 				{
 					ClearTypeParams();
 					return false;
 				}
+				const bool bTrailingConstBeforeFinalize = Check(ETokenKind::Keyword) && Peek().Lexeme == "const";
 				FinalizeParsedDeclQualifiers(Param.TypeName, Param.bIsConst, bLeadingConst, bLeadingRef, false);
 				if (!ParseParamArraySuffix(Param.TypeName))
 				{
@@ -489,6 +518,56 @@ namespace VeroScript
 				{
 					ClearTypeParams();
 					return false;
+				}
+				const std::string BareParamType = std::string(Runtime::StripLeadingConstQualifier(Param.TypeName));
+				if (BareParamType == "auto")
+				{
+					if (bIsMainFunction || bIsOperator)
+					{
+						ClearTypeParams();
+						ReportErrorAt(ParamTypeLoc, "shorthand 'auto' parameter is not allowed on 'main' or operator declarations");
+						return false;
+					}
+					if (Function.TemplateParameters.HasOwnParameterPack())
+					{
+						ClearTypeParams();
+						ReportErrorAt(ParamTypeLoc, "cannot append shorthand 'auto' parameter after a template parameter pack");
+						return false;
+					}
+					Param.bIsShorthandAuto = true;
+					Param.TypePlaceholder.Kind = EPlaceholderKind::Auto;
+					Param.TypePlaceholder.bLeadingConst = bLeadingConst;
+					Param.TypePlaceholder.bTrailingConst = bTrailingConstBeforeFinalize;
+					Param.TypePlaceholder.bIsRef = Param.bIsRef;
+					Param.TypePlaceholder.Location = ParamTypeLoc;
+					if (!SourceText.empty() && Current > ParamTypeBegin)
+					{
+						Param.TypePlaceholder.SourceRange = CaptureSourceRange(ParamTypeBegin, Current);
+					}
+					for (const auto& ExistingDefault : Function.TypeParamDefaults)
+					{
+						if (!ExistingDefault.empty())
+						{
+							ClearTypeParams();
+							ReportErrorAt(ParamTypeLoc, "shorthand 'auto' parameter cannot follow a defaulted template parameter");
+							return false;
+						}
+					}
+					std::vector<FTemplateParameter> Existing = Function.TemplateParameters.GetParameters();
+					const std::size_t EnclosingCount = Function.TemplateParameters.GetEnclosingCount();
+					const std::string SyntheticName = "$auto_param_" + std::to_string(Existing.size());
+					FTemplateParameter Synthetic;
+					Synthetic.Name = SyntheticName;
+					Synthetic.Id = std::string(FileLabel) + ":shorthand:" + std::to_string(ParamTypeLoc.Line) + ":" + std::to_string(ParamTypeLoc.Column) + ":" + SyntheticName;
+					Synthetic.Kind = ETemplateParameterKind::Type;
+					Synthetic.Namespace = ActiveNamespacePrefix;
+					Synthetic.Location = ParamTypeLoc;
+					Synthetic.bIsAnonymousShorthand = true;
+					Existing.push_back(std::move(Synthetic));
+					Function.TemplateParameters.Assign(std::move(Existing), EnclosingCount);
+					Function.TypeParams.push_back(SyntheticName);
+					Function.TypeParamDefaults.emplace_back();
+					Param.ShorthandParamName = SyntheticName;
 				}
 				if (!ParseOptionalParamVariadic(Param, true))
 				{
@@ -505,6 +584,12 @@ namespace VeroScript
 				if (!ParseArraySuffix(Param.TypeName))
 				{
 					ClearTypeParams();
+					return false;
+				}
+				if (Param.bIsShorthandAuto && Param.TypeName.find('[') != std::string::npos)
+				{
+					ClearTypeParams();
+					ReportErrorAt(ParamTypeLoc, "shorthand 'auto' parameter cannot have an array suffix");
 					return false;
 				}
 				if (Param.bIsVariadic && CheckSymbol("["))
@@ -533,6 +618,27 @@ namespace VeroScript
 			ClearTypeParams();
 			ReportErrorAt(Peek(), "expected ')' after parameters");
 			return false;
+		}
+
+		if (CheckSymbol("->"))
+		{
+			if (bIsMainFunction || bIsOperator)
+			{
+				ClearTypeParams();
+				ReportErrorAt(Peek(), "trailing return type '->' is not allowed on 'main' or operator declarations");
+				return false;
+			}
+			if (!ParseOptionalTrailingReturnType(
+			        Function.ReturnPlaceholder,
+			        Function.ReturnType,
+			        Function.bHasTrailingReturn,
+			        Function.TrailingReturnArrowLocation,
+			        Function.TrailingReturnRange,
+			        false))
+			{
+				ClearTypeParams();
+				return false;
+			}
 		}
 
 		if (Function.Name.rfind("operator", 0) == 0 || Function.Name.find(".operator") != std::string::npos)
@@ -1544,7 +1650,8 @@ namespace VeroScript
 			}
 			if (Check(ETokenKind::Keyword) && Peek().Lexeme == "template")
 			{
-				if (!ParseTemplateMember(StructDecl.Methods, MemberAccess, std::move(MemberMeta), false))
+				if (!ParseTemplateMember(StructDecl.Methods, MemberAccess, std::move(MemberMeta), false,
+				        &StructDecl.Constructors, TypeNameLeaf(StructDecl.Name)))
 				{
 					ClearTypeParams();
 					return false;
@@ -1930,7 +2037,8 @@ namespace VeroScript
 			}
 			if (Check(ETokenKind::Keyword) && Peek().Lexeme == "template")
 			{
-				if (!ParseTemplateMember(ClassDecl.Methods, MemberAccess, std::move(MemberMeta), false))
+				if (!ParseTemplateMember(ClassDecl.Methods, MemberAccess, std::move(MemberMeta), false,
+				        &ClassDecl.Constructors, TypeNameLeaf(ClassDecl.Name)))
 				{
 					ClearTypeParams();
 					return false;
@@ -3559,6 +3667,7 @@ namespace VeroScript
 			std::vector<std::string>& Names;
 		} Scope{ActiveTypeParams, Activated};
 		bool SawDefault = false;
+		bool SawPack = false;
 		if (CheckSymbol(">") || CheckSymbol(">>"))
 		{
 			ReportErrorAt(Peek(), "template parameter list cannot be empty");
@@ -3567,102 +3676,152 @@ namespace VeroScript
 		do
 		{
 			CheckAnalysisCancellation();
+			if (SawPack)
+			{
+				ReportErrorAt(Peek(), "template parameter pack must be the last parameter in its template parameter list");
+				return false;
+			}
 			FTemplateParameter Parameter;
 			Parameter.Location = Peek().Location;
 			Parameter.Namespace = ActiveNamespacePrefix;
-			auto ValueTypeEnd = Current;
-			const bool TypedValue = TrySkipTypeNameTokens(ValueTypeEnd) && ValueTypeEnd < Tokens.size() && Tokens[ValueTypeEnd].Kind == ETokenKind::Identifier;
-			const bool Introducer = (Check(ETokenKind::Keyword) && Peek().Lexeme == "class") || (Check(ETokenKind::Identifier) && Peek().Lexeme == "typename");
-			// Also detect qualified/unqualified concept or deferred lead `[::] Ident (:: Ident)* Ident`
-			// because TrySkipTypeNameTokens may not recognize concept names as types.
-			std::size_t ConceptLeadEnd = Current;
-			std::string ConceptLeadText;
-			bool bHasSimpleLead = false;
-			if (!Introducer)
+			const bool bLeadingEllipsis = MatchSymbol("...");
+			if (bLeadingEllipsis)
 			{
-				std::size_t Scan = Current;
-				if (Scan < Tokens.size() && Tokens[Scan].Kind == ETokenKind::Symbol && Tokens[Scan].Lexeme == "::")
+				// `template<...Ts>` / `count<...Ts>(...)`
+				Parameter.Kind = ETemplateParameterKind::Type;
+				Parameter.bIsParameterPack = true;
+			}
+			else
+			{
+				auto ValueTypeEnd = Current;
+				const bool bSkippedType = TrySkipTypeNameTokens(ValueTypeEnd);
+				const bool bValuePack = bSkippedType && ValueTypeEnd + 1 < Tokens.size() &&
+				    Tokens[ValueTypeEnd].Lexeme == "..." && Tokens[ValueTypeEnd + 1].Kind == ETokenKind::Identifier;
+				const bool TypedValue = bValuePack ||
+				    (bSkippedType && ValueTypeEnd < Tokens.size() && Tokens[ValueTypeEnd].Kind == ETokenKind::Identifier);
+				const bool Introducer = (Check(ETokenKind::Keyword) && Peek().Lexeme == "class") || (Check(ETokenKind::Identifier) && Peek().Lexeme == "typename");
+				// Also detect qualified/unqualified concept or deferred lead `[::] Ident (:: Ident)* [...] Ident`
+				// because TrySkipTypeNameTokens may not recognize concept names as types.
+				std::size_t ConceptLeadEnd = Current;
+				std::string ConceptLeadText;
+				bool bHasSimpleLead = false;
+				bool bSimpleLeadPack = false;
+				if (!Introducer)
 				{
-					ConceptLeadText = "::";
-					++Scan;
-				}
-				if (Scan < Tokens.size() && Tokens[Scan].Kind == ETokenKind::Identifier)
-				{
-					ConceptLeadText.append(Tokens[Scan].Lexeme);
-					++Scan;
-					while (Scan + 1 < Tokens.size() && Tokens[Scan].Kind == ETokenKind::Symbol && Tokens[Scan].Lexeme == "::" &&
-					    Tokens[Scan + 1].Kind == ETokenKind::Identifier)
+					std::size_t Scan = Current;
+					if (Scan < Tokens.size() && Tokens[Scan].Kind == ETokenKind::Symbol && Tokens[Scan].Lexeme == "::")
 					{
-						ConceptLeadText += "::";
-						ConceptLeadText.append(Tokens[Scan + 1].Lexeme);
-						Scan += 2;
+						ConceptLeadText = "::";
+						++Scan;
 					}
 					if (Scan < Tokens.size() && Tokens[Scan].Kind == ETokenKind::Identifier)
 					{
-						ConceptLeadEnd = Scan;
-						bHasSimpleLead = true;
+						ConceptLeadText.append(Tokens[Scan].Lexeme);
+						++Scan;
+						while (Scan + 1 < Tokens.size() && Tokens[Scan].Kind == ETokenKind::Symbol && Tokens[Scan].Lexeme == "::" &&
+						    Tokens[Scan + 1].Kind == ETokenKind::Identifier)
+						{
+							ConceptLeadText += "::";
+							ConceptLeadText.append(Tokens[Scan + 1].Lexeme);
+							Scan += 2;
+						}
+						const std::size_t LeadEndCandidate = Scan;
+						bool bPackMarker = false;
+						if (Scan < Tokens.size() && Tokens[Scan].Lexeme == "...")
+						{
+							bPackMarker = true;
+							++Scan;
+						}
+						if (Scan < Tokens.size() && Tokens[Scan].Kind == ETokenKind::Identifier)
+						{
+							ConceptLeadEnd = LeadEndCandidate;
+							bHasSimpleLead = true;
+							bSimpleLeadPack = bPackMarker;
+						}
 					}
 				}
-			}
-			if (Introducer)
-			{
-				Advance();
-			}
-			else if (TypedValue || bHasSimpleLead)
-			{
-				const std::size_t LeadStart = Current;
-				const bool bUseSimpleLead = bHasSimpleLead && ActiveTypeParams.count(ConceptLeadText) == 0 &&
-				    !ParserDetail::IsTypeKeyword(ConceptLeadText);
-				if (bUseSimpleLead)
+				if (Introducer)
 				{
-					const auto Class = ClassifyTemplateParamLead(ConceptLeadText);
-					if (Class.bMatchesConcept && !Class.bMatchesType)
+					Advance();
+					if (MatchSymbol("..."))
 					{
-						Current = ConceptLeadEnd;
-						Parameter.Kind = ETemplateParameterKind::Type;
-						Parameter.ConceptConstraintName = ConceptLeadText;
-						if (!SourceText.empty() && ConceptLeadEnd > LeadStart)
+						Parameter.bIsParameterPack = true;
+					}
+				}
+				else if (TypedValue || bHasSimpleLead)
+				{
+					const std::size_t LeadStart = Current;
+					const bool bUseSimpleLead = bHasSimpleLead && ActiveTypeParams.count(ConceptLeadText) == 0 &&
+					    !ParserDetail::IsTypeKeyword(ConceptLeadText);
+					if (bUseSimpleLead)
+					{
+						const auto Class = ClassifyTemplateParamLead(ConceptLeadText);
+						if (Class.bMatchesConcept && !Class.bMatchesType)
 						{
-							Parameter.ConceptConstraintRange = CaptureSourceRange(LeadStart, ConceptLeadEnd);
+							Current = ConceptLeadEnd;
+							if (bSimpleLeadPack)
+							{
+								MatchSymbol("...");
+								Parameter.bIsParameterPack = true;
+							}
+							Parameter.Kind = ETemplateParameterKind::Type;
+							Parameter.ConceptConstraintName = ConceptLeadText;
+							if (!SourceText.empty() && ConceptLeadEnd > LeadStart)
+							{
+								Parameter.ConceptConstraintRange = CaptureSourceRange(LeadStart, ConceptLeadEnd);
+							}
+							else
+							{
+								Parameter.ConceptConstraintRange.Position.Begin = {std::string(FileLabel), Tokens[LeadStart].Location.Line, Tokens[LeadStart].Location.Column};
+								const FToken& EndTok = ConceptLeadEnd > 0 ? Tokens[ConceptLeadEnd - 1] : Tokens[LeadStart];
+								Parameter.ConceptConstraintRange.Position.End = {std::string(FileLabel), EndTok.Location.Line, EndTok.Location.Column};
+							}
+						}
+						else if (Class.bMatchesType && !Class.bMatchesConcept)
+						{
+							Parameter.Kind = ETemplateParameterKind::Value;
+							Parameter.ValueTypeName = ParseTypeName();
+							if (bHasError) return false;
+							if (MatchSymbol("..."))
+							{
+								Parameter.bIsParameterPack = true;
+							}
 						}
 						else
 						{
-							Parameter.ConceptConstraintRange.Position.Begin = {std::string(FileLabel), Tokens[LeadStart].Location.Line, Tokens[LeadStart].Location.Column};
-							const FToken& EndTok = ConceptLeadEnd > 0 ? Tokens[ConceptLeadEnd - 1] : Tokens[LeadStart];
-							Parameter.ConceptConstraintRange.Position.End = {std::string(FileLabel), EndTok.Location.Line, EndTok.Location.Column};
+							// Ambiguous (both concept & type at same priority) or not yet resolved:
+							// defer final disambiguation/diagnostics to ProgramPreparation.
+							Current = ConceptLeadEnd;
+							if (bSimpleLeadPack)
+							{
+								MatchSymbol("...");
+								Parameter.bIsParameterPack = true;
+							}
+							Parameter.Kind = ETemplateParameterKind::Type;
+							Parameter.bPendingShorthandDisambiguation = true;
+							Parameter.PendingLeadingName = ConceptLeadText;
+							if (!SourceText.empty() && ConceptLeadEnd > LeadStart)
+							{
+								Parameter.ConceptConstraintRange = CaptureSourceRange(LeadStart, ConceptLeadEnd);
+							}
+							else
+							{
+								Parameter.ConceptConstraintRange.Position.Begin = {std::string(FileLabel), Tokens[LeadStart].Location.Line, Tokens[LeadStart].Location.Column};
+								const FToken& EndTok = ConceptLeadEnd > 0 ? Tokens[ConceptLeadEnd - 1] : Tokens[LeadStart];
+								Parameter.ConceptConstraintRange.Position.End = {std::string(FileLabel), EndTok.Location.Line, EndTok.Location.Column};
+							}
 						}
 					}
-					else if (Class.bMatchesType && !Class.bMatchesConcept)
+					else
 					{
 						Parameter.Kind = ETemplateParameterKind::Value;
 						Parameter.ValueTypeName = ParseTypeName();
 						if (bHasError) return false;
-					}
-					else
-					{
-						// Ambiguous (both concept & type at same priority) or not yet resolved:
-						// defer final disambiguation/diagnostics to ProgramPreparation.
-						Current = ConceptLeadEnd;
-						Parameter.Kind = ETemplateParameterKind::Type;
-						Parameter.bPendingShorthandDisambiguation = true;
-						Parameter.PendingLeadingName = ConceptLeadText;
-						if (!SourceText.empty() && ConceptLeadEnd > LeadStart)
+						if (MatchSymbol("..."))
 						{
-							Parameter.ConceptConstraintRange = CaptureSourceRange(LeadStart, ConceptLeadEnd);
-						}
-						else
-						{
-							Parameter.ConceptConstraintRange.Position.Begin = {std::string(FileLabel), Tokens[LeadStart].Location.Line, Tokens[LeadStart].Location.Column};
-							const FToken& EndTok = ConceptLeadEnd > 0 ? Tokens[ConceptLeadEnd - 1] : Tokens[LeadStart];
-							Parameter.ConceptConstraintRange.Position.End = {std::string(FileLabel), EndTok.Location.Line, EndTok.Location.Column};
+							Parameter.bIsParameterPack = true;
 						}
 					}
-				}
-				else
-				{
-					Parameter.Kind = ETemplateParameterKind::Value;
-					Parameter.ValueTypeName = ParseTypeName();
-					if (bHasError) return false;
 				}
 			}
 			if (!Match(ETokenKind::Identifier))
@@ -3671,6 +3830,11 @@ namespace VeroScript
 				return false;
 			}
 			Parameter.Name = std::string(Previous().Lexeme);
+			if (CheckSymbol("..."))
+			{
+				ReportErrorAt(Peek(), "template parameter pack '...' must precede parameter name (use 'typename... " + Parameter.Name + "' or '..." + Parameter.Name + "')");
+				return false;
+			}
 			Parameter.Id = std::string(FileLabel) + ":template:" + std::to_string(Parameter.Location.Line) + ":" + std::to_string(Parameter.Location.Column) + ":" + Parameter.Name;
 			if (ActiveTypeParams.count(Parameter.Name) || ActiveValueParams.count(Parameter.Name) || std::any_of(Parameters.begin(), Parameters.end(), [&](const auto& Other)
 			{
@@ -3680,8 +3844,22 @@ namespace VeroScript
 				ReportErrorAt(Previous(), "template parameter shadows an existing declaration");
 				return false;
 			}
+			if (Parameter.bIsParameterPack)
+			{
+				if (SawDefault)
+				{
+					ReportErrorAt(Parameter.Location, "template parameter list with a trailing parameter pack cannot have default arguments");
+					return false;
+				}
+				SawPack = true;
+			}
 			if (MatchSymbol("="))
 			{
+				if (Parameter.bIsParameterPack)
+				{
+					ReportErrorAt(Previous(), "template parameter pack cannot have a default argument");
+					return false;
+				}
 				SawDefault = true;
 				if (Parameter.bPendingShorthandDisambiguation)
 				{

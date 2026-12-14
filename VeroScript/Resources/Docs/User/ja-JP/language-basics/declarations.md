@@ -94,6 +94,10 @@ struct Token
 
 0.5.1 以降、`typedef` は `typedef Type Alias;` 構文を使用します（旧 `typedef Alias = Type;` は移行診断を報告します）。`using` と `typedef` の両方でモジュールおよび名前空間レベルのジェネリック型エイリアス（`template<typename T> using Boxed = shared<T>;` や `template<typename T> typedef array<T> List;`）、既定型引数、型推論、再帰検出、および `.vslib` エクスポートをサポートします。
 
+## 式の型指定子（`decltype`）
+
+`decltype(expr)` は、変数宣言、後置戻り値型、および非参照の型エイリアスなど、型名が期待されるあらゆる場所で使用できます。オペランドは評価されず（副作用は実行されません）、左辺値式を括弧で囲む（`decltype((x))`）と参照型（`T&` または `const T&`）になります。通常の型エイリアスでは引き続き生の参照型が禁止されているため、参照を取り除く必要がある場合は `std::traits::remove_reference_t<decltype((x))>` を使用してください。
+
 <!-- docs-navigation -->
 
 ---

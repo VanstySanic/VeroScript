@@ -104,7 +104,7 @@ Darwin では `Private/Internal/VeroScriptLspThread.h` がプロトコルと意�
 
 ## 準備済みクエリ共有とインクリメンタル再利用
 
-`FPreparedQuerySession` は、LSP ワーカー間での実行中・完了済み準備結果の共有、ファイル間スナップショット再利用、ロック外検証（`CORE-04`）、およびキャンセル安全な生成宣言パースを統括します。キャッシュ再利用前にはディスク依存のメタデータと内容ダイジェストを検証し、同一サイズ・同一更新時刻の書き換えも確実に無効化します。インクリメンタルキャッシュディレクトリが設定されている場合（`CORE-11`）、`FCompileReuseSession` はメンバー粒度証明（`FSymbolProofIndex`、`CompileInputProofVersion = 2`）と `VSIC v1` シャードを活用し、不一致・破損・警告・`Cacheable = false` プロセッサ・書き込み不可ディレクトリ時は無音でメモリ内コンパイルへフォールバックします。
+`FPreparedQuerySession`（`vs-pqs-v3` をキーとする）は、LSP ワーカー間での実行中・完了済み準備結果の共有、ファイル間スナップショット再利用、ロック外検証（`CORE-04`）、およびキャンセル安全な生成宣言パースを統括します。キャッシュ再利用前にはディスク依存のメタデータと内容ダイジェストを検証し、同一サイズ・同一更新時刻の書き換えも確実に無効化します。インクリメンタルキャッシュディレクトリが設定されている場合（`CORE-11`）、`FCompileReuseSession` はメンバー粒度証明（`FSymbolProofIndex`、`CompileInputProofVersion = 3`）と `VSIC v3` シャードを活用し、不一致・破損・警告・`Cacheable = false` プロセッサ・書き込み不可ディレクトリ時は無音でメモリ内コンパイルへフォールバックします。
 
 <!-- docs-navigation -->
 

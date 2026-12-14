@@ -94,6 +94,10 @@ Calling a deleted constructor, method, operator, or function produces a compile 
 
 Starting in 0.5.1, `typedef` uses the C-style `typedef Type Alias;` spelling (legacy `typedef Alias = Type;` reports a migration diagnostic). Both `using` and `typedef` support module- and namespace-level generic type aliases (`template<typename T> using Boxed = shared<T>;` or `template<typename T> typedef array<T> List;`), including default type arguments, argument deduction, recursion checking, and `.vslib` export.
 
+## Expression type specifiers (`decltype`)
+
+`decltype(expr)` can be used wherever a type name is expected, including variable declarations, trailing return types, and non-reference type aliases. Its operand is unevaluated (no side effects run), and parenthesizing a lvalue expression (`decltype((x))`) produces a reference type (`T&` or `const T&`). Ordinary type aliases still disallow raw reference types; use `std::traits::remove_reference_t<decltype((x))>` when stripping a reference is required.
+
 <!-- docs-navigation -->
 
 ---

@@ -80,13 +80,13 @@ public final class QuickStart {
 
 ```sh
 # 1. frontend: parse Java 17 declarations into a JSON semantic model
-java -jar veroscript-java-tools-0.7.1.jar frontend --out build/model.json src/Example.java
+java -jar veroscript-java-tools-0.8.1.jar frontend --out build/model.json src/Example.java
 
 # 2. bindgen: emit bindings.json and <name>.java (--out <dir> is required)
-java -jar veroscript-java-tools-0.7.1.jar bindgen --out build/bindings --package com.example --name VeroScriptBindings src/Example.java
+java -jar veroscript-java-tools-0.8.1.jar bindgen --out build/bindings --package com.example --name VeroScriptBindings src/Example.java
 
 # 3. transpile: emit VeroScript source and <out>.map.json
-java -jar veroscript-java-tools-0.7.1.jar transpile --out build/example.vs --entry Example src/Example.java
+java -jar veroscript-java-tools-0.8.1.jar transpile --out build/example.vs --entry Example src/Example.java
 ```
 
 - **`frontend`** (`--out path`, `--classpath paths`): разбирает поддерживаемые объявления Java 17 в семантическую JSON-модель.

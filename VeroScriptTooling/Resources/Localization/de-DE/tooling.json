@@ -5,5 +5,8 @@
   "tooling.builtin_type.documentation": "Integrierter VeroScript-Typ.",
   "tooling.hover.builtin": "Integriertes Symbol.",
   "tooling.source_documentation.parameter": "Parameter `{0}`:",
-  "tooling.source_documentation.returns": "Rückgabewert:"
+  "tooling.source_documentation.returns": "Rückgabewert:",
+  "tooling.hint.temporary_field_write": "Die Zuweisung an Feld '{0}' eines temporären '{1}'-Werts ändert eine verworfene Kopie; speichern Sie den Wert in einer Variablen, ändern Sie ihn und schreiben Sie ihn bei Bedarf zurück",
+  "tooling.hint.mixed_equality_relational_grouping": "Das Mischen von '{0}' und '{1}' ohne Klammern bindet '{2}' stärker als '{3}'; fügen Sie Klammern hinzu, um die beabsichtigte Gruppierung deutlich zu machen",
+  "tooling.hint.wrapper_field_access": "'{0}' ist ein Feld des Nutzlasttyps '{1}', nicht von '{2}'; verwenden Sie '.value.{0}' oder '.get().{0}' für den Zugriff"
 }

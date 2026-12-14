@@ -61,7 +61,7 @@ internal object VeroScriptBlockEnter {
 		if (signature.isEmpty() || signature.first() in "\r\u000B\u000C" ||
 			signature.any { it in "\r\u0085\u2028\u2029" }) return null
 		if (!closing.matches(after) || signature.any { it == '{' || it == '}' } ||
-			';' in signature && !Regex("^for[ \\t]*\\(").containsMatchIn(signature)) return null
+			';' in signature && !Regex("^(?:for|if(?:[ \\t]+constexpr)?|switch)[ \\t]*\\(").containsMatchIn(signature)) return null
 		if (!callable.containsMatchIn(signature) && !declaration.containsMatchIn(signature) &&
 			signature !in setOf("else", "do", "try", "finally") &&
 			!Regex("^void[ \\t]+[A-Za-z_][A-Za-z0-9_]*$").matches(signature)) return null

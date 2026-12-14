@@ -474,7 +474,7 @@ d.subscriptions=array<std::compiler::subscription>{s};reg.register_processor(d,c
 		Signature.Path += ".sig.json";
 
 		const auto Helper = VeroScriptCompile::CompileSource(
-		    "#define_export TOOLING_GENERATED \"int Generated(){return 7;}\"\n", "tooling-library.vs");
+		    "#export define TOOLING_GENERATED \"int Generated(){return 7;}\"\n", "tooling-library.vs");
 		FPackageBuildOptions Build;
 		Build.Kind = EPackageKind::Library;
 		Build.PackageName = "ToolingHelper";

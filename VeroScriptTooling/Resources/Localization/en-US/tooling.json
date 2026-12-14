@@ -5,5 +5,8 @@
   "tooling.builtin_type.documentation": "Built-in VeroScript type.",
   "tooling.hover.builtin": "Built-in symbol.",
   "tooling.source_documentation.parameter": "Parameter `{0}`:",
-  "tooling.source_documentation.returns": "Returns:"
+  "tooling.source_documentation.returns": "Returns:",
+  "tooling.hint.temporary_field_write": "assigning to field '{0}' of a temporary '{1}' value modifies a discarded copy; save the value to a variable, modify it, and write it back if needed",
+  "tooling.hint.mixed_equality_relational_grouping": "mixing '{0}' and '{1}' without parentheses groups '{2}' tighter than '{3}'; add parentheses to make the intended grouping explicit",
+  "tooling.hint.wrapper_field_access": "'{0}' is a field on payload type '{1}', not on '{2}'; use '.value.{0}' or '.get().{0}' to access it"
 }

@@ -4,8 +4,10 @@
 #include "VeroScriptCompiler.h"
 #include "ConstantEvaluation/VeroScriptConstantBranches.h"
 #include "VeroScriptCompilerHostLookup.h"
+#include "VeroScriptCompilerPackSupport.h"
 #include "VeroScriptCompilerTemplateBinding.h"
 #include "VeroScriptMemberAccess.h"
+#include "VeroScriptRuntime.h"
 #include "TypeSupport/VeroScriptTypeMemberBinding.h"
 
 #include <algorithm>
@@ -457,6 +459,7 @@ namespace VeroScript
 		std::deque<FTemplateEvaluationContext> Contexts;
 		std::unordered_map<std::string, const FTemplateEvaluationContext *> DeclarationContexts;
 		std::deque<FLocalConstantInitializer> LocalEnvironments;
+		std::deque<std::unique_ptr<FBlockStmt>> ExpandedPackBodies;
 		std::uint64_t ContextMemory = 0;
 		struct FReleaseContextMemory
 		{
@@ -1076,6 +1079,35 @@ namespace VeroScript
 			Function.DeclarationContext = Context;
 			return ValidateConstantFunction(Function, *Context);
 		}
+		if (CompilerDetail::ContainsPackOrFoldExpr(Expression) || CompilerDetail::HasAnyPackInBindings(Bindings))
+		{
+			std::string ExpansionError;
+			FSourceLocation ExpansionErrorLoc = Expression.Location;
+			CompilerDetail::FPackExpansionCallbacks Callbacks;
+			Callbacks.SubstituteType = [this](const std::string &Type, const std::unordered_map<std::string, std::string> &Subst)
+			{
+				return SubstituteTypeNameWith(Type, Subst);
+			};
+			Callbacks.ReportError = [&](const std::string &Message, const FSourceLocation &Loc)
+			{
+				if (ExpansionError.empty())
+				{
+					ExpansionError = Message;
+					ExpansionErrorLoc = Loc.Line > 0 ? Loc : Expression.Location;
+				}
+			};
+			bool bExpandedOk = true;
+			auto ExpandedExpr = CompilerDetail::ExpandPackSyntaxInExpr(Expression, Bindings, Callbacks, bExpandedOk);
+			if (!bExpandedOk || !ExpandedExpr)
+			{
+				FTemplateEvaluationResult Failed;
+				Failed.Status = ETemplateEvaluationStatus::Invalid;
+				Failed.Reason = ExpansionError.empty() ? "invalid parameter pack or fold expression" : ExpansionError;
+				Failed.Location = ExpansionErrorLoc;
+				return Failed;
+			}
+			return EvaluateTemplateConstant(*ExpandedExpr, *Context);
+		}
 		return EvaluateTemplateConstant(Expression, *Context);
 	}
 
@@ -1086,7 +1118,8 @@ namespace VeroScript
 	{
 		auto &CompilerNamespace = const_cast<VeroScriptCompiler *>(this)->CurrentNamespacePrefix;
 		const auto &Records = Parameters.GetParameters();
-		if (Arguments.size() > Records.size())
+		const bool bHasTrailingPack = !Records.empty() && Records.back().bIsParameterPack;
+		if (!bHasTrailingPack && Arguments.size() > Records.size())
 		{
 			return false;
 		}
@@ -1094,13 +1127,20 @@ namespace VeroScript
 		// Captured parameters are supplied by the schema or explicit owner bindings.
 		auto Bindings = EnclosingBindings ? *EnclosingBindings : std::unordered_map<std::string, std::string>{};
 		auto Completed = Arguments;
-		Completed.resize(Records.size());
+		if (bHasTrailingPack)
+		{
+			Completed.resize(Records.size());
+		}
+		else
+		{
+			Completed.resize(Records.size());
+		}
 		for (std::size_t Index = 0; Index < Records.size(); ++Index)
 		{
 			const auto &Parameter = Records[Index];
 			auto &Argument = Completed[Index];
 			const bool InheritedDefault = Argument.rfind("@default:", 0) == 0;
-			const bool Default = Argument.empty() || InheritedDefault;
+			const bool Default = !Parameter.bIsParameterPack && (Argument.empty() || InheritedDefault);
 			auto PreviousNamespace = CompilerNamespace;
 
 			struct FRestoreNamespace
@@ -1118,6 +1158,171 @@ namespace VeroScript
 			{
 				CompilerNamespace = Parameter.Namespace;
 			}
+			if (Parameter.bIsParameterPack)
+			{
+				std::vector<std::string> RawPackElements;
+				if (Arguments.size() == Records.size() && CompilerDetail::IsPackBinding(Arguments[Index]))
+				{
+					if (!CompilerDetail::DecodePackBinding(Arguments[Index], RawPackElements))
+					{
+						if (Report)
+						{
+							ReportError("invalid encoded template parameter pack '" + Parameter.Name + "'", Location);
+						}
+						return false;
+					}
+				}
+				else if (Index < Arguments.size())
+				{
+					for (std::size_t ArgIdx = Index; ArgIdx < Arguments.size(); ++ArgIdx)
+					{
+						const std::string &RawElem = Arguments[ArgIdx];
+						if (CompilerDetail::TypeTextEndsWithEllipsis(RawElem))
+						{
+							std::string PackErr;
+							std::vector<std::string> ExpandedElems;
+							if (!CompilerDetail::ExpandTypePackPattern(
+							        RawElem, ActiveTypeSubst,
+							        [this](const std::string &T, const std::unordered_map<std::string, std::string> &S)
+							        {
+								        return SubstituteTypeNameWith(T, S);
+							        },
+							        ExpandedElems, PackErr))
+							{
+								if (Report)
+								{
+									ReportError(PackErr, Location);
+								}
+								return false;
+							}
+							for (auto &E : ExpandedElems)
+							{
+								RawPackElements.push_back(std::move(E));
+							}
+						}
+						else
+						{
+							RawPackElements.push_back(RawElem);
+						}
+					}
+				}
+
+				std::vector<std::string> ValidatedElements;
+				ValidatedElements.reserve(RawPackElements.size());
+				if (Parameter.Kind == ETemplateParameterKind::Type)
+				{
+					const auto ReferenceModule = CurrentModulePath;
+					for (std::string Elem : RawPackElements)
+					{
+						if (TypesAreCanonical)
+						{
+							Elem = CanonicalTypeNameForCoercion(Elem);
+						}
+						else
+						{
+							const auto Type = SubstituteTypeNameWith(Elem, ActiveTypeSubst);
+							FTemplateValueType Enum;
+							Elem = ResolveTemplateValueType(Type, ReferenceModule, ActiveTypeSubst, Enum) && Enum.bEnum
+							    ? Enum.Name
+							    : CanonicalTypeNameForCoercion(QualifyTypeName(Type, ReferenceModule));
+						}
+						if (Elem.empty() || Elem.rfind("@value:", 0) == 0)
+						{
+							if (Report)
+							{
+								ReportError("invalid template type pack argument for '" + Parameter.Name + "'", Location);
+							}
+							return false;
+						}
+						const bool bIsDependent = Elem.find("@type_parameter_") != std::string::npos ||
+						    (ActiveTypeSubst.find(Elem) != ActiveTypeSubst.end() && ActiveTypeSubst.at(Elem) == Elem);
+						if (!bIsDependent && Runtime::StripAllConstQualifiers(Elem) != "void")
+						{
+							auto *MutableThis = const_cast<VeroScriptCompiler *>(this);
+							const std::string SavedModule = MutableThis->CurrentModulePath;
+							const bool SavedHasError = MutableThis->bHasError;
+							const FScriptError SavedError = MutableThis->Error;
+							const std::size_t SavedDiagSize = MutableThis->Diagnostics.size();
+							MutableThis->CurrentModulePath = ReferenceModule;
+							if (!Report)
+							{
+								MutableThis->bHasError = false;
+							}
+							const bool bValidType = MutableThis->ValidateFieldTypeName(Elem, Location);
+							MutableThis->CurrentModulePath = SavedModule;
+							if (!Report)
+							{
+								MutableThis->bHasError = SavedHasError;
+								MutableThis->Error = SavedError;
+								MutableThis->Diagnostics.resize(SavedDiagSize);
+							}
+							if (!bValidType)
+							{
+								if (Report && !MutableThis->bHasError)
+								{
+									ReportError("invalid template type argument '" + Elem + "' for pack '" + Parameter.Name + "'", Location);
+								}
+								return false;
+							}
+						}
+						ValidatedElements.push_back(std::move(Elem));
+					}
+				}
+				else
+				{
+					FTemplateValueType Type;
+					if (!ResolveTemplateValueType(Parameter.ValueTypeName, DeclarationModule, Bindings, Type))
+					{
+						if (Report)
+						{
+							ReportError("template value parameter pack requires an integral, bool, or enum type", Parameter.Location);
+						}
+						return false;
+					}
+					for (const std::string &Elem : RawPackElements)
+					{
+						FTemplateEvaluationResult Result;
+						if (Elem.rfind("@value:", 0) == 0)
+						{
+							FTemplateArgument Decoded;
+							if (DecodeTemplateArgument(std::string_view(Elem).substr(7), Decoded) &&
+							    Decoded.Kind == ETemplateParameterKind::Value)
+							{
+								Result.Status = ETemplateEvaluationStatus::Constant;
+								Result.Value = Decoded.Value;
+							}
+							else
+							{
+								Result.Status = ETemplateEvaluationStatus::Invalid;
+								Result.Reason = "invalid encoded template value";
+							}
+						}
+						else
+						{
+							Result = EvaluateTemplateSource(Elem, CurrentModulePath, ActiveTypeSubst, Location, nullptr, true);
+						}
+						if (Result.Succeeded())
+						{
+							Result = ConvertTemplateConstant(Result.Value, Type, false, Location);
+						}
+						if (!Result.Succeeded())
+						{
+							if (Report)
+							{
+								ReportError("invalid template value pack argument '" + Parameter.Name + "': " + Result.Reason, Location);
+							}
+							return false;
+						}
+						FTemplateArgument Value;
+						Value.Kind = ETemplateParameterKind::Value;
+						Value.Value = Result.Value;
+						ValidatedElements.push_back("@value:" + EncodeTemplateArgument(Value));
+					}
+				}
+				Argument = CompilerDetail::EncodePackBinding(ValidatedElements);
+				Bindings[Parameter.Name] = Argument;
+				continue;
+			}
 			if (Default)
 			{
 				if ((Index < Parameters.GetEnclosingCount() && !InheritedDefault) || !Parameter.HasDefault())
@@ -1133,6 +1338,7 @@ namespace VeroScript
 			FTemplateBindingScope Scope(const_cast<VeroScriptCompiler *>(this)->ActiveTypeSubst, ReferenceBindings, Default);
 			if (Parameter.Kind == ETemplateParameterKind::Type)
 			{
+				const auto ReferenceModule = Default ? DeclarationModule : CurrentModulePath;
 				if (!Default && TypesAreCanonical)
 				{
 					// Inference and decoded instances already carry resolved identities.
@@ -1141,7 +1347,6 @@ namespace VeroScript
 				}
 				else
 				{
-					const auto ReferenceModule = Default ? DeclarationModule : CurrentModulePath;
 					const auto Type = SubstituteTypeNameWith(Argument, ReferenceBindings);
 					FTemplateValueType Enum;
 					Argument = ResolveTemplateValueType(Type, ReferenceModule, ReferenceBindings, Enum) && Enum.bEnum
@@ -1150,7 +1355,84 @@ namespace VeroScript
 				}
 				if (Argument.empty() || Argument.rfind("@value:", 0) == 0)
 				{
+					if (Report)
+					{
+						ReportError("invalid template type argument '" + Parameter.Name + "'", Location);
+					}
 					return false;
+				}
+				const auto IsDependentTypeArg = [&]() -> bool
+				{
+					if (Argument.find("@type_parameter_") != std::string::npos)
+					{
+						return true;
+					}
+					if (ReferenceBindings.empty())
+					{
+						return false;
+					}
+					auto IsIdentStart = [](const unsigned char Ch)
+					{
+						return (Ch >= 'a' && Ch <= 'z') || (Ch >= 'A' && Ch <= 'Z') || Ch == '_';
+					};
+					auto IsIdentChar = [&](const unsigned char Ch)
+					{
+						return IsIdentStart(Ch) || (Ch >= '0' && Ch <= '9');
+					};
+					for (std::size_t Pos = 0; Pos < Argument.size();)
+					{
+						if (IsIdentStart(static_cast<unsigned char>(Argument[Pos])))
+						{
+							const std::size_t Start = Pos;
+							++Pos;
+							while (Pos < Argument.size() && IsIdentChar(static_cast<unsigned char>(Argument[Pos])))
+							{
+								++Pos;
+							}
+							const std::string Token = Argument.substr(Start, Pos - Start);
+							if (const auto SubstIt = ReferenceBindings.find(Token);
+							    SubstIt != ReferenceBindings.end() &&
+							    (SubstIt->second == Token ||
+							        SubstIt->second.find("@type_parameter_") != std::string::npos))
+							{
+								return true;
+							}
+						}
+						else
+						{
+							++Pos;
+						}
+					}
+					return false;
+				};
+				if (!IsDependentTypeArg() && Runtime::StripAllConstQualifiers(Argument) != "void")
+				{
+					auto *MutableThis = const_cast<VeroScriptCompiler *>(this);
+					const std::string SavedModule = MutableThis->CurrentModulePath;
+					const bool SavedHasError = MutableThis->bHasError;
+					const FScriptError SavedError = MutableThis->Error;
+					const std::size_t SavedDiagSize = MutableThis->Diagnostics.size();
+					MutableThis->CurrentModulePath = ReferenceModule;
+					if (!Report)
+					{
+						MutableThis->bHasError = false;
+					}
+					const bool bValidType = MutableThis->ValidateFieldTypeName(Argument, Location);
+					MutableThis->CurrentModulePath = SavedModule;
+					if (!Report)
+					{
+						MutableThis->bHasError = SavedHasError;
+						MutableThis->Error = SavedError;
+						MutableThis->Diagnostics.resize(SavedDiagSize);
+					}
+					if (!bValidType)
+					{
+						if (Report && !MutableThis->bHasError)
+						{
+							ReportError("invalid template type argument '" + Argument + "' for '" + Parameter.Name + "'", Location);
+						}
+						return false;
+					}
 				}
 			}
 			else

@@ -4,17 +4,19 @@ Los tipos contenedor de VeroScript usan argumentos genéricos para describir sus
 
 ## Reglas comunes
 
-Los tipos contenedor utilizan corchetes angulares para los argumentos de tipo, y `len` devuelve su recuento de elementos o entradas:
+Los tipos contenedor utilizan corchetes angulares para los argumentos de tipo, admiten tanto la inicialización por lista de copia (`= {...}`) como la inicialización directa con llaves (`array<int> values{1, 2, 3};`, evaluada estrictamente de izquierda a derecha), y `len` devuelve su recuento de elementos o entradas:
 
 ```VeroScript
-array<int> values = array<int>{1, 2, 3};
+array<int> values{1, 2, 3};
 map<string, int> counts = map<string, int>();
+auto item = pair(1, "x");
 
 print(len(values));
 print(len(counts));
+print(item.first);
 ```
 
-Los elementos insertados deben coincidir con el tipo de elemento declarado. Los tipos de valor como las estructuras se copian al insertarse; las clases y otros tipos de identificador conservan su semántica de identificador.
+El tipo integrado `pair<A, B>` admite construcción de dos valores y CTAD (`pair(1, "x")` / `pair{1, "x"}`), y se desempaqueta de forma limpia mediante enlaces estructurados locales (`auto [k, v] = item;`). Los elementos insertados deben coincidir con el tipo de elemento declarado; los tipos incorrectos de índice o clave de mapa (como indexar `map<int, int>` con `string` o `int64`) se rechazan en tiempo de compilación. Los tipos de valor como las estructuras se copian al insertarse; las clases y otros tipos de identificador conservan su semántica de identificador.
 
 La mayoría de los contenedores admiten iteración por rango. Una variable de bucle por valor recibe una copia del elemento; una variable de bucle `T&` puede modificar el elemento en el contenedor. Los mapas también admiten iteración por valor, por clave y por entrada clave/valor.
 

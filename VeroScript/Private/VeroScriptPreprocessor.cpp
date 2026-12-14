@@ -3474,6 +3474,15 @@ namespace VeroScript
 						return;
 					}
 				}
+				if (!Pieces.empty() && LogicalOffset >= Pieces.back().LogicalEnd)
+				{
+					const FLogicalPiece &Last = Pieces.back();
+					OutPos.Line = Last.PhysLine;
+					OutPos.Column =
+						Last.PhysColStart +
+						static_cast<std::uint32_t>(Last.LogicalEnd - Last.LogicalBegin);
+					return;
+				}
 				OutPos.Line = FallbackLine;
 				OutPos.Column = static_cast<std::uint32_t>(LogicalOffset) + 1;
 			};
@@ -3614,6 +3623,19 @@ namespace VeroScript
 					}
 					return false;
 				};
+				const auto FailAt = [&](const std::size_t LogicalOffset,
+										const std::string &Message) -> bool
+				{
+					OutError = Message;
+					FPreprocessSourcePos Pos;
+					LogicalOffsetToPhysical(Pieces, LogicalStartLine, LogicalOffset, Pos);
+					if (OutErrorLine)
+					{
+						*OutErrorLine = Pos.Line;
+					}
+					ErrorColumnValue = Pos.Column;
+					return false;
+				};
 
 				std::size_t Cursor = 0;
 				SkipHorizontalSpace(Line, Cursor);
@@ -3630,9 +3652,64 @@ namespace VeroScript
 					const std::size_t DirectiveLogicalOffset = Cursor;
 					if (!ParseIdentifier(Line, Cursor, Directive))
 					{
-						return FailLine("invalid preprocessor directive");
+						return FailAt(DirectiveLogicalOffset, "invalid preprocessor directive");
 					}
+					const std::size_t AfterDirective = Cursor;
+					std::size_t HorizontalSpaceEnd = Cursor;
+					while (HorizontalSpaceEnd < Line.size() &&
+						   (Line[HorizontalSpaceEnd] == ' ' || Line[HorizontalSpaceEnd] == '\t'))
+					{
+						++HorizontalSpaceEnd;
+					}
+					const bool bHasDirectiveSeparator = HorizontalSpaceEnd > AfterDirective;
 					SkipHorizontalSpace(Line, Cursor);
+
+					if (Directive == "define_export")
+					{
+						return FailAt(
+							DirectiveLogicalOffset,
+							"#define_export is no longer supported; use #export define instead");
+					}
+
+					bool bIsPublicDefine = false;
+					bool bIsMacroDefOrUndef = false;
+					std::string DirectiveDisplay = "#" + Directive;
+					if (Directive == "export")
+					{
+						if (Cursor >= Line.size() || !bHasDirectiveSeparator)
+						{
+							return FailAt(AfterDirective, "#export directive requires 'define'");
+						}
+						const std::size_t SecondWordOffset = Cursor;
+						std::string SecondWord;
+						if (!ParseIdentifier(Line, Cursor, SecondWord) || SecondWord != "define")
+						{
+							return FailAt(SecondWordOffset, "#export directive only supports 'define'");
+						}
+						const std::size_t AfterSecondWord = Cursor;
+						while (Cursor < Line.size() &&
+							   (Line[Cursor] == ' ' || Line[Cursor] == '\t'))
+						{
+							++Cursor;
+						}
+						const bool bHasNameSeparator = Cursor > AfterSecondWord;
+						SkipHorizontalSpace(Line, Cursor);
+						if (Cursor >= Line.size())
+						{
+							return FailAt(AfterSecondWord, "#export define requires an identifier");
+						}
+						if (!bHasNameSeparator)
+						{
+							return FailAt(Cursor, "#export define requires an identifier");
+						}
+						bIsPublicDefine = true;
+						bIsMacroDefOrUndef = true;
+						DirectiveDisplay = "#export define";
+					}
+					else if (Directive == "define" || Directive == "undef")
+					{
+						bIsMacroDefOrUndef = true;
+					}
 
 					if (Directive == "include")
 					{
@@ -3708,26 +3785,27 @@ namespace VeroScript
 							EmitMappedChar(';', SemicolonPos);
 						}
 					}
-					else if (Directive == "define" || Directive == "define_export" || Directive == "undef")
+					else if (bIsMacroDefOrUndef)
 					{
 						std::string Name;
 						const std::size_t NameLogicalOffset = Cursor;
 						if (!ParseIdentifier(Line, Cursor, Name))
 						{
-							return FailLine("#" + Directive + " requires an identifier");
+							return FailAt(NameLogicalOffset, DirectiveDisplay + " requires an identifier");
 						}
 						if (IsReservedPreprocessorIdentifier(Name))
 						{
-							return FailLine(
-								"reserved preprocessor identifier cannot be used with #" +
-								Directive + ": " + Name);
+							return FailAt(
+								NameLogicalOffset,
+								"reserved preprocessor identifier cannot be used with " +
+								DirectiveDisplay + ": " + Name);
 						}
 						if (Directive != "undef")
 						{
 							++DefinitionOrdinal;
 						}
 
-						if (Directive == "define_export")
+						if (bIsPublicDefine)
 						{
 							Result.bContainsExportDirective = true;
 						}
@@ -3856,7 +3934,7 @@ namespace VeroScript
 									OutLineMap->ActiveMacros.push_back(std::move(Macro));
 								}
 
-								if (Directive == "define_export")
+								if (bIsPublicDefine)
 								{
 									auto Definition = std::make_shared<FPublicMacro>();
 									Definition->Name = Name;
@@ -3879,9 +3957,8 @@ namespace VeroScript
 									Definition->DirectiveEndLine =
 										LogicalStartLine + PhysicalCount - 1;
 									ParsedMacro.Definition = std::move(Definition);
-									ParsedMacro.bExported = Directive == "define_export";
-									if (ParsedMacro.bExported &&
-										!ValidatePublicMacros({*ParsedMacro.Definition}, OutError))
+									ParsedMacro.bExported = true;
+									if (!ValidatePublicMacros({*ParsedMacro.Definition}, OutError))
 									{
 										return false;
 									}
@@ -4065,7 +4142,8 @@ namespace VeroScript
 					}
 					else
 					{
-						return FailLine("unsupported preprocessor directive: #" + Directive);
+						return FailAt(DirectiveLogicalOffset,
+									  "unsupported preprocessor directive: #" + Directive);
 					}
 
 					if (!OutError.empty())

@@ -50,7 +50,7 @@ internal static class CoreTypeContractTests
 			ExecutionBackend = policy,
 			ImplicitImportPaths = ["macro-sdk/global.vs"],
 			SourceOverlays = [
-				new("macro-sdk/global.vs", "#define PRIVATE_VALUE 999\n#define_export SDK_VALUE 42\n"),
+				new("macro-sdk/global.vs", "#define PRIVATE_VALUE 999\n#export define SDK_VALUE 42\n"),
 				new("macro-sdk/dep.vs", "export int answer(){return SDK_VALUE;}\n")]
 		});
 		Require(session.LoadSource("#ifdef PRIVATE_VALUE\n#error private macro leaked\n#endif\n"

@@ -394,10 +394,15 @@ namespace VeroScript
 					    MakeDynamicArrayTypeName(Signature.Parameters.back().TypeName);
 					Signature.Parameters.back().bIsVariadic = false;
 				}
-				FFunctionParam Result;
-				Result.TypeName = Declaration.ReturnType;
-				Signature.Parameters.push_back(std::move(Result));
-				Inference.push_back(ExpectedReturn);
+				FPlaceholderSpec RetPlaceholder;
+				const bool bReturnPlaceholder = ParsePlaceholderSpecFromTypeName(Declaration.ReturnType, RetPlaceholder);
+				if (!bReturnPlaceholder && Declaration.ReturnType.find("decltype(") == std::string::npos)
+				{
+					FFunctionParam Result;
+					Result.TypeName = Declaration.ReturnType;
+					Signature.Parameters.push_back(std::move(Result));
+					Inference.push_back(ExpectedReturn);
+				}
 				if (!TryInferGenericFunctionTypeParams(Signature, Inference, Reference.TypeArgs, Concrete))
 				{
 					continue;
@@ -450,9 +455,14 @@ namespace VeroScript
 					Parameter = MakeDynamicArrayTypeName(Parameter.substr(0, Parameter.size() - 3));
 				}
 			}
+			std::string ResolvedReturn;
+			if (!ResolveFunctionReturnType(Declaration, Bindings, ResolvedReturn, true, &Concrete))
+			{
+				continue;
+			}
 			const auto CandidateType = Runtime::MakeFunctionTypeName(
 			    Parameters,
-			    QualifyTypeName(SubstituteTypeNameWith(Declaration.ReturnType, Bindings), Declaration.ModulePath));
+			    ResolvedReturn);
 			if (Contextual && CandidateType != ExpressionExpectedType)
 			{
 				continue;

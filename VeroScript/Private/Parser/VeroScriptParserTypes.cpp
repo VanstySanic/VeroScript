@@ -76,6 +76,152 @@ namespace VeroScript
 		return TypeName;
 	}
 
+	std::string VeroScriptParser::ParseReturnTypeSpec(
+	    FPlaceholderSpec& OutPlaceholder,
+	    const bool bAllowAutoPlaceholder,
+	    const bool bAllowDecltypeAuto)
+	{
+		OutPlaceholder = {};
+		const std::size_t Begin = Current;
+		const FSourceLocation StartLoc = Peek().Location;
+
+		// Check `decltype(auto)` standalone placeholder (no leading/trailing const or `&`).
+		const bool bLeadingConst = Check(ETokenKind::Keyword) && Peek().Lexeme == "const";
+		if (!bLeadingConst && LooksLikeDecltypeTypeAt(Current) &&
+		    Current + 3 < Tokens.size() &&
+		    Tokens[Current + 2].Kind == ETokenKind::Keyword && Tokens[Current + 2].Lexeme == "auto" &&
+		    Tokens[Current + 3].Lexeme == ")")
+		{
+			std::string Result = ParseDecltypeTypeName(bAllowDecltypeAuto, &OutPlaceholder);
+			if (bHasError)
+			{
+				return {};
+			}
+			if ((Check(ETokenKind::Keyword) && Peek().Lexeme == "const") || CheckSymbol("&"))
+			{
+				ReportErrorAt(Peek(), "'decltype(auto)' cannot be combined with 'const' or '&'");
+				return {};
+			}
+			return Result;
+		}
+		if (bLeadingConst && Current + 4 < Tokens.size() &&
+		    LooksLikeDecltypeTypeAt(Current + 1) &&
+		    Tokens[Current + 3].Kind == ETokenKind::Keyword && Tokens[Current + 3].Lexeme == "auto" &&
+		    Tokens[Current + 4].Lexeme == ")")
+		{
+			ReportErrorAt(Peek(), "'decltype(auto)' cannot be combined with 'const' or '&'");
+			return {};
+		}
+
+		// Check `auto` return placeholder variants:
+		// `auto`, `const auto`, `auto const`, `const auto const`,
+		// `auto&`, `const auto&`, `auto const&`, `const auto const&`.
+		const std::size_t AutoIndex = bLeadingConst ? (Current + 1) : Current;
+		if (AutoIndex < Tokens.size() &&
+		    Tokens[AutoIndex].Kind == ETokenKind::Keyword &&
+		    Tokens[AutoIndex].Lexeme == "auto")
+		{
+			if (bLeadingConst)
+			{
+				Advance();
+			}
+			const FSourceLocation AutoLoc = Peek().Location;
+			Advance(); // consume `auto`
+			bool bTrailingConst = false;
+			if (Check(ETokenKind::Keyword) && Peek().Lexeme == "const")
+			{
+				bTrailingConst = true;
+				Advance();
+			}
+			const bool bIsRef = MatchSymbol("&");
+			if (!bAllowAutoPlaceholder)
+			{
+				ReportErrorAt(AutoLoc, "function return type cannot be 'auto'; use an explicit type");
+				return {};
+			}
+			OutPlaceholder.Kind = EPlaceholderKind::Auto;
+			OutPlaceholder.bLeadingConst = bLeadingConst;
+			OutPlaceholder.bTrailingConst = bTrailingConst;
+			OutPlaceholder.bIsRef = bIsRef;
+			OutPlaceholder.Location = StartLoc;
+			if (!SourceText.empty() && Current > Begin)
+			{
+				OutPlaceholder.SourceRange = CaptureSourceRange(Begin, Current);
+			}
+			std::string Base = bLeadingConst ? "const auto" : "auto";
+			if (bIsRef)
+			{
+				return bTrailingConst ? ("const ref " + Base) : ("ref " + Base);
+			}
+			if (bTrailingConst)
+			{
+				return Base + " const";
+			}
+			return Base;
+		}
+
+		return ParseReturnTypeName();
+	}
+
+	bool VeroScriptParser::ParseOptionalTrailingReturnType(
+	    FPlaceholderSpec& InOutPlaceholder,
+	    std::string& InOutReturnType,
+	    bool& OutHasTrailingReturn,
+	    FSourceLocation& OutArrowLocation,
+	    FSourceRange& OutTrailingRange,
+	    const bool bAllowTrailingDecltypeAuto)
+	{
+		OutHasTrailingReturn = false;
+		if (!CheckSymbol("->"))
+		{
+			return true;
+		}
+		OutArrowLocation = Peek().Location;
+		if (InOutPlaceholder.Kind == EPlaceholderKind::None)
+		{
+			ReportErrorAt(Peek(), "trailing return type '->' requires leading 'auto' return type");
+			return false;
+		}
+		if (InOutPlaceholder.Kind == EPlaceholderKind::DecltypeAuto)
+		{
+			ReportErrorAt(Peek(), "cannot combine 'decltype(auto)' with trailing return type '->'");
+			return false;
+		}
+		if (InOutPlaceholder.bLeadingConst || InOutPlaceholder.bTrailingConst || InOutPlaceholder.bIsRef)
+		{
+			ReportErrorAt(Peek(), "trailing return type '->' requires unqualified leading 'auto'");
+			return false;
+		}
+		Advance(); // consume `->`
+		const std::size_t TypeBegin = Current;
+		FPlaceholderSpec TrailingPlaceholder;
+		std::string TrailingType = ParseReturnTypeSpec(
+		    TrailingPlaceholder,
+		    false /* `-> auto` is forbidden */,
+		    bAllowTrailingDecltypeAuto);
+		if (bHasError || TrailingType.empty())
+		{
+			if (!bHasError)
+			{
+				ReportErrorAt(Peek(), "expected explicit return type after '->'");
+			}
+			return false;
+		}
+		if (CheckSymbol("->"))
+		{
+			ReportErrorAt(Peek(), "duplicate trailing return type '->'");
+			return false;
+		}
+		OutHasTrailingReturn = true;
+		InOutReturnType = std::move(TrailingType);
+		InOutPlaceholder = TrailingPlaceholder; // cleared for explicit type, or DecltypeAuto for lambda
+		if (!SourceText.empty() && Current > TypeBegin)
+		{
+			OutTrailingRange = CaptureSourceRange(TypeBegin, Current);
+		}
+		return true;
+	}
+
 	bool VeroScriptParser::IsUserTypeName(const std::string_view Name, const std::size_t AliasDepth) const
 	{
 		// A dependent nested name is a valid type spelling before instantiation.
@@ -528,9 +674,11 @@ namespace VeroScript
 		{
 			return true;
 		}
-		if (Param.bIsVariadic)
+		if (Param.bIsVariadic || Param.bIsParameterPack)
 		{
-			ReportErrorAt(Previous(), "variadic parameter cannot have a default value");
+			ReportErrorAt(Previous(), Param.bIsParameterPack
+			    ? "parameter pack cannot have a default value"
+			    : "variadic parameter cannot have a default value");
 			return false;
 		}
 		if (!bAllowDefaults)
@@ -543,6 +691,7 @@ namespace VeroScript
 			ReportErrorAt(Previous(), "mutable ref parameter cannot have a default value");
 			return false;
 		}
+		Param.InitializerKind = CheckSymbol("{") ? EInitializerKind::CopyBrace : EInitializerKind::Equal;
 		const auto DefaultStart = Current;
 		Param.DefaultValue = ParseExpression();
 		for (auto I = DefaultStart; I < Current; ++I)
@@ -564,6 +713,19 @@ namespace VeroScript
 	{
 		if (!MatchSymbol("..."))
 		{
+			return true;
+		}
+		if (Param.bIsShorthandAuto || Runtime::StripLeadingConstQualifier(Param.TypeName) == "auto")
+		{
+			ReportErrorAt(Previous(), "cannot use '...' with shorthand 'auto' parameter");
+			return false;
+		}
+		// 0.8.1 PACK-01: if the parameter type mentions an active type parameter pack,
+		// this declares a heterogeneous function parameter pack (distinct from homogeneous
+		// array variadic `bIsVariadic`).
+		if (TypeNameMentionsActiveTypePack(Param.TypeName))
+		{
+			Param.bIsParameterPack = true;
 			return true;
 		}
 		if (!bAllowVariadic)
@@ -1119,6 +1281,7 @@ namespace VeroScript
 	    const std::string& TypeName,
 	    const bool bExplicitTypeSyntax)
 	{
+		const std::size_t Begin = Current;
 		const FSourceLocation Location = Peek().Location;
 		if (!MatchSymbol("{"))
 		{
@@ -1127,31 +1290,135 @@ namespace VeroScript
 		}
 
 		std::string ElementType;
-		const bool bKnowsElementType = TryGetBraceElementType(TypeName, ElementType);
+		const bool bKnowsElementType = !TypeName.empty() && TryGetBraceElementType(TypeName, ElementType);
 
 		std::vector<std::unique_ptr<FExpr>> Elements;
+		std::vector<FDesignatedInitEntry> DesignatedEntries;
+		std::unordered_set<std::string> SeenDesignatedFields;
+		bool bHasTrailingComma = false;
+		bool bSawPositional = false;
+		bool bSawDesignated = false;
+
+		if (CheckSymbol(","))
+		{
+			ReportErrorAt(Peek(), "unexpected ',' in initializer list");
+			return nullptr;
+		}
+
 		if (!CheckSymbol("}"))
 		{
 			for (;;)
 			{
-				std::unique_ptr<FExpr> Element;
-				if (bKnowsElementType && CheckSymbol("{") && TypeSupportsBraceInitializer(ElementType))
+				if (CheckSymbol(","))
 				{
-					Element = ParseTypedBraceInitializer(ElementType);
+					ReportErrorAt(Peek(), "empty element in initializer list");
+					return nullptr;
+				}
+				if (CheckSymbol("."))
+				{
+					if (bSawPositional)
+					{
+						ReportErrorAt(Peek(), "cannot mix positional and designated initializers in the same initializer list");
+						return nullptr;
+					}
+					bSawDesignated = true;
+					Advance(); // consume '.'
+					const std::size_t FieldBegin = Current;
+					if (!MatchName())
+					{
+						ReportErrorAt(Peek(), "expected field name after '.' in designated initializer");
+						return nullptr;
+					}
+					FDesignatedInitEntry Entry;
+					Entry.FieldName.assign(Previous().Lexeme);
+					Entry.FieldLocation = Previous().Location;
+					if (!SourceText.empty() && Current > FieldBegin)
+					{
+						Entry.FieldRange = CaptureSourceRange(FieldBegin, Current);
+					}
+					if (CheckSymbol(".") || CheckSymbol("["))
+					{
+						ReportErrorAt(Peek(), "nested or indexed designated initializers are not supported");
+						return nullptr;
+					}
+					if (!MatchSymbol("="))
+					{
+						ReportErrorAt(Peek(), "expected '=' after designated field name '." + Entry.FieldName + "'");
+						return nullptr;
+					}
+					if (!SeenDesignatedFields.insert(Entry.FieldName).second)
+					{
+						ReportErrorAt(Entry.FieldLocation, "duplicate designated initializer for field '" + Entry.FieldName + "'");
+						return nullptr;
+					}
+					if (CheckSymbol("{"))
+					{
+						Entry.bIsBraceValue = true;
+						Entry.Value = ParseArrayInitializer({}, false);
+					}
+					else
+					{
+						Entry.Value = ParseExpression();
+					}
+					if (!Entry.Value)
+					{
+						return nullptr;
+					}
+					if (CheckSymbol("..."))
+					{
+						ReportErrorAt(Peek(), "pack expansion cannot produce designated initializers");
+						return nullptr;
+					}
+					DesignatedEntries.push_back(std::move(Entry));
 				}
 				else
 				{
-					Element = ParseExpression();
+					if (bSawDesignated)
+					{
+						ReportErrorAt(Peek(), "cannot mix designated and positional initializers in the same initializer list");
+						return nullptr;
+					}
+					bSawPositional = true;
+					const std::size_t ElemBegin = Current;
+					std::unique_ptr<FExpr> Element;
+					if (bKnowsElementType && CheckSymbol("{") && TypeSupportsBraceInitializer(ElementType))
+					{
+						Element = ParseTypedBraceInitializer(ElementType);
+					}
+					else
+					{
+						Element = ParseExpression();
+					}
+					if (!Element)
+					{
+						return nullptr;
+					}
+					if (MatchSymbol("..."))
+					{
+						const FSourceLocation EllipsisLoc = Previous().Location;
+						auto PackExp = std::make_unique<FPackExpansionExpr>(std::move(Element));
+						PackExp->Location = PackExp->Pattern->Location;
+						PackExp->EllipsisLocation = EllipsisLoc;
+						Element = FinishExpressionRange(std::move(PackExp), ElemBegin);
+					}
+					Elements.push_back(std::move(Element));
 				}
-				if (!Element)
+
+				if (MatchSymbol(","))
 				{
-					return nullptr;
+					if (CheckSymbol("}"))
+					{
+						bHasTrailingComma = true;
+						break;
+					}
+					if (CheckSymbol(","))
+					{
+						ReportErrorAt(Peek(), "unexpected ',' in initializer list");
+						return nullptr;
+					}
+					continue;
 				}
-				Elements.push_back(std::move(Element));
-				if (!MatchSymbol(",") || CheckSymbol("}"))
-				{
-					break;
-				}
+				break;
 			}
 		}
 
@@ -1165,13 +1432,17 @@ namespace VeroScript
 		    std::move(Elements),
 		    bExplicitTypeSyntax ? TypeName : std::string{});
 		Init->Location = Location;
-		return Init;
+		Init->bHasTrailingComma = bHasTrailingComma;
+		Init->bIsDesignated = bSawDesignated;
+		Init->DesignatedEntries = std::move(DesignatedEntries);
+		return FinishExpressionRange(std::move(Init), Begin);
 	}
 
 	std::unique_ptr<FExpr> VeroScriptParser::ParseMapInitializer(
 	    const std::string& TypeName,
 	    const bool bExplicitTypeSyntax)
 	{
+		const std::size_t Begin = Current;
 		const FSourceLocation Location = Peek().Location;
 		if (!MatchSymbol("{"))
 		{
@@ -1183,10 +1454,21 @@ namespace VeroScript
 		const bool bKnowsValueType = TryGetBraceMapValueType(TypeName, ValueType);
 
 		std::vector<FMapInitEntry> Entries;
+		bool bHasTrailingComma = false;
+		if (CheckSymbol(","))
+		{
+			ReportErrorAt(Peek(), "unexpected ',' in map initializer");
+			return nullptr;
+		}
 		if (!CheckSymbol("}"))
 		{
 			for (;;)
 			{
+				if (CheckSymbol(","))
+				{
+					ReportErrorAt(Peek(), "empty entry in map initializer");
+					return nullptr;
+				}
 				std::unique_ptr<FExpr> Key = ParseExpression();
 				if (!Key)
 				{
@@ -1214,10 +1496,21 @@ namespace VeroScript
 				Entry.Key = std::move(Key);
 				Entry.Value = std::move(Value);
 				Entries.push_back(std::move(Entry));
-				if (!MatchSymbol(",") || CheckSymbol("}"))
+				if (MatchSymbol(","))
 				{
-					break;
+					if (CheckSymbol("}"))
+					{
+						bHasTrailingComma = true;
+						break;
+					}
+					if (CheckSymbol(","))
+					{
+						ReportErrorAt(Peek(), "unexpected ',' in map initializer");
+						return nullptr;
+					}
+					continue;
 				}
+				break;
 			}
 		}
 
@@ -1231,7 +1524,8 @@ namespace VeroScript
 		    std::move(Entries),
 		    bExplicitTypeSyntax ? TypeName : std::string{});
 		Init->Location = Location;
-		return Init;
+		Init->bHasTrailingComma = bHasTrailingComma;
+		return FinishExpressionRange(std::move(Init), Begin);
 	}
 
 	std::unique_ptr<FExpr> VeroScriptParser::ParseTypedBraceInitializer(
@@ -1276,10 +1570,31 @@ namespace VeroScript
 	std::unique_ptr<FExpr> VeroScriptParser::ParseTypedVarInitializer(
 	    const std::string& TypeName,
 	    const bool bAllowOmitEquals,
-	    const EVariableInitializerContext Context)
+	    const EVariableInitializerContext Context,
+	    EInitializerKind* OutInitializerKind)
 	{
+		if (OutInitializerKind)
+		{
+			*OutInitializerKind = EInitializerKind::None;
+		}
 		if (bDeclarationOutline && (CheckSymbol("=") || CheckSymbol("(") || CheckSymbol("{")))
 		{
+			if (OutInitializerKind)
+			{
+				if (CheckSymbol("("))
+				{
+					*OutInitializerKind = EInitializerKind::DirectParen;
+				}
+				else if (CheckSymbol("{"))
+				{
+					*OutInitializerKind = EInitializerKind::DirectBrace;
+				}
+				else if (CheckSymbol("="))
+				{
+					const bool bCopyBrace = Current + 1 < Tokens.size() && Tokens[Current + 1].Lexeme == "{";
+					*OutInitializerKind = bCopyBrace ? EInitializerKind::CopyBrace : EInitializerKind::Equal;
+				}
+			}
 			auto R = ParseDeferredExpression();
 			if (R)
 			{
@@ -1291,9 +1606,18 @@ namespace VeroScript
 			return R;
 		}
 		const bool bSupportsBrace = TypeSupportsBraceInitializer(TypeName);
+		const std::string ResolvedTypeName = ResolveBraceInitializerTypeName(TypeName);
+		const std::string StrippedResolvedType(Runtime::StripLeadingConstQualifier(ResolvedTypeName));
+		const std::string CanonicalTypeName(CanonicalizePrimitiveTypeKeyword(StrippedResolvedType));
+		const bool bAutoType = CanonicalTypeName == "auto";
+		const bool bDecltypeAutoType = CanonicalTypeName == "decltype(auto)";
 
 		if (CheckSymbol("("))
 		{
+			if (OutInitializerKind)
+			{
+				*OutInitializerKind = EInitializerKind::DirectParen;
+			}
 			if (Runtime::IsNativeArrayTypeName(TypeName))
 			{
 				ReportErrorAt(
@@ -1308,13 +1632,9 @@ namespace VeroScript
 				return nullptr;
 			}
 
-			const std::string ResolvedTypeName = ResolveBraceInitializerTypeName(TypeName);
-			const std::string CanonicalTypeName(
-			    CanonicalizePrimitiveTypeKeyword(ResolvedTypeName));
 			const bool bScalarType =
 			    CanonicalTypeName == "bool" || CanonicalTypeName == "char" || CanonicalTypeName == "short" || CanonicalTypeName == "int" || CanonicalTypeName == "long" || CanonicalTypeName == "float" || CanonicalTypeName == "double" || CanonicalTypeName == "int64" || CanonicalTypeName == "uint64" || CanonicalTypeName == "string" || CanonicalTypeName == "wstring" || CanonicalTypeName == "unsigned char" || CanonicalTypeName == "unsigned short" || CanonicalTypeName == "unsigned int" || CanonicalTypeName == "unsigned long";
-			const bool bAutoType = CanonicalTypeName == "auto";
-			if (!bScalarType && !bAutoType)
+			if (!bScalarType && !bAutoType && !bDecltypeAutoType)
 			{
 				return Initializer;
 			}
@@ -1329,9 +1649,18 @@ namespace VeroScript
 			}
 			if (DirectCall.Arguments.size() == 1)
 			{
+				if ((bAutoType || bDecltypeAutoType) &&
+				    DirectCall.Arguments.front()->Kind == EExprKind::ArrayInit &&
+				    static_cast<const FArrayInitExpr&>(*DirectCall.Arguments.front()).TypeName.empty())
+				{
+					ReportErrorAt(
+					    DirectCall.Arguments.front()->Location,
+					    "cannot deduce placeholder type from braced-init-list");
+					return nullptr;
+				}
 				return std::move(DirectCall.Arguments.front());
 			}
-			if (bAutoType)
+			if (bAutoType || bDecltypeAutoType)
 			{
 				ReportErrorAt(
 				    Peek(),
@@ -1364,6 +1693,58 @@ namespace VeroScript
 			return DefaultValue;
 		}
 
+		if (CheckSymbol("{"))
+		{
+			if (OutInitializerKind)
+			{
+				*OutInitializerKind = EInitializerKind::DirectBrace;
+			}
+			if (bDecltypeAutoType)
+			{
+				ReportErrorAt(
+				    Peek(),
+				    "decltype(auto) cannot use direct-list-initialization '{...}'");
+				return nullptr;
+			}
+			if (bAutoType)
+			{
+				std::unique_ptr<FExpr> BraceInit = ParseArrayInitializer({}, false);
+				if (!BraceInit)
+				{
+					return nullptr;
+				}
+				auto& List = static_cast<FArrayInitExpr&>(*BraceInit);
+				if (List.bIsDesignated)
+				{
+					ReportErrorAt(
+					    List.Location,
+					    "cannot deduce 'auto' from designated initializer list");
+					return nullptr;
+				}
+				if (List.Elements.size() != 1)
+				{
+					ReportErrorAt(
+					    List.Location,
+					    "auto direct-list initialization requires exactly one expression");
+					return nullptr;
+				}
+				if (List.Elements.front()->Kind == EExprKind::ArrayInit &&
+				    static_cast<const FArrayInitExpr&>(*List.Elements.front()).TypeName.empty())
+				{
+					ReportErrorAt(
+					    List.Elements.front()->Location,
+					    "cannot deduce 'auto' from nested braced-init-list");
+					return nullptr;
+				}
+				return std::move(List.Elements.front());
+			}
+			if (bSupportsBrace)
+			{
+				return ParseTypedBraceInitializer(TypeName, false);
+			}
+			return ParseArrayInitializer({}, false);
+		}
+
 		if (!MatchSymbol("="))
 		{
 			const bool bAtDeclaratorEnd = CheckSymbol(";") || CheckSymbol(",");
@@ -1372,13 +1753,13 @@ namespace VeroScript
 				ReportErrorId(Peek(), "diag.compiler_reference_variable_requires_an_initializer");
 				return nullptr;
 			}
-			if (bAllowOmitEquals || ResolveBraceInitializerTypeName(TypeName) == "variant" || StandardLibrary::ResolveTypeName(ResolveBraceInitializerTypeName(TypeName)) == "variant")
+			if (bAllowOmitEquals || ResolvedTypeName == "variant" || StandardLibrary::ResolveTypeName(ResolvedTypeName) == "variant")
 			{
 				return nullptr;
 			}
 			if (bAtDeclaratorEnd && Context == EVariableInitializerContext::LocalValue)
 			{
-				if (TypeName == "auto")
+				if (bAutoType || bDecltypeAutoType)
 				{
 					ReportErrorId(Peek(), "diag.auto_variable_requires_an_initializer");
 				}
@@ -1388,9 +1769,28 @@ namespace VeroScript
 			return nullptr;
 		}
 
-		if (CheckSymbol("{") && bSupportsBrace)
+		if (CheckSymbol("{"))
 		{
-			return ParseTypedBraceInitializer(TypeName);
+			if (OutInitializerKind)
+			{
+				*OutInitializerKind = EInitializerKind::CopyBrace;
+			}
+			if (bAutoType || bDecltypeAutoType)
+			{
+				ReportErrorAt(
+				    Peek(),
+				    "cannot deduce placeholder type from copy-list-initialization '= {...}'");
+				return nullptr;
+			}
+			if (bSupportsBrace)
+			{
+				return ParseTypedBraceInitializer(TypeName);
+			}
+			return ParseArrayInitializer({}, false);
+		}
+		if (OutInitializerKind)
+		{
+			*OutInitializerKind = EInitializerKind::Equal;
 		}
 		return ParseExpression();
 	}
@@ -1512,6 +1912,216 @@ namespace VeroScript
 				OutValueType = "array<" + OutValueType + ">";
 			}
 			return true;
+		}
+		return false;
+	}
+
+	bool VeroScriptParser::LooksLikeDecltypeTypeAt(const std::size_t Index) const
+	{
+		return Index + 1 < Tokens.size() &&
+		    Tokens[Index].Kind == ETokenKind::Identifier &&
+		    Tokens[Index].Lexeme == "decltype" &&
+		    Tokens[Index + 1].Kind == ETokenKind::Symbol &&
+		    Tokens[Index + 1].Lexeme == "(";
+	}
+
+	bool VeroScriptParser::TrySkipDecltypeTypeTokens(std::size_t& Index) const
+	{
+		if (!LooksLikeDecltypeTypeAt(Index))
+		{
+			return false;
+		}
+		std::size_t Scan = Index + 2;
+		if (Scan >= Tokens.size() || Tokens[Scan].Lexeme == ")")
+		{
+			return false;
+		}
+		int ParenDepth = 1;
+		int BracketDepth = 0;
+		int BraceDepth = 0;
+		while (Scan < Tokens.size() && ParenDepth > 0)
+		{
+			const auto Lex = Tokens[Scan].Lexeme;
+			if (Lex == "(") ++ParenDepth;
+			else if (Lex == ")") --ParenDepth;
+			else if (Lex == "[") ++BracketDepth;
+			else if (Lex == "]" && BracketDepth > 0) --BracketDepth;
+			else if (Lex == "{") ++BraceDepth;
+			else if (Lex == "}" && BraceDepth > 0) --BraceDepth;
+			else if (Tokens[Scan].Kind == ETokenKind::EndOfFile) return false;
+			++Scan;
+		}
+		if (ParenDepth != 0 || BracketDepth != 0 || BraceDepth != 0)
+		{
+			return false;
+		}
+		Index = Scan;
+		return true;
+	}
+
+	std::string VeroScriptParser::ParseDecltypeTypeName(
+	    const bool bAllowDecltypeAuto,
+	    FPlaceholderSpec* OutPlaceholder)
+	{
+		const std::size_t Begin = Current;
+		const FSourceLocation Location = Peek().Location;
+		if (!Match(ETokenKind::Identifier) || Previous().Lexeme != "decltype")
+		{
+			ReportErrorAt(Peek(), "expected 'decltype'");
+			return {};
+		}
+		if (!MatchSymbol("("))
+		{
+			ReportErrorAt(Peek(), "expected '(' after 'decltype'");
+			return {};
+		}
+		if (CheckSymbol(")"))
+		{
+			ReportErrorAt(Peek(), "decltype(...) requires an expression operand");
+			return {};
+		}
+		if (Check(ETokenKind::Keyword) && Peek().Lexeme == "auto" &&
+		    Current + 1 < Tokens.size() && Tokens[Current + 1].Lexeme == ")")
+		{
+			Advance(); // auto
+			Advance(); // )
+			if (!bAllowDecltypeAuto)
+			{
+				ReportErrorAt(Location, "'decltype(auto)' is only allowed as a standalone placeholder type");
+				return {};
+			}
+			if (OutPlaceholder)
+			{
+				OutPlaceholder->Kind = EPlaceholderKind::DecltypeAuto;
+				OutPlaceholder->Location = Location;
+				if (!SourceText.empty() && Current > Begin)
+				{
+					OutPlaceholder->SourceRange = CaptureSourceRange(Begin, Current);
+				}
+			}
+			return "decltype(auto)";
+		}
+
+		// Detect whether the operand is wrapped in an extra pair of grouping parentheses,
+		// distinguishing `decltype(x)` from `decltype((x))`.
+		bool bInnerParenthesized = false;
+		if (CheckSymbol("("))
+		{
+			std::size_t Scan = Current + 1;
+			int Depth = 1;
+			while (Scan < Tokens.size() && Depth > 0)
+			{
+				if (Tokens[Scan].Lexeme == "(") ++Depth;
+				else if (Tokens[Scan].Lexeme == ")") --Depth;
+				++Scan;
+			}
+			if (Depth == 0 && Scan < Tokens.size() && Tokens[Scan].Lexeme == ")")
+			{
+				bInnerParenthesized = true;
+			}
+		}
+
+		const std::size_t ExprBegin = Current;
+		std::unique_ptr<FExpr> Operand;
+		if (bDeclarationOutline)
+		{
+			int Depth = 0;
+			while (!IsAtEnd())
+			{
+				if (CheckSymbol("(")) ++Depth;
+				else if (CheckSymbol(")"))
+				{
+					if (Depth == 0) break;
+					--Depth;
+				}
+				Advance();
+			}
+		}
+		else
+		{
+			Operand = ParseExpression();
+			if (!Operand || bHasError)
+			{
+				if (!bHasError)
+				{
+					ReportErrorAt(Peek(), "expected expression inside decltype(...)");
+				}
+				return {};
+			}
+		}
+		const std::size_t ExprEnd = Current;
+		if (!MatchSymbol(")"))
+		{
+			ReportErrorAt(Peek(), "expected ')' after decltype expression");
+			return {};
+		}
+
+		std::string ExprSource;
+		for (std::size_t I = ExprBegin; I < ExprEnd; ++I)
+		{
+			const auto Lex = Tokens[I].Lexeme;
+			if (!ExprSource.empty() && Lex != ")" && Lex != "]" && Lex != "." && Lex != "::" &&
+			    Lex != "," && ExprSource.back() != '(' && ExprSource.back() != '[' &&
+			    ExprSource.back() != '.' && ExprSource.back() != ':')
+			{
+				ExprSource.push_back(' ');
+			}
+			ExprSource.append(Lex);
+		}
+		std::string TypeText = "decltype(" + ExprSource + ")";
+		if (Program)
+		{
+			FDecltypeTypeSpec Spec;
+			Spec.TypeText = TypeText;
+			Spec.ExpressionSource = std::move(ExprSource);
+			Spec.Expression = std::move(Operand);
+			Spec.bInnerParenthesized = bInnerParenthesized;
+			Spec.Location = Location;
+			if (!SourceText.empty() && Current > Begin)
+			{
+				Spec.SourceRange = CaptureSourceRange(Begin, Current);
+			}
+			Program->DecltypeSpecs.push_back(std::move(Spec));
+		}
+		return TypeText;
+	}
+
+	bool VeroScriptParser::TypeNameMentionsActiveTypePack(const std::string_view TypeName) const
+	{
+		if (ActiveTypePackParams.empty() || TypeName.empty())
+		{
+			return false;
+		}
+		std::size_t Index = 0;
+		while (Index < TypeName.size())
+		{
+			const unsigned char Ch = static_cast<unsigned char>(TypeName[Index]);
+			if ((Ch >= 'a' && Ch <= 'z') || (Ch >= 'A' && Ch <= 'Z') || Ch == '_')
+			{
+				const std::size_t Start = Index;
+				++Index;
+				while (Index < TypeName.size())
+				{
+					const unsigned char C2 = static_cast<unsigned char>(TypeName[Index]);
+					if ((C2 >= 'a' && C2 <= 'z') || (C2 >= 'A' && C2 <= 'Z') ||
+					    (C2 >= '0' && C2 <= '9') || C2 == '_')
+					{
+						++Index;
+					}
+					else
+					{
+						break;
+					}
+				}
+				if (ActiveTypePackParams.count(std::string(TypeName.substr(Start, Index - Start))) != 0)
+				{
+					return true;
+				}
+			}
+			else
+			{
+				++Index;
+			}
 		}
 		return false;
 	}

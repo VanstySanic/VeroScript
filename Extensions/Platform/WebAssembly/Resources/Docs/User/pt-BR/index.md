@@ -340,7 +340,7 @@ Nomes de cor inválidos, modos de limpeza, coordenadas de cursor, tipos de argum
 
 <a id="compiler-and-application-services"></a>
 
-Ambos os motores suportam `pair<T, U>` / `std::pair` em minúsculas, `std::attribute<T>`, `std::bind_method` e os módulos incorporados `attribute.vs`, `callable.vs`, `i18n.vs` e `compiler.vs`. `std::i18n::context` da aplicação suporta texto literal, formatação nomeada tipada e snapshots independentes; seu idioma não altera o idioma de diagnóstico do SDK. O SDK não fornece provedores de recursos ou formatadores de aplicação.
+Ambos os motores suportam `pair<T, U>` / `std::pair` em minúsculas, `std::attribute<T>`, `std::bind_method` e os módulos incorporados `attribute.vs`, `callable.vs`, `i18n.vs`, `compiler.vs` e `traits.vs`. `std::i18n::context` da aplicação suporta texto literal, formatação nomeada tipada e snapshots independentes; seu idioma não altera o idioma de diagnóstico do SDK. O SDK não fornece provedores de recursos ou formatadores de aplicação.
 
 `import compiler "builder.vs";` pode carregar uma extensão de compilação de script a partir de `files` durante `checkSource`, `compileSource` ou `runSource`. A verificação pode, portanto, executar código de extensão mesmo sem chamar `main` da aplicação. O Core aplica seus limites padrão de extensão e política de capacidades. Use um Web Worker quando a compilação precisar permanecer interrompível pelo frontend. Falhas de extensão produzem diagnósticos e deixam o runtime reutilizável.
 

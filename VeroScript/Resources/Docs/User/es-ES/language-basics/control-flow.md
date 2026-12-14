@@ -23,6 +23,49 @@ else
 
 La condición debe ser una expresión que pueda evaluarse según las reglas booleanas del lenguaje. Se recomiendan llaves incluso para una sola sentencia porque hacen explícito el límite de la rama.
 
+### Inicialización en condiciones (`if` / `switch` / `if constexpr`)
+
+`if`, `switch` e `if constexpr` admiten una sentencia de inicialización opcional antes de la condición, separada por `;`:
+
+```VeroScript
+int compute(int x)
+{
+	if (int doubled = x * 2; doubled > 5)
+	{
+		return doubled;
+	}
+	else
+	{
+		return doubled + 1;
+	}
+}
+
+int main()
+{
+	assert(compute(3) == 6);
+	switch (int code = 2; code)
+	{
+	case 2:
+		{
+			assert(code == 2);
+			break;
+		}
+	default:
+		{
+			assert(false);
+			break;
+		}
+	}
+	if constexpr (constexpr int n = 3; n > 0)
+	{
+		assert(n == 3);
+	}
+	return 0;
+}
+```
+
+El ámbito del inicializador abarca la condición y todas las ramas (`else if`/`else` o el cuerpo del `switch`) y finaliza inmediatamente después de la sentencia. Se permiten declaraciones (incluidos `auto`, referencias, grupos del mismo tipo y enlaces estructurados) y asignaciones; `if constexpr (init; cond)` requiere un inicializador `constexpr` en tiempo de compilación y una condición constante. Se rechazan los inicializadores vacíos, las condiciones vacías y los puntos y coma adicionales.
+
 ## `while`
 
 `while` comprueba su condición antes de cada iteración:

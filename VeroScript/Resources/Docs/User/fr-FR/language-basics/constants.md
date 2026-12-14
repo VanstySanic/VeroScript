@@ -39,22 +39,50 @@ public:
 };
 ```
 
-Un champ non statique sans initialiseur de déclaration peut être initialisé dans la liste d'initialisation du constructeur :
+Un champ non statique (avec ou sans initialiseur par défaut de déclaration) peut être initialisé ou remplacé dans la liste d'initialisation du constructeur :
 
 ```VeroScript
-class Settings
+struct Settings
 {
-public:
-	const int version;
+	const int version = 1;
+
+	Settings()
+	{
+	}
 
 	Settings(int initial_version)
 		: version(initial_version)
 	{
 	}
 };
+
+int main()
+{
+	Settings a = Settings();
+	Settings b = Settings(7);
+	assert(a.version == 1 && b.version == 7);
+	return 0;
+}
 ```
 
-La liste ne peut nommer que les champs d'instance déclarés directement par le type actuel. Les entrées de base directe de la liste d'initialisation s'exécutent d'abord ; les entrées de champ de cette liste s'exécutent ensuite dans l'ordre de déclaration des champs, avant le corps du constructeur. Un champ qui possède un initialiseur de déclaration ne peut pas aussi apparaître dans cette liste, et un même champ ne peut pas y apparaître deux fois. Une écriture dans le corps du constructeur reste une affectation ordinaire et ne peut donc pas modifier un champ `const`. Les initialiseurs de déclaration et les champs omis de la liste continuent de suivre les règles existantes de construction par défaut.
+La liste ne peut nommer que les champs d'instance déclarés directement par le type actuel. Les entrées de base directe de la liste d'initialisation s'exécutent d'abord ; les entrées de champ de cette liste s'exécutent ensuite dans l'ordre de déclaration des champs, avant le corps du constructeur. Lorsqu'une liste d'initialisation de constructeur initialise explicitement un champ qui possède également une valeur par défaut de déclaration (avec `x(expr)`, `x{expr}`, `x()` ou `x{}`), la valeur par défaut de déclaration est ignorée (évaluée 0 fois) ; les champs omis continuent d'utiliser leurs valeurs par défaut de déclaration. Un même champ ne peut pas apparaître deux fois dans la même liste d'initialisation. Une écriture dans le corps du constructeur reste une affectation ordinaire et ne peut donc pas modifier un champ `const`.
+
+## `const` à deux niveaux et permissions des enveloppes
+
+Pour les types valeur (scalaires et structures), le préfixe `const T` et le suffixe `T const` sont équivalents. Pour les handles de classe (`class C`) et les enveloppes partagées (`shared<T>` / `handle<T>`), le `const` externe et le `const` interne contrôlent des permissions distinctes :
+
+| Déclaration | Peut réaffecter l'emplacement/enveloppe ? | Peut modifier l'objet cible/la charge utile ? | Remarques |
+| --- | --- | --- | --- |
+| `C` | Oui | Oui | Emplacement de handle mutable et objet mutable. |
+| `const C` | Oui | Non | L'emplacement de handle peut être réaffecté ; l'objet cible est en lecture seule. |
+| `C const` | Non | Oui | L'emplacement de handle est fixe ; l'objet cible reste mutable. |
+| `const C const` | Non | Non | L'emplacement de handle et l'objet cible sont tous deux en lecture seule. |
+| `const shared<int>` | Non | Non | L'emplacement d'enveloppe est en lecture seule ; la charge utile entière ne peut pas être modifiée par ce chemin. |
+| `const shared<C>` (ou `const handle<C>`) | Non | Oui | L'emplacement d'enveloppe ne peut pas être réaffecté vers une autre charge utile, tandis que l'objet `C` mutable à l'intérieur reste modifiable. |
+| `shared<const C>` (ou `handle<const C>`) | Oui | Non | L'emplacement d'enveloppe peut être réaffecté, tandis que l'objet `C` référencé est en lecture seule. |
+| `const shared<const C>` | Non | Non | L'emplacement d'enveloppe et l'objet `C` référencé sont tous deux en lecture seule. |
+
+Les types enveloppes ne transfèrent pas implicitement l'accès aux champs ; accédez aux champs via `.value.field` ou `.get().field` (les méthodes sont transférées comme documenté).
 
 ## `const` fonctions membres
 

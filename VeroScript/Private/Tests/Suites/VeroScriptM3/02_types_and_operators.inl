@@ -390,11 +390,20 @@
 	}
 
 	{
+		if (!ExpectOutput(
+				"struct Aggregate { int value; }\n"
+				"void main() { Aggregate item = Aggregate{1}; print(item.value); }\n",
+				VeroScript::ERunMode::Script,
+				"1\n",
+				"0.8.1 restricted struct aggregate brace construction"))
+		{
+			return EXIT_FAILURE;
+		}
 		std::ostringstream Output;
 		std::ostringstream Errors;
 		const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
-			"struct Aggregate { int value; }\n"
-			"void main() { Aggregate item = Aggregate{1}; }\n",
+			"struct NonAggregate { int value; NonAggregate() {} }\n"
+			"void main() { NonAggregate item = NonAggregate{1}; }\n",
 			"<test>",
 			Output,
 			Errors,

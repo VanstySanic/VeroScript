@@ -39,22 +39,50 @@ public:
 };
 ```
 
-Un campo non statico senza inizializzatore nella dichiarazione può invece essere inizializzato nella lista di inizializzazione del costruttore:
+Un campo non statico (con o senza inizializzatore predefinito nella dichiarazione) può essere inizializzato o sovrascritto nella lista di inizializzazione del costruttore:
 
 ```VeroScript
-class Settings
+struct Settings
 {
-public:
-	const int version;
+	const int version = 1;
+
+	Settings()
+	{
+	}
 
 	Settings(int initial_version)
 		: version(initial_version)
 	{
 	}
 };
+
+int main()
+{
+	Settings a = Settings();
+	Settings b = Settings(7);
+	assert(a.version == 1 && b.version == 7);
+	return 0;
+}
 ```
 
-La lista può nominare solo campi di istanza diretti. Le voci relative alle basi dirette nella lista di inizializzazione del costruttore vengono eseguite per prime; le voci dei campi vengono poi eseguite nell'ordine di dichiarazione dei campi, prima del corpo del costruttore. Un campo con un inizializzatore nella dichiarazione non può comparire anche nella lista di inizializzazione del costruttore, e un campo non può comparirvi due volte. L'assegnazione nel corpo del costruttore rimane un'assegnazione ordinaria e pertanto non può modificare un campo `const`. Gli inizializzatori di dichiarazione e i campi omessi dalla lista continuano a seguire le regole esistenti di costruzione predefinita.
+La lista può nominare solo campi di istanza diretti. Le voci relative alle basi dirette nella lista di inizializzazione del costruttore vengono eseguite per prime; le voci dei campi vengono poi eseguite nell'ordine di dichiarazione dei campi, prima del corpo del costruttore. Quando una lista di inizializzazione del costruttore inizializza esplicitamente un campo che dispone anche di un valore predefinito nella dichiarazione (usando `x(expr)`, `x{expr}`, `x()` o `x{}`), il valore predefinito nella dichiarazione viene saltato (valutato 0 volte); i campi omessi continuano a usare i propri valori predefiniti nella dichiarazione. Un campo non può comparire due volte nella stessa lista di inizializzazione. L'assegnazione nel corpo del costruttore rimane un'assegnazione ordinaria e pertanto non può modificare un campo `const`.
+
+## `const` a due livelli e permessi dei wrapper
+
+Per i tipi valore (scalari e struct), il prefisso `const T` e il suffisso `T const` sono equivalenti. Per gli handle di classe (`class C`) e i wrapper condivisi (`shared<T>` / `handle<T>`), `const` esterno e `const` interno controllano permessi distinti:
+
+| Dichiarazione | Può riassociare slot/wrapper? | Può mutare oggetto/payload bersaglio? | Note |
+| --- | --- | --- | --- |
+| `C` | Sì | Sì | Slot handle mutabile e oggetto mutabile. |
+| `const C` | Sì | No | Lo slot handle può essere riassociato; l'oggetto bersaglio è in sola lettura. |
+| `C const` | No | Sì | Lo slot handle è fisso; l'oggetto bersaglio rimane mutabile. |
+| `const C const` | No | No | Sia lo slot handle sia l'oggetto bersaglio sono in sola lettura. |
+| `const shared<int>` | No | No | Lo slot wrapper è in sola lettura; il payload intero non può essere mutato attraverso questo percorso. |
+| `const shared<C>` (o `const handle<C>`) | No | Sì | Lo slot wrapper non può essere riassociato a un altro payload, mentre l'oggetto `C` mutabile interno rimane scrivibile. |
+| `shared<const C>` (o `handle<const C>`) | Sì | No | Lo slot wrapper può essere riassociato, mentre l'oggetto `C` referenziato è in sola lettura. |
+| `const shared<const C>` | No | No | Sia lo slot wrapper sia l'oggetto `C` referenziato sono in sola lettura. |
+
+I tipi wrapper non inoltrano implicitamente l'accesso ai campi; accedi ai campi tramite `.value.field` o `.get().field` (i metodi vengono inoltrati come documentato).
 
 ## Funzioni membro `const`
 

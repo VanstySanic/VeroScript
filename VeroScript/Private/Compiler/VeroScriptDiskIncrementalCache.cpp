@@ -548,6 +548,9 @@ namespace VeroScript::DiskIncrementalCache
 
 		void WriteRecord(FWriter& W, const FRelocatableFunctionRecord& Rec)
 		{
+			W.WriteU32(Rec.ProofFormatVersion);
+			W.WriteU64(Rec.ProgramSurfaceDigest);
+			W.WriteU64(Rec.ParameterScopeDigest);
 			W.WriteStr(Rec.LinkageName);
 			W.WriteStr(Rec.ModulePath);
 			W.WriteStr(Rec.ClosureTypeName);
@@ -672,7 +675,12 @@ namespace VeroScript::DiskIncrementalCache
 		std::shared_ptr<FRelocatableFunctionRecord> ReadRecord(FReader& R)
 		{
 			auto Rec = std::make_shared<FRelocatableFunctionRecord>();
-			if (!R.ReadStr(Rec->LinkageName) || !R.ReadStr(Rec->ModulePath) ||
+			if (!R.ReadU32(Rec->ProofFormatVersion) ||
+			    Rec->ProofFormatVersion != EmissionProofFormatVersion ||
+			    !R.ReadU64(Rec->ProgramSurfaceDigest) ||
+			    !R.ReadU64(Rec->ParameterScopeDigest) ||
+			    Rec->ParameterScopeDigest == 0u ||
+			    !R.ReadStr(Rec->LinkageName) || !R.ReadStr(Rec->ModulePath) ||
 			    !R.ReadStr(Rec->ClosureTypeName) || !R.ReadStr(Rec->OwnerTypeName) ||
 			    !R.ReadStr(Rec->OwnedLocationFileLabel) ||
 			    !R.ReadU32(Rec->Location.Line) || !R.ReadU32(Rec->Location.Column) ||
@@ -688,6 +696,10 @@ namespace VeroScript::DiskIncrementalCache
 				return nullptr;
 			}
 			Rec->Location.FileLabel = Rec->OwnedLocationFileLabel;
+			if (Rec->SymbolProofDigest == 0u)
+			{
+				return nullptr;
+			}
 			if (!ReadBytecodeFunction(R, Rec->Function, Rec->OwnedFunctionLocationFileLabel)) return nullptr;
 			Rec->Function.Location.FileLabel = Rec->OwnedFunctionLocationFileLabel;
 
@@ -828,7 +840,8 @@ namespace VeroScript::DiskIncrementalCache
 
 			std::uint64_t Weight = 0;
 			if (!R.ReadU64(Weight) || Weight > (std::numeric_limits<std::size_t>::max)()) return nullptr;
-			Rec->Weight = static_cast<std::size_t>(Weight);
+			const std::size_t FloorWeight = EstimateRelocatableFunctionRecordWeight(*Rec);
+			Rec->Weight = (std::max)(static_cast<std::size_t>(Weight), FloorWeight);
 			return Rec;
 		}
 
@@ -1084,7 +1097,7 @@ namespace VeroScript::DiskIncrementalCache
 			std::map<std::string, std::unordered_map<std::string, std::shared_ptr<const FRelocatableFunctionRecord>>> ByModule;
 			for (const auto& Rec : NewRecords)
 			{
-				if (!Rec || Rec->ModulePath.empty()) continue;
+				if (!Rec || Rec->ModulePath.empty() || Rec->bUsesMemoryOnlySharedInstances) continue;
 				ByModule[Rec->ModulePath][Rec->LinkageName] = Rec;
 			}
 
@@ -1124,6 +1137,14 @@ namespace VeroScript::DiskIncrementalCache
 				Header.WriteStr(Contract);
 				Header.WriteStr(Sha256);
 				Header.WriteU32(static_cast<std::uint32_t>(Payload.Data.size()));
+
+				const std::size_t BudgetLimit = MaxCacheBytes ? MaxCacheBytes : DefaultMaxCacheBytes;
+				constexpr std::size_t MaxSingleShardBytes = 32u * 1024u * 1024u;
+				if (Header.Data.size() + Payload.Data.size() > BudgetLimit ||
+				    Header.Data.size() + Payload.Data.size() > MaxSingleShardBytes)
+				{
+					continue;
+				}
 
 				const std::string FileName = MakeModuleCacheFileName(ModulePath);
 				const auto FinalPath = Dir / FileName;

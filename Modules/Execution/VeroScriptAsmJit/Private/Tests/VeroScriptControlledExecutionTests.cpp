@@ -6,6 +6,7 @@
 #include "VeroScriptJitBackendLoader.h"
 #include "VeroScriptBytecodeIO.h"
 #include "VeroScriptCompile.h"
+#include "VeroScriptDebugger.h"
 #include "VeroScriptVm.h"
 #include "../VeroScriptAsmJitControlled.h"
 #include "../VeroScriptAsmJitCapabilities.h"
@@ -25,6 +26,11 @@ namespace
 		// x86 advertises scalar native leaves, but has no controlled CFG emitter.
 		return Factory->GetDescription().bNativeCode &&
 		    AsmJit::JitBackend::GetHostCapabilities().bScalarCfg;
+	}
+	bool HasControlledScalarNative()
+	{
+		return HasControlledNative() &&
+		    (Factory->GetDescription().Capabilities & JitNativeTypedLoopsCapability) != 0;
 	}
 	bool Expect(bool Value, const char* Message)
 	{
@@ -287,11 +293,24 @@ namespace
 				{
 					return false;
 				}
-				if (HasControlledNative() && Limit == Base.Count + 1 &&
-					!Expect(Selected.Stats.CostModelVmFallbacks > 0 && Selected.Stats.ControlledNativeExecutions == 0,
-						"non-polling scalar loop must select the VM's exact arithmetic batching"))
+				if (HasControlledNative() && Limit == Base.Count + 1)
 				{
-					return false;
+					const bool ExpectScalarNative = HasControlledScalarNative() && Profile != EProfile::Observer;
+					if (ExpectScalarNative)
+					{
+						if (!Expect(Selected.Stats.ControlledScalarNativeExecutions > 0 &&
+						        Selected.Stats.ControlledScalarNativeFallbacks == 0 &&
+						        Selected.Stats.ControlledNativeExecutions > 0,
+						        "x64 non-polling pure int32 scalar loop must enter controlled scalar native"))
+						{
+							return false;
+						}
+					}
+					else if (!Expect(Selected.Stats.CostModelVmFallbacks > 0 && Selected.Stats.ControlledNativeExecutions == 0,
+						"non-polling scalar loop must select the VM's exact arithmetic batching"))
+					{
+						return false;
+					}
 				}
 			}
 		}
@@ -309,7 +328,9 @@ namespace
 			{
 				continue;
 			}
-			const bool CostVm = Profile == EProfile::Permissions || Profile == EProfile::Observer;
+			const bool CostVm = HasControlledScalarNative()
+			    ? (Profile == EProfile::Observer)
+			    : (Profile == EProfile::Permissions || Profile == EProfile::Observer);
 			if (!Expect((Selected.Stats.CostModelVmFallbacks != 0) == CostVm,
 					"polling obligations must remain distinct from quota/permission cost selection"))
 			{
@@ -320,6 +341,15 @@ namespace
 					"token and deadline scalar native support must remain available"))
 			{
 				return false;
+			}
+			if (HasControlledScalarNative())
+			{
+				const bool ExpectScalar = Profile != EProfile::Observer && Profile != EProfile::ExternalCheck;
+				if (!Expect((Selected.Stats.ControlledScalarNativeExecutions != 0) == ExpectScalar,
+				        "controlled scalar native counter must match eligibility"))
+				{
+					return false;
+				}
 			}
 		}
 		if (!HasControlledNative()) return true;
@@ -337,7 +367,15 @@ namespace
 			Vm.ResetJitStats();
 			if (!Vm.Execute(*Module, ERunMode::Script) || Vm.GetProcessExitCode() != 13) return false;
 			const auto Stats = Vm.GetJitStats();
-			if (!Expect((Stats.ControlledNativeExecutions != 0) == Polling,
+			if (HasControlledScalarNative())
+			{
+				if (!Expect(Stats.ControlledScalarNativeExecutions > 0 && Stats.ControlledScalarNativeFallbacks == 0,
+				        "x64 scalar loop must stay on controlled scalar native across polling toggles"))
+				{
+					return false;
+				}
+			}
+			else if (!Expect((Stats.ControlledNativeExecutions != 0) == Polling,
 					"polling mask changes must not reuse an obsolete VM/native cost artifact"))
 			{
 				return false;
@@ -538,6 +576,500 @@ namespace
 				return false;
 			}
 		}
+		return true;
+	}
+
+	bool CheckJ22ControlledScalarKernels()
+	{
+		// J22: summation & multi-branch int32 scalar kernels in controlled Mixed & Jit vs VM.
+		const char* SumKernelSrc =
+		    "int sum_kernel(int n){int acc=0;for(int i=0;i<n;++i){acc+=i+1;}return acc;}"
+		    "int main(){return sum_kernel(1000);}";
+		const char* BranchKernelSrc =
+		    "int branch_kernel(int n){int acc=17;for(int i=0;i<n;++i){"
+		    "if((i&3)==0){acc=(acc+i*3)%65521;}"
+		    "else if((i&3)==1){acc=(acc^(i+7))%65521;}"
+		    "else if((i&3)==2){acc=(acc-i)%65521;}"
+		    "else{acc=(acc+(i|5))%65521;}"
+		    "}return acc;}"
+		    "int main(){return branch_kernel(1000);}";
+
+		// 1. Warmed-up Mixed (bEnableControlledMixed=true) & Jit verification for both kernels.
+		for (const char* Source : {SumKernelSrc, BranchKernelSrc})
+		{
+			auto C = VeroScriptCompile::CompileSource(Source, "j22-kernel.vs");
+			if (!Expect(C.bSuccess, C.Error.Message.c_str())) return false;
+			std::shared_ptr<const FBytecodeModule> Module = std::move(C.Module);
+			const auto VmRef = Run(Module, EExecutionBackend::Vm, 0);
+			if (!Expect(VmRef.Ok, VmRef.Error.c_str())) return false;
+
+			for (const auto Mode : {EExecutionBackend::Mixed, EExecutionBackend::Jit})
+			{
+				std::ostringstream Out;
+				VeroScriptVm Vm(Out);
+				Test::Configure(Vm);
+				Vm.SetExecutionBackend(Mode);
+				Vm.SetExecutionLimits({VmRef.Count + 100, 0});
+				Vm.SetExecutionControl(std::make_shared<FExecutionControl>());
+				FJitPolicy Policy;
+				Policy.MixedHotCallThreshold = 1;
+				Policy.bEnableControlledMixed = true;
+				Vm.SetJitPolicy(Policy);
+				std::string Err;
+				if (!Expect(Vm.SetJitBackendFactory(Factory, Err) && Vm.SetJitProgramOwner(Module, Err), Err.c_str()))
+				{
+					return false;
+				}
+				for (int Warmup = 0; Warmup < 2; ++Warmup)
+				{
+					if (!Expect(Vm.Execute(*Module, ERunMode::Script), Vm.GetError().Message.c_str()))
+					{
+						return false;
+					}
+				}
+				Vm.ResetJitStats();
+				if (!Expect(Vm.Execute(*Module, ERunMode::Script), Vm.GetError().Message.c_str()))
+				{
+					return false;
+				}
+				const auto Stats = Vm.GetJitStats();
+				if (!Expect(Vm.GetProcessExitCode() == VmRef.ExitCode &&
+				        Vm.GetExecutedInstructionCount() == VmRef.Count,
+				        "J22 kernel result or exact instruction count mismatch vs VM"))
+				{
+					return false;
+				}
+				if (HasControlledScalarNative())
+				{
+					if (!Expect(Stats.ControlledScalarNativeExecutions >= 1 &&
+					        Stats.ControlledScalarNativeFallbacks == 0 &&
+					        Stats.Fallbacks == 0,
+					        "J22 warmed-up kernel must enter controlled scalar native with zero fallback"))
+					{
+						return false;
+					}
+				}
+				else if (!Expect(Stats.ControlledScalarNativeExecutions == 0,
+				             "non-x64/disabled backend must not report controlled scalar native executions"))
+				{
+					return false;
+				}
+			}
+		}
+
+		// 2. Iteration counts (0, 1, 1000) + exact quota & quota - 1.
+		for (const int N : {0, 1, 1000})
+		{
+			const std::string Source =
+			    "int kernel(int n){int s=3;for(int i=0;i<n;++i){if((i&1)==0)s+=i+1;else s^=i;}return s;}"
+			    "int main(){return kernel(" + std::to_string(N) + ");}";
+			auto C = VeroScriptCompile::CompileSource(Source, "j22-iters.vs");
+			if (!Expect(C.bSuccess, C.Error.Message.c_str())) return false;
+			std::shared_ptr<const FBytecodeModule> Module = std::move(C.Module);
+			const auto Base = Run(Module, EExecutionBackend::Vm, 0);
+			if (!Expect(Base.Ok, Base.Error.c_str())) return false;
+			for (const auto Profile : {EProfile::Quota, EProfile::Token})
+			{
+				for (const std::uint64_t Limit : {std::uint64_t{0}, Base.Count, Base.Count - 1u, Base.Count + 1u})
+				{
+					const auto Ref = Run(Module, EExecutionBackend::Vm, Limit, true, false, Profile);
+					const auto Nat = Run(Module, EExecutionBackend::Jit, Limit, true, false, Profile);
+					if (!Expect(Ref.Ok == Nat.Ok && Ref.ExitCode == Nat.ExitCode &&
+					        Ref.Count == Nat.Count && Ref.Error == Nat.Error &&
+					        Ref.Line == Nat.Line && Ref.Column == Nat.Column,
+					        "J22 iteration/quota boundary mismatch vs VM"))
+					{
+						return false;
+					}
+					const bool bIsGoverned = (Profile == EProfile::Token) || (Limit != 0);
+					if (HasControlledScalarNative() && bIsGoverned && (Limit == 0 || Limit >= Base.Count))
+					{
+						if (!Expect(Nat.Stats.ControlledScalarNativeExecutions >= 1 &&
+						        Nat.Stats.ControlledScalarNativeFallbacks == 0,
+						        "J22 iteration/exact-quota run must enter controlled scalar native"))
+						{
+							return false;
+						}
+					}
+				}
+			}
+		}
+
+		// 3. Arithmetic error boundaries: div-by-zero, mod-by-zero, signed overflow (+, -, *, neg, ++, +=),
+		//    INT32_MIN / -1, INT32_MIN % -1.
+		const char* ArithCases[] = {
+		    "int f(int n){int s=10;for(int i=0;i<n;++i){s=s/(2-i);}return s;}\nint main(){return f(5);}",
+		    "int f(int n){int s=10;for(int i=0;i<n;++i){s=s%(2-i);}return s;}\nint main(){return f(5);}",
+		    "int f(int n){int s=2147483645;for(int i=0;i<n;++i){s=s+1;}return s;}\nint main(){return f(5);}",
+		    "int f(int n){int s=-2147483646;for(int i=0;i<n;++i){s=s-1;}return s;}\nint main(){return f(5);}",
+		    "int f(int n){int s=100000;for(int i=0;i<n;++i){s=s*100000;}return s;}\nint main(){return f(3);}",
+		    "int f(int n){int s=-2147483647-1;for(int i=0;i<n;++i){s=-s;}return s;}\nint main(){return f(2);}",
+		    "int f(int n){int s=2147483646;for(int i=0;i<n;++i){++s;}return s;}\nint main(){return f(5);}",
+		    "int f(int n){int s=2147483645;int d=2;for(int i=0;i<n;++i){s+=d;}return s;}\nint main(){return f(5);}",
+		    "int f(int n){int a=-2147483647-1;int b=-1;int r=0;for(int i=0;i<n;++i){r=a/b;}return r;}\nint main(){return f(2);}",
+		    "int f(int n){int a=-2147483647-1;int b=-1;int r=0;for(int i=0;i<n;++i){r=a%b;}return r;}\nint main(){return f(2);}",
+		};
+		for (const char* Source : ArithCases)
+		{
+			auto C = VeroScriptCompile::CompileSource(Source, "j22-arith.vs");
+			if (!Expect(C.bSuccess, C.Error.Message.c_str())) return false;
+			std::shared_ptr<const FBytecodeModule> Module = std::move(C.Module);
+			for (const auto Profile : {EProfile::Quota, EProfile::Token})
+			{
+				const auto Ref = Run(Module, EExecutionBackend::Vm, 100000, true, false, Profile);
+				const auto Nat = Run(Module, EExecutionBackend::Jit, 100000, true, false, Profile);
+				if (!Expect(!Ref.Ok && !Nat.Ok && Ref.Count == Nat.Count &&
+				        Ref.Error == Nat.Error && Ref.Line == Nat.Line && Ref.Column == Nat.Column,
+				        "J22 arithmetic error PC/diagnostic/count mismatch vs VM"))
+				{
+					std::cerr << "VM:  count=" << Ref.Count << " line=" << Ref.Line << " col=" << Ref.Column << " err=" << Ref.Error << '\n'
+					          << "Nat: count=" << Nat.Count << " line=" << Nat.Line << " col=" << Nat.Column << " err=" << Nat.Error << '\n';
+					return false;
+				}
+				if (HasControlledScalarNative() &&
+				    !Expect(Nat.Stats.ControlledScalarNativeExecutions >= 1 &&
+				        Nat.Stats.ControlledScalarNativeFallbacks == 0,
+				        "J22 arithmetic fault case must execute on controlled scalar native path"))
+				{
+					return false;
+				}
+				for (const std::uint64_t Limit : {Ref.Count - 1u, Ref.Count})
+				{
+					const auto RefQ = Run(Module, EExecutionBackend::Vm, Limit, true, false, Profile);
+					const auto NatQ = Run(Module, EExecutionBackend::Jit, Limit, true, false, Profile);
+					if (!Expect(!RefQ.Ok && !NatQ.Ok && RefQ.Count == NatQ.Count &&
+					        RefQ.Error == NatQ.Error && RefQ.Line == NatQ.Line && RefQ.Column == NatQ.Column,
+					        "J22 arithmetic-vs-quota boundary mismatch vs VM"))
+					{
+						return false;
+					}
+				}
+			}
+		}
+		return true;
+	}
+
+	bool CheckJ23GovernanceAndRecovery()
+	{
+		// 1. Infinite loop: timeout + external cancellation, no re-run, subsequent call recovers.
+		{
+			auto C = VeroScriptCompile::CompileSource(
+			    "int spin(int stop){int n=0;while(stop==0){n=(n+1)&65535;}return n+7;}"
+			    "int main(){return spin(0);}", "j23-infinite.vs");
+			auto RecoverC = VeroScriptCompile::CompileSource(
+			    "int work(int n){int s=0;for(int i=0;i<n;++i){s+=i;}return s;}"
+			    "int main(){return work(20);}", "j23-recover.vs");
+			if (!Expect(C.bSuccess && RecoverC.bSuccess, "J23 infinite/recover compile")) return false;
+			std::shared_ptr<const FBytecodeModule> InfMod = std::move(C.Module);
+			std::shared_ptr<const FBytecodeModule> RecMod = std::move(RecoverC.Module);
+
+			for (const bool Timeout : {false, true})
+			{
+				std::ostringstream Out;
+				VeroScriptVm Vm(Out);
+				Test::Configure(Vm);
+				Vm.SetExecutionBackend(EExecutionBackend::Jit);
+				Vm.SetExecutionLimits({0, Timeout ? 20u : 0u});
+				auto Control = std::make_shared<FExecutionControl>();
+				Vm.SetExecutionControl(Control);
+				std::string Err;
+				if (!Expect(Vm.SetJitBackendFactory(Factory, Err) && Vm.SetJitProgramOwner(InfMod, Err), Err.c_str()))
+				{
+					return false;
+				}
+				std::thread Canceller;
+				if (!Timeout)
+				{
+					Canceller = std::thread([Control]
+					{
+						std::this_thread::sleep_for(std::chrono::milliseconds(20));
+						Control->RequestCancel();
+					});
+				}
+				const bool Ok = Vm.Execute(*InfMod, ERunMode::Script);
+				if (Canceller.joinable()) Canceller.join();
+				const auto Stats = Vm.GetJitStats();
+				if (!Expect(!Ok && Vm.GetError().Message.find(Timeout ? "time" : "cancel") != std::string::npos,
+				        Vm.GetError().Message.c_str()))
+				{
+					return false;
+				}
+				if (HasControlledScalarNative())
+				{
+					if (!Expect(Stats.ControlledScalarNativeExecutions >= 1 &&
+					        Stats.ControlledScalarNativeFallbacks == 0,
+					        "J23 interrupted infinite loop must not fall back and re-run in VM"))
+					{
+						return false;
+					}
+				}
+				Vm.SetExecutionLimits({100000, 0});
+				Vm.SetExecutionControl(std::make_shared<FExecutionControl>());
+				if (!Expect(Vm.SetJitProgramOwner(RecMod, Err), Err.c_str())) return false;
+				Vm.ResetJitStats();
+				if (!Expect(Vm.Execute(*RecMod, ERunMode::Script) && Vm.GetProcessExitCode() == 190,
+				        "J23 subsequent call must recover cleanly after interruption"))
+				{
+					return false;
+				}
+			}
+		}
+
+		// 2. Long straight-line basic block (> 300 instructions, no branches) + quota boundaries.
+		{
+			std::ostringstream Src;
+			Src << "int big(int x){int s=x;";
+			for (int K = 1; K <= 120; ++K)
+			{
+				Src << "s=(s+" << K << ")^" << (K * 3 + 1) << ";";
+			}
+			Src << "return s;} int main(){return big(11);}";
+			auto C = VeroScriptCompile::CompileSource(Src.str(), "j23-longblock.vs");
+			if (!Expect(C.bSuccess, C.Error.Message.c_str())) return false;
+			std::shared_ptr<const FBytecodeModule> Module = std::move(C.Module);
+			const auto Base = Run(Module, EExecutionBackend::Vm, 0);
+			if (!Expect(Base.Ok && Base.Count > 300, "J23 long block fixture")) return false;
+			for (const std::uint64_t Limit : {std::uint64_t{0}, Base.Count / 2u, Base.Count - 1u, Base.Count})
+			{
+				const auto Ref = Run(Module, EExecutionBackend::Vm, Limit, true, false, EProfile::Token);
+				const auto Nat = Run(Module, EExecutionBackend::Jit, Limit, true, false, EProfile::Token);
+				if (!Expect(Ref.Ok == Nat.Ok && Ref.ExitCode == Nat.ExitCode &&
+				        Ref.Count == Nat.Count && Ref.Error == Nat.Error &&
+				        Ref.Line == Nat.Line && Ref.Column == Nat.Column,
+				        "J23 long basic block mismatch vs VM"))
+				{
+					return false;
+				}
+				if (HasControlledScalarNative() && (Limit == 0 || Limit == Base.Count))
+				{
+					if (!Expect(Nat.Stats.ControlledScalarNativeExecutions >= 1 &&
+					        Nat.Stats.ControlledScalarNativeFallbacks == 0,
+					        "J23 long basic block must enter controlled scalar native"))
+					{
+						return false;
+					}
+				}
+			}
+		}
+
+		// 3. Debugger breakpoints & single-stepping: must never bypass debugger or report scalar native.
+		{
+			const char* DebugSrc =
+			    "int work(int n){\n"
+			    "    int s = 0;\n"
+			    "    for (int i = 0; i < n; ++i) {\n"
+			    "        s += i;\n"
+			    "    }\n"
+			    "    return s;\n"
+			    "}\n"
+			    "int main(){ return work(5); }\n";
+			auto C = VeroScriptCompile::CompileSource(DebugSrc, "j23-debug.vs");
+			if (!Expect(C.bSuccess, C.Error.Message.c_str())) return false;
+			std::shared_ptr<const FBytecodeModule> Module = std::move(C.Module);
+			std::ostringstream Out;
+			VeroScriptVm Vm(Out);
+			Test::Configure(Vm);
+			Vm.SetExecutionBackend(EExecutionBackend::Jit);
+			Vm.SetExecutionControl(std::make_shared<FExecutionControl>());
+			std::string Err;
+			if (!Expect(Vm.SetJitBackendFactory(Factory, Err) && Vm.SetJitProgramOwner(Module, Err), Err.c_str()))
+			{
+				return false;
+			}
+			VeroScriptDebugger Debugger;
+			Debugger.SetBreakpoint("j23-debug.vs", 4);
+			int BreakpointHits = 0;
+			int StepHits = 0;
+			Debugger.SetStopCallback([&](VeroScriptDebugger& Dbg, const EDebugStopReason Reason)
+			{
+				if (Reason == EDebugStopReason::Breakpoint)
+				{
+					++BreakpointHits;
+					if (BreakpointHits == 1)
+					{
+						Dbg.SetRunMode(EDebugRunMode::StepOver);
+						return;
+					}
+				}
+				else if (Reason == EDebugStopReason::Step)
+				{
+					++StepHits;
+				}
+				Dbg.SetRunMode(EDebugRunMode::Continue);
+			});
+			Vm.SetDebugger(&Debugger);
+			const bool Ok = Vm.Execute(*Module, ERunMode::Script);
+			Vm.SetDebugger(nullptr);
+			if (!Expect(Ok && Vm.GetProcessExitCode() == 10 && BreakpointHits >= 1 && StepHits >= 1,
+			        "J23 debugger breakpoint and single-step must fire cleanly"))
+			{
+				return false;
+			}
+			if (!Expect(Vm.GetJitStats().ControlledScalarNativeExecutions == 0,
+			        "J23 debugger execution must never enter controlled scalar native"))
+			{
+				return false;
+			}
+		}
+
+		// 4. Governance callback (SetExecutionCheck): exact instruction charge, no re-run after stop.
+		{
+			auto C = VeroScriptCompile::CompileSource(
+			    "int work(int n){int s=0;for(int i=0;i<n;++i){s+=i;}return s;}"
+			    "int main(){return work(20);}", "j23-callback.vs");
+			if (!Expect(C.bSuccess, C.Error.Message.c_str())) return false;
+			std::shared_ptr<const FBytecodeModule> Module = std::move(C.Module);
+			std::uint64_t VmCount = 0, JitCount = 0;
+			for (const auto Mode : {EExecutionBackend::Vm, EExecutionBackend::Jit})
+			{
+				std::ostringstream Out;
+				VeroScriptVm Vm(Out);
+				Test::Configure(Vm);
+				Vm.SetExecutionBackend(Mode);
+				Vm.SetExecutionLimits({100000, 0});
+				bool bStopped = false;
+				std::size_t CallsAfterStop = 0;
+				Vm.SetExecutionCheck([&]()
+				{
+					if (bStopped)
+					{
+						++CallsAfterStop;
+						return false;
+					}
+					if (Vm.GetExecutedInstructionCount() >= 25u)
+					{
+						bStopped = true;
+						return false;
+					}
+					return true;
+				});
+				std::string Err;
+				if (Mode != EExecutionBackend::Vm &&
+				    !Expect(Vm.SetJitBackendFactory(Factory, Err) && Vm.SetJitProgramOwner(Module, Err), Err.c_str()))
+				{
+					return false;
+				}
+				const bool Ok = Vm.Execute(*Module, ERunMode::Script);
+				if (!Expect(!Ok && bStopped && CallsAfterStop == 0u,
+				        "J23 governance callback must interrupt without re-running"))
+				{
+					return false;
+				}
+				if (Mode == EExecutionBackend::Vm)
+				{
+					VmCount = Vm.GetExecutedInstructionCount();
+				}
+				else
+				{
+					JitCount = Vm.GetExecutedInstructionCount();
+					if (!Expect(Vm.GetJitStats().ControlledScalarNativeExecutions == 0,
+					        "J23 custom governance callback must not bypass per-instruction check"))
+					{
+						return false;
+					}
+				}
+			}
+			if (!Expect(VmCount == JitCount, "J23 governance callback instruction charge mismatch"))
+			{
+				return false;
+			}
+		}
+
+		// 5. Exclusions: exceptions, references, captures, local statics must match VM and never report scalar native.
+		for (const char* ExcludedSrc : {
+		         "int f(int n){int s=0;try{for(int i=0;i<n;++i){if(i==4)throw 9;s+=i;}}catch(int e){s+=e;}return s;}int main(){return f(10);}",
+		         "int f(int& acc,int n){for(int i=0;i<n;++i){acc+=i;}return acc;}int main(){int a=1;return f(&a,10);}",
+		         "int main(){int base=3;auto f=[base](int n)->int{int s=base;for(int i=0;i<n;++i){s+=i;}return s;};return f(10);}",
+		         "int f(int n){static int s=1;for(int i=0;i<n;++i){s+=i;}return s;}int main(){return f(10);}"})
+		{
+			auto C = VeroScriptCompile::CompileSource(ExcludedSrc, "j23-excluded.vs");
+			if (!Expect(C.bSuccess, C.Error.Message.c_str())) return false;
+			std::shared_ptr<const FBytecodeModule> Module = std::move(C.Module);
+			const auto Ref = Run(Module, EExecutionBackend::Vm, 0, true, false, EProfile::Token);
+			const auto Nat = Run(Module, EExecutionBackend::Jit, 0, true, false, EProfile::Token);
+			if (!Expect(Ref.Ok && Nat.Ok && Ref.ExitCode == Nat.ExitCode && Ref.Count == Nat.Count,
+			        "J23 excluded construct semantics mismatch vs VM"))
+			{
+				return false;
+			}
+			if (!Expect(Nat.Stats.ControlledScalarNativeExecutions == 0,
+			        "J23 excluded construct must not report controlled scalar native execution"))
+			{
+				return false;
+			}
+		}
+
+		// 6. VM-only (no AsmJit) & third-party ICompiledFunctionServices without IControlledScalarBudgetServices.
+		{
+			auto C = VeroScriptCompile::CompileSource(
+			    "int kernel(int n){int s=0;for(int i=0;i<n;++i){s+=i;}return s;}int main(){return kernel(10);}",
+			    "j23-no-budget-iface.vs");
+			if (!Expect(C.bSuccess && C.Module->Functions.size() >= 1, "J23 contract compile")) return false;
+			std::shared_ptr<const FBytecodeModule> Module = std::move(C.Module);
+			const auto VmOnly = Run(Module, EExecutionBackend::Vm, 0);
+			if (!Expect(VmOnly.Ok && VmOnly.Stats.ControlledScalarNativeExecutions == 0,
+			        "J23 VM backend must not report controlled scalar native execution"))
+			{
+				return false;
+			}
+			if (HasControlledScalarNative())
+			{
+				std::uint16_t KernelIdx = 0;
+				for (std::uint16_t I = 0; I < Module->Functions.size(); ++I)
+				{
+					if (Module->Functions[I].Name == "kernel")
+					{
+						KernelIdx = I;
+						break;
+					}
+				}
+				AsmJit::FControlledCodeCache Cache;
+				FJitCompileRequest Req;
+				Req.Program = {Module.get(), Module, {1, 1, 1}};
+				Req.FunctionIndex = KernelIdx;
+				Req.RequiredGovernance = ControlledExecutionCapabilities;
+				Req.AvailableServices = CompiledInstructionServiceCapability;
+				FJitCompileResponse Resp;
+				if (!Expect(Cache.Compile(Req, Resp) == EJitCompilationResult::Ready && Resp.Function && Resp.Function->Executable,
+				        "J23 controlled scalar compile for missing-budget-interface test"))
+				{
+					return false;
+				}
+				class FLegacyCompiledServices final : public IJitRuntimeServices, public ICompiledFunctionServices
+				{
+				public:
+					bool HasError() const noexcept override { return false; }
+					bool HasPendingControlTransfer() const noexcept override { return false; }
+					bool CheckExecutionGovernance() noexcept override { return true; }
+					ICompiledFunctionServices* GetCompiledFunctionServices() noexcept override { return this; }
+					void ReportError(std::string_view) noexcept override {}
+					bool PrepareReturn(const FBytecodeFunction&, FValue&) noexcept override { return true; }
+					bool InvokeFunction(std::uint16_t, const FObjectHandle&, const FValue*, std::uint8_t, FValue&) noexcept override { return false; }
+					bool CopyValue(const FValue&, FValue&) noexcept override { return false; }
+					bool ReleaseValue(FValue&) noexcept override { return true; }
+					bool Begin(FJitCallContext&) noexcept override { return true; }
+					int Execute(std::size_t) noexcept override { return -1; }
+					bool Finish(FJitCallContext&) noexcept override { return true; }
+				} LegacyServices;
+				FValue Arg = std::int32_t{10};
+				FJitCallContext Ctx;
+				Ctx.Program = &Req.Program;
+				Ctx.Services = &LegacyServices;
+				Ctx.FunctionIndex = KernelIdx;
+				Ctx.Arguments = &Arg;
+				Ctx.ArgumentCount = 1;
+				const auto Inv = Resp.Function->Executable->Invoke(Ctx);
+				const auto Stats = Cache.GetStatistics();
+				if (!Expect(Inv == EJitInvocationResult::NotEntered && !Ctx.bEntered &&
+				        Stats.ControlledScalarNativeExecutions == 0 &&
+				        Stats.ControlledScalarNativeFallbacks == 1,
+				        "J23 missing IControlledScalarBudgetServices must return NotEntered without entering"))
+				{
+					return false;
+				}
+			}
+		}
+
 		return true;
 	}
 }
@@ -767,7 +1299,8 @@ int main(int Argc, char** Argv)
 	if (!CheckPollingSource("int next(int seed){static int n=seed;return ++n;}int main(){print(next(3));print(next(9));return 0;}")) return 1;
 	if (!CheckControlledLoopSelection() || !CheckLocalStaticVmPreference() ||
 		!CheckNonPollingScalarLoopSelection() || !CheckUnsupportedOwnedLoopSelection() ||
-		!CheckIndependentControlledKernel() || !CheckOwnedLoopStructuralAdmission())
+		!CheckIndependentControlledKernel() || !CheckOwnedLoopStructuralAdmission() ||
+		!CheckJ22ControlledScalarKernels() || !CheckJ23GovernanceAndRecovery())
 	{
 		return 1;
 	}

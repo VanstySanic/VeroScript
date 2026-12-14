@@ -26,7 +26,7 @@ Diese Regeln für den Datei-/Verzeichnislader gelten für explizite Pfade – ge
 
 C++ verwendet `SetJitBackendPath`; C verwendet `vs_interop_session_set_jit_backend` und `vs_interop_session_get_jit_backend_info`; C# verwendet `SetJitBackend` und `GetJitBackendInfo`; Python verwendet `set_jit_backend` und `get_jit_backend_info`. Wählen Sie die Ausführungsrichtlinie separat. Das Modul bleibt geladen, solange Factories, Instanzen, Worker oder einbehaltene ausführbare Artefakte es benötigen.
 
-Der offizielle Paketname und das Präfix für Release-Archive lauten `vs-asmjit` (zum Beispiel `vs-asmjit-0.7.1-win-x64.zip`). Die Dienst-Backend-ID für die namensbasierte Auswahl bleibt `asmjit`.
+Der offizielle Paketname und das Präfix für Release-Archive lauten `vs-asmjit` (zum Beispiel `vs-asmjit-0.8.1-win-x64.zip`). Die Dienst-Backend-ID für die namensbasierte Auswahl bleibt `asmjit`.
 
 <a id="jit-execution-diagnostics"></a>
 

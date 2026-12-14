@@ -45,7 +45,9 @@ public:
 Counter counter = Counter(10);
 ```
 
-Eine Konstruktor-Initialisiererliste kann direkte Basiskonstruktoren aufrufen und direkte Instanzfelder vor dem Konstruktorrumpf initialisieren. Feldeinträge in der Liste werden in der Reihenfolge der Felddeklaration initialisiert. Ein Feld mit Deklarationsinitialisierer darf nicht zusätzlich in dieser Liste erscheinen; siehe [Konstanten](constants.md) für die Regeln zu `const`-Feldern.
+Eine Konstruktor-Initialisiererliste kann direkte Basiskonstruktoren aufrufen und direkte Instanzfelder vor dem Konstruktorrumpf initialisieren. Feldeinträge in der Liste werden in der Reihenfolge der Felddeklaration initialisiert. Eine Konstruktor-Initialisiererliste darf den Deklarations-Standardinitialisierer eines Felds (einschließlich `const`-Feldern) überschreiben, wobei die Auswertung des überschriebenen Standardwerts entfällt; ausgelassene Felder verwenden weiterhin ihre Standardwerte. Siehe [Konstanten](constants.md) für die Regeln zu `const`-Feldern.
+
+Klassen sind keine Aggregate (im Gegensatz zu qualifizierenden `struct`-Typen) und werden daher über ihre Konstruktoren initialisiert. Generische Klassen unterstützen Class Template Argument Deduction (CTAD), wenn Konstruktorargumente die Typparameter bestimmen (beispielsweise leiten `Box b(42);` oder `Box{42}` `Box<int>` ab), und Klassenkonstruktoren dürfen einen abschließenden typisierten variadischen Parameter deklarieren (beispielsweise `Counter(int... values)`).
 
 Während der Konstruktion oder Destruktion verwenden virtuelle Aufrufe auf dem Objekt die Implementierung des Typs, dessen Konstruktor oder Destruktor gerade ausgeführt wird – einschließlich Aufrufen über Hilfsfunktionen oder gebundene Methoden. Ein Basiskonstruktor ruft keine Überschreibung auf dem noch nicht initialisierten abgeleiteten Teil auf. Der Aufruf einer rein virtuellen Methode ohne Implementierung führt in dieser Phase zu einem Laufzeitfehler. Sobald die Konstruktion abgeschlossen ist, nutzt die gewöhnliche dynamische Bindung den tatsächlichen abgeleiteten Typ.
 

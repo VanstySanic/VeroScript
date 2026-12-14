@@ -281,6 +281,8 @@ namespace VeroScript
 		BackendStats.ScalarNativeFastPathCalls = 0;
 		BackendStats.DirectNativeCalls = 0;
 		BackendStats.ControlledNativeExecutions = 0;
+		BackendStats.ControlledScalarNativeExecutions = 0;
+		BackendStats.ControlledScalarNativeFallbacks = 0;
 		BackendStats.AotExecutions = 0;
 		BackendStats.LinearFrameReuses = 0;
 		BackendStats.LinearScratchReuses = 0;

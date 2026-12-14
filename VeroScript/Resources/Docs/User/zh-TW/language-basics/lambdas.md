@@ -160,9 +160,34 @@ int current = get();
 
 完整範例請見[範例索引](../examples.md)中的 Lambda 範例。
 
+## 傳回推導、泛型 Lambda 與明確範本 Lambda
+
+無論採用運算式本體還是區塊本體，Lambda 都可以省略明確 `-> ReturnType`，即使在沒有目標 `function` 型別的上下文中也支援自動推導：
+
+- **傳回型別推導**：無目標函式型別時，Lambda 依本體推導傳值傳回型別（例如 `auto inc = [](int x) { return x + 1; };`，無傳回值時推導為 `void`）。需要傳回參考時請明確寫 `-> T&` 或 `-> decltype(auto)`；`-> auto` 會被拒絕。
+- **同型變參 Lambda**：支援尾部同型可變參數，如 `auto count = [](int... xs) { return len(xs); };`，也可隱式轉換為 `fn(array<int>) -> int`。
+- **泛型 Lambda**：使用 `auto` 形參（`[](auto x, auto y) { return x + y; }`），每次呼叫可依實參獨立具現化。
+- **明確範本 Lambda**：方括號 Lambda 支援明確範本標頭 `[]<typename T>(T a, T b) { return a + b; }`（以及 `[]<class T>`、`[]<T>`、值參數、`requires` 與帶折疊運算式的參數包）。`fn(...)` / `function(...)` 形式不附加 `<...>` 範本標頭。
+
+```VeroScript
+int main()
+{
+	auto inc = [](int x) { return x + 1; };
+	auto same_add = []<typename T>(T a, T b) { return a + b; };
+	auto sum_all = []<typename... Ts>(Ts... xs) { return (0 + ... + xs); };
+	auto count_ints = [](int... xs) { return len(xs); };
+
+	assert(inc(2) == 3);
+	assert(same_add(1, 2) == 3);
+	assert(sum_all(1, 2, 3) == 6);
+	assert(count_ints(4, 5) == 2);
+	return 0;
+}
+```
+
 ## 初始化擷取、mutable 與區域 static
 
-使用 `auto` 時，應明確寫出 Lambda 傳回型別，例如 `() mutable -> void { ... }`。若已有 `function() -> void` 等函式型別上下文，Lambda 可以省略傳回型別箭頭。這沿用既有的上下文推導規則；`mutable` 本身不會從函式本體推導傳回型別。
+`mutable` 允許跨呼叫修改傳值擷取的狀態，同時支援推導傳回與明確傳回（例如 `[count = 0]() mutable { return ++count; }` 或 `[count = 0]() mutable -> int { return ++count; }`）。
 
 區域靜態常數的 `static const int value = 42;` 與 `const static int value = 42;` 等價，建議統一使用 `static const`。
 

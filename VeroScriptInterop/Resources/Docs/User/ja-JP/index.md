@@ -260,13 +260,13 @@ int ConfigureLocale(void)
 ### 公開マクロとパッケージ
 
 `defines` と `predefined_macros` は各ソースモジュールの前処理を初期化します。
-`#define` は非公開で、`#define_export` はモジュールの最終的な定義を公開します。
+`#define` は非公開で、`#export define` はモジュールの最終的な定義を公開します（従来の `#define_export` は 0.8.1 でコンパイル時に拒否されます）。
 明示的な `import` はパス文字列の直後から公開マクロを有効にし、`export import` と
 `#include` は再エクスポートも行います。`implicit_import_paths` は宣言のみを
 インポートします。`source_overlays` にも同じ規則が適用されます。公開関数形式
 マクロは呼び出し側の環境で展開され、非公開の補助マクロは捕捉しません。
 異なる由来の同名マクロは競合するため、意図的に置換する前に `#undef` を使います。
-循環するソースの依存関係の閉包に `#define_export` が含まれる場合、非アクティブな
+循環するソースの依存関係の閉包に `#export define` が含まれる場合、非アクティブな
 分岐内の指令でも `allow_circular_imports` にかかわらず拒否されます。
 
 C ABI で構築したライブラリパッケージは `strip_debug_info` のどちらの値でも公開

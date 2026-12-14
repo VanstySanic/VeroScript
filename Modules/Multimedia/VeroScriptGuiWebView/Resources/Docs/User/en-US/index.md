@@ -9,7 +9,7 @@ Create instances with `FWebViewWidget::Create(Host, Options, Error)`, keep geome
 ## SDK and integration
 
 ```cmake
-find_package(VeroScriptGuiWebView 0.7.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptGuiWebView 0.8.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::GuiWebView)
 ```
 

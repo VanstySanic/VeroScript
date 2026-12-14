@@ -867,6 +867,8 @@ namespace VeroScript
 		auto Stats = Impl->Stats;
 		const auto Backend = Impl->Instance->GetStatistics();
 		Stats.ControlledNativeExecutions = SaturatingAdd(Stats.ControlledNativeExecutions, Backend.ControlledNativeExecutions);
+		Stats.ControlledScalarNativeExecutions = SaturatingAdd(Stats.ControlledScalarNativeExecutions, Backend.ControlledScalarNativeExecutions);
+		Stats.ControlledScalarNativeFallbacks = SaturatingAdd(Stats.ControlledScalarNativeFallbacks, Backend.ControlledScalarNativeFallbacks);
 		Stats.AotExecutions = SaturatingAdd(Stats.AotExecutions, Backend.AotExecutions);
 		Stats.NativeLeafEntries = SaturatingAdd(Stats.NativeLeafEntries, Backend.NativeLeafEntries);
 		Stats.NativeCfgEntries = SaturatingAdd(Stats.NativeCfgEntries, Backend.NativeCfgEntries);
@@ -932,6 +934,8 @@ namespace VeroScript
 		Impl->Stats.ScalarNativeFastPathCalls = 0;
 		Impl->Stats.DirectNativeCalls = 0;
 		Impl->Stats.ControlledNativeExecutions = 0;
+		Impl->Stats.ControlledScalarNativeExecutions = 0;
+		Impl->Stats.ControlledScalarNativeFallbacks = 0;
 		Impl->Stats.AotExecutions = 0;
 		Impl->Stats.LinearFrameReuses = 0;
 		Impl->Stats.LinearScratchReuses = 0;
@@ -985,6 +989,8 @@ namespace VeroScript
 		Impl->Stats.ScalarNativeFastPathCalls = SaturatingAdd(Impl->Stats.ScalarNativeFastPathCalls, Statistics.ScalarNativeFastPathCalls);
 		Impl->Stats.DirectNativeCalls = SaturatingAdd(Impl->Stats.DirectNativeCalls, Statistics.DirectNativeCalls);
 		Impl->Stats.ControlledNativeExecutions = SaturatingAdd(Impl->Stats.ControlledNativeExecutions, Statistics.ControlledNativeExecutions);
+		Impl->Stats.ControlledScalarNativeExecutions = SaturatingAdd(Impl->Stats.ControlledScalarNativeExecutions, Statistics.ControlledScalarNativeExecutions);
+		Impl->Stats.ControlledScalarNativeFallbacks = SaturatingAdd(Impl->Stats.ControlledScalarNativeFallbacks, Statistics.ControlledScalarNativeFallbacks);
 		Impl->Stats.AotExecutions = SaturatingAdd(Impl->Stats.AotExecutions, Statistics.AotExecutions);
 		Impl->Stats.InlinedCallSites = SaturatingAdd(Impl->Stats.InlinedCallSites, Statistics.InlinedCallSites);
 		Impl->Stats.LinearFrameReuses = SaturatingAdd(Impl->Stats.LinearFrameReuses, Statistics.LinearFrameReuses);

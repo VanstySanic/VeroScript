@@ -28,6 +28,10 @@ namespace VeroScript
 		std::size_t MaxDeferredFragmentBytes = 8u * 1024u * 1024u;
 		// 0 uses MaxDeferredFragmentBytes as the single-entry ceiling.
 		std::size_t MaxDeferredSingleEntryBytes = 0;
+		std::size_t MaxGeneratedDeclarations = 512;
+		std::size_t MaxGeneratedDeclarationBytes = 8u * 1024u * 1024u;
+		// 0 uses MaxGeneratedDeclarationBytes as the single-entry ceiling.
+		std::size_t MaxGeneratedDeclarationSingleEntryBytes = 0;
 	};
 
 	// Bounded, shareable cache of module syntax artifacts. Each load still owns

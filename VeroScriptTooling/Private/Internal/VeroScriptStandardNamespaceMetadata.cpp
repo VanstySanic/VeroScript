@@ -14,7 +14,7 @@ namespace VeroScript::Tooling::Detail
 {
 	namespace
 	{
-		constexpr std::array<FStandardNamespaceMetadata, 16> StandardNamespaces = {{
+		constexpr std::array<FStandardNamespaceMetadata, 17> StandardNamespaces = {{
 			{"std", "", "standard library root", "builtin",
 				"VeroScript standard namespace root.",
 				"Groups language builtins, standard types, and optional standard-library modules.",
@@ -115,6 +115,12 @@ namespace VeroScript::Tooling::Detail
 				"当前线程标准库入口。",
 				"提供影响当前执行线程的操作。",
 				"sleep"},
+			{"std.traits", "std", "compile-time type traits", "stdlib/traits.vs",
+				"Compile-time type queries and type transformations.",
+				"Provides compile-time predicates for type identity, categories, two-layer const qualifiers, capability queries, and *_t type transformations.",
+				"编译期类型查询与类型变换。",
+				"提供类型身份、种类、双层 const 限定、构造与转换能力查询及 *_t 类型变换等编译期萃取入口。",
+				"is_same, is_reference, is_integral, is_floating_point, is_arithmetic, is_class, is_struct, is_enum, is_interface, is_shared, is_weak, is_const, is_slot_const, is_object_const, is_convertible, is_constructible, is_copy_constructible, remove_reference_t, remove_const_t, add_const_t, remove_cvref_t"},
 		}};
 
 		std::string NormalizeNamespaceSpelling(const std::string_view Name)
